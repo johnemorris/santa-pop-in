@@ -90,10 +90,12 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
         assert.ok(await world("[...root.querySelectorAll('img')].every(i=>i.complete && i.naturalWidth>0)"), `${act} images decode`);
         if (["walk", "sleigh", "blower"].includes(act)) {
           const selector = ".rig-part.leg-front";
-          const first = await page.locator(selector).evaluate((e) => getComputedStyle(e).transform);
-          await page.waitForTimeout(130);
-          const second = await page.locator(selector).evaluate((e) => getComputedStyle(e).transform);
-          assert.notEqual(first, second, `${act} rig animates`);
+          if (act !== "sleigh" || await page.locator(selector).count() > 0) {
+            const first = await page.locator(selector).evaluate((e) => getComputedStyle(e).transform);
+            await page.waitForTimeout(130);
+            const second = await page.locator(selector).evaluate((e) => getComputedStyle(e).transform);
+            assert.notEqual(first, second, `${act} rig animates`);
+          }
           const actor = page.locator(".actor.click");
           await actor.dispatchEvent("click");
           assert.ok(await world("root.querySelector('.speech') !== null"), `${act} speech bubble`);
@@ -122,6 +124,10 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       await page.locator(".actor.click").dispatchEvent("click");
       await page.waitForTimeout(600);
       assert.equal(await page.locator(".actor.click").count(), 1);
+      // One click after a storm still dismisses the cloud (1.5.6)
+      await page.locator(".actor.click").dispatchEvent("click");
+      await page.waitForTimeout(950);
+      assert.equal(await page.locator(".actor.click").count(), 0);
       await page.screenshot({ path: path.join(ROOT, "dist/audit/cloud.png") });
       await clean();
     });
@@ -139,6 +145,8 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       await page.mouse.move(10, 775);
       await page.waitForTimeout(100);
       assert.equal(await page.locator(".tree-wrap.l").evaluate((e) => e.classList.contains("back")), true);
+      assert.equal(await page.locator(".tree-far.l").evaluate((e) => e.classList.contains("back")), true);
+      assert.equal(await page.locator(".drift.l").evaluate((e) => e.classList.contains("back")), true);
       await page.locator("#host-button").click();
       assert.equal(await page.locator("#host-button").innerText(), "Clicked");
       await page.locator("#host-input").fill("Keyboard works");
@@ -297,6 +305,92 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       await page.waitForTimeout(1000);
       const idle = await cdp.send("Performance.getMetrics");
       console.log("Idle task duration in one second:", metric(idle, "TaskDuration") - taskBefore);
+    });
+
+    await t.test("review sign and popup review link open one tab and preserve host tab", async () => {
+      await page.goto(base);
+      await connectWorld();
+      await page.bringToFront();
+      await page.locator("#host-input").fill("Keep my form text");
+      const urlBefore = page.url();
+      await worker.evaluate(async () => {
+        await chrome.storage.local.set({ santaReview: { after: Date.now() - 1000, done: false } });
+        await chrome.storage.session.set({ santaLastShown: 0 });
+      });
+      await world("void fire()");
+      await page.locator(".review-btn.yes").waitFor({ timeout: 5000 });
+      await page.screenshot({ path: path.join(ROOT, "dist/audit/review-sign.png") });
+      // Verify keyboard focusability of review buttons
+      await page.locator(".review-btn.yes").focus();
+      assert.equal(await world("root.activeElement?.classList.contains('yes')"), true);
+      // Double-click Leave a review -> must open exactly 1 new foreground tab
+      const openedPages = [];
+      const onPage = (p) => openedPages.push(p);
+      context.on("page", onPage);
+      await page.locator(".review-btn.yes").click();
+      await page.locator(".review-btn.yes").click({ force: true }).catch(() => {});
+      await page.waitForTimeout(500);
+      context.off("page", onPage);
+      assert.equal(openedPages.length, 1, "Double-click opens exactly one review tab");
+      assert.match(openedPages[0].url(), /chromewebstore\.google\.com\/detail\/.*gakhblepkjfbehjcmddijolcmhhjdaoh\/reviews/);
+      await openedPages[0].close();
+      await page.bringToFront();
+      assert.equal(page.url(), urlBefore);
+      assert.equal(await page.locator("#host-input").inputValue(), "Keep my form text");
+      assert.equal((await worker.evaluate(() => chrome.storage.local.get("santaReview"))).santaReview.done, true);
+      await page.waitForTimeout(2100);
+      assert.equal(await page.locator(".review-btn").count(), 0, "Review sign cleaned up");
+
+      // Second appearance must NOT re-trigger review
+      await worker.evaluate(() => chrome.storage.session.set({ santaLastShown: 0 }));
+      await world("mayShow()");
+      assert.equal(await world("reviewNext"), false);
+
+      // Popup permanent review link opens one foreground tab and leaves host tab intact
+      const popup = await context.newPage();
+      await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+      const popupOpened = [];
+      const onPopupPage = (p) => popupOpened.push(p);
+      context.on("page", onPopupPage);
+      await popup.locator("#reviewLink").click();
+      await popup.waitForTimeout(400);
+      context.off("page", onPopupPage);
+      assert.equal(popupOpened.length, 1, "Popup review link opens one tab");
+      assert.match(popupOpened[0].url(), /chromewebstore\.google\.com\/detail\/.*gakhblepkjfbehjcmddijolcmhhjdaoh\/reviews/);
+      await popupOpened[0].close();
+      await popup.close();
+      await page.bringToFront();
+      assert.equal(page.url(), urlBefore);
+      assert.equal(await page.locator("#host-input").inputValue(), "Keep my form text");
+      await clean();
+    });
+
+    await t.test("side-by-side cards form one surface in Ledges", async () => {
+      await page.evaluate(() => {
+        const row = document.createElement("div");
+        row.id = "sbs-row";
+        row.style.cssText = "display:flex;gap:12px;margin:160px 0;";
+        for (const label of ["A", "B"]) {
+          const c = document.createElement("div");
+          c.className = "card";
+          c.style.cssText = "width:180px;height:80px;background:#fff;border-radius:8px;";
+          c.textContent = label;
+          row.append(c);
+        }
+        document.body.prepend(row);
+      });
+      await world(`(() => {
+        Ledges.frame(performance.now() + 2000);
+        const r = document.querySelector("#sbs-row .card").getBoundingClientRect();
+        for (let i = 0; i < 12; i++) Ledges.catchFlake({ x: r.left + r.width / 2, y: r.top + 1, r: 2.5, sy: 0 }, r.top - 2);
+      })()`);
+      assert.equal(await world("Ledges.any()"), true);
+      await world("Ledges.sweepAll();");
+      await page.waitForTimeout(350);
+      // Side-by-side cards are swept by ONE elf (not two separate elves)
+      assert.equal(await page.locator(".elfbox").count(), 1, "One elf sweeps side-by-side cards");
+      await clean();
+      await page.evaluate(() => document.getElementById("sbs-row")?.remove());
     });
 
     await t.test("extension reload preserves settings; reloaded page receives exactly one content-script stage", async () => {

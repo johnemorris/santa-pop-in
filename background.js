@@ -58,7 +58,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 async function claimReview(now) {
   try {
     const { santaReview: r } = await chrome.storage.local.get({ santaReview: null });
-    if (!r || r.done || now < r.after) return false;
+    if (!r || r.done || typeof r.after !== "number" || !Number.isFinite(r.after) || now < r.after) return false;
     await chrome.storage.local.set({ santaReview: { ...r, done: true, shownAt: now } });
     return true;
   } catch {
