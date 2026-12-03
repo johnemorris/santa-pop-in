@@ -13,6 +13,7 @@ const Ledges = (() => {
   const SLOPE = 1.9; // px of rise per column (~32 degrees, snow's angle of repose)
   const LIP = 1.5; // snow right at a card edge slides off
   const ELF_RATIO = 227 / 200; // elf sprite width / height
+  const TRICK_CHANCE = 0.35; // share of elves that show off before vanishing
   const CLOUD_GAP = 25; // a pile stops growing this far below the cloud, then spills over the card's edges
   const CORNER_MIN = 14; // px kept bare at each end of the top, even when no rounding is detected
   const CORNER_MAX = 40; // px; a bigger "radius" is a pill or circle child, not the card's corner
@@ -399,6 +400,116 @@ const Ledges = (() => {
     list.filter(snowy).sort(() => Math.random() - 0.5).forEach(sweep);
   }
 
+  // Tricks, built frame by frame so the elf's lowest point never sinks into the card.
+  // The elf box is h tall and w wide and turns about its centre; turned by t its lowest
+  // point is |h/2 cos t| + |w/2 sin t| below the centre.
+  const reach = (w, h, deg) => {
+    const t = (deg * Math.PI) / 180;
+    return Math.abs((h / 2) * Math.cos(t)) + Math.abs((w / 2) * Math.sin(t));
+  };
+  const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+  function trickFrames(kind, w, h, dir, room) {
+    const f = [];
+    const N = 36;
+    if (kind === "cartwheel") {
+      // Squat, then one full turn sideways, hand to hand to feet, travelling `room` px.
+      f.push({ offset: 0, transform: "translate(0px,0px) rotate(0deg) scale(1,1)" });
+      f.push({ offset: 0.1, transform: `translate(0px,${h * 0.06}px) rotate(0deg) scale(1.05,.9)` });
+      for (let k = 1; k <= N; k++) {
+        const u = k / N, e = ease(u);
+        const deg = dir * 360 * e;
+        const lift = reach(w, h, deg) - h / 2;
+        f.push({ offset: 0.1 + 0.8 * u, transform: `translate(${(dir * room * e).toFixed(1)}px,${(-lift - Math.sin(Math.PI * u) * h * 0.08).toFixed(1)}px) rotate(${deg.toFixed(1)}deg) scale(1,1)` });
+      }
+      f.push({ offset: 0.95, transform: `translate(${dir * room}px,${h * 0.05}px) rotate(${dir * 360}deg) scale(1.06,.9)` });
+      f.push({ offset: 1, transform: `translate(${dir * room}px,0px) rotate(${dir * 360}deg) scale(1,1)` });
+      return f;
+    }
+    if (kind === "flip") {
+      // Crouch, spring up, tuck a full backward turn at the top of a real arc, land and absorb.
+      const top = reach(w, h, 45) - h / 2 + h * 0.55; // high enough to turn clear of the card
+      f.push({ offset: 0, transform: "translateY(0px) rotate(0deg) scale(1,1)" });
+      f.push({ offset: 0.16, transform: `translateY(${h * 0.08}px) rotate(0deg) scale(1.08,.84)` });
+      for (let k = 1; k <= N; k++) {
+        const u = k / N; // airborne time
+        const y = -top * 4 * u * (1 - u); // parabola
+        const spin = u < 0.12 ? 0 : u > 0.9 ? 1 : ease((u - 0.12) / 0.78);
+        const deg = -dir * 360 * spin; // backwards for the way it faces
+        const sq = u < 0.12 ? 0.95 + u * 0.4 : 1; // stretch off the ground
+        f.push({ offset: 0.16 + 0.68 * u, transform: `translateY(${Math.min(y, -(reach(w, h, deg) - h / 2) * (u > 0.08 && u < 0.92 ? 1 : 0)).toFixed(1)}px) rotate(${deg.toFixed(1)}deg) scale(${(2 - sq).toFixed(3)},${sq.toFixed(3)})` });
+      }
+      f.push({ offset: 0.9, transform: `translateY(${h * 0.07}px) rotate(${-dir * 360}deg) scale(1.1,.85)` });
+      f.push({ offset: 1, transform: `translateY(0px) rotate(${-dir * 360}deg) scale(1,1)` });
+      return f;
+    }
+    // Two happy hops with a squash on each landing.
+    const hop = (o, len, ht) => {
+      f.push({ offset: o, transform: "translateY(0px) scale(1.06,.9)" });
+      f.push({ offset: o + len * 0.15, transform: "translateY(0px) scale(.96,1.06)" });
+      f.push({ offset: o + len * 0.55, transform: `translateY(${-ht}px) scale(1,1)` });
+      f.push({ offset: o + len * 0.95, transform: "translateY(0px) scale(1.06,.9)" });
+    };
+    f.push({ offset: 0, transform: "translateY(0px) scale(1,1)" });
+    hop(0.04, 0.46, h * 0.32);
+    hop(0.5, 0.44, h * 0.22);
+    f.push({ offset: 1, transform: "translateY(0px) scale(1,1)" });
+    return f;
+  }
+  // A plain broom for the elf to set down before a trick (the sprite's own broom is
+  // part of its arms, and a broom spinning round like a propeller looks wrong).
+  function broomSVG() {
+    return `<svg viewBox="0 0 100 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="9.5" width="62" height="5" rx="2.5" fill="#9a6532" stroke="#5c3a1d" stroke-width=".8"/>
+      <rect x="58" y="8" width="7" height="8" rx="1.5" fill="#b8312f" stroke="#7f1d1d" stroke-width=".6"/>
+      <path d="M64 8.5 L98.5 1.5 Q101 12 98.5 22.5 L64 15.5 Z" fill="#e2bd6c" stroke="#a8823e" stroke-width=".8"/>
+      <path d="M69 10 L97 5 M69 12 L99 12 M69 14 L97 19" stroke="#b9903f" stroke-width=".8" fill="none"/>
+    </svg>`;
+  }
+
+  async function elfTrick(kind, { box, elf, face, wid, hgt, dir, room, rect }) {
+    const h = elf.offsetHeight || hgt;
+    const arms = face.querySelector("img.arms");
+    // Set the broom down on the card first.
+    // It lies behind the elf, on the part of the card it just swept, bristles pointing back.
+    const bw = Math.min(wid * 0.9, rect.width * 0.6), bh = bw * 0.24;
+    const bodyX = parseFloat(box.style.left) + wid * (dir > 0 ? 0.24 : 0.76);
+    const bx = Math.max(rect.left + 4, Math.min(rect.right - bw - 4, dir > 0 ? bodyX - bw - 2 : bodyX + 2));
+    const broom = el("div", {
+      className: "elf-broom",
+      style: `left:${bx}px;top:${rect.top - bh}px;width:${bw}px;height:${bh}px;${dir > 0 ? "--flip:-1;" : ""}`,
+    });
+    broom.innerHTML = broomSVG();
+    if (arms) arms.style.visibility = "hidden";
+    const flip = dir > 0 ? "scaleX(-1) " : "";
+    await broom.animate([
+      { transform: `${flip}translateY(-${hgt * 0.35}px) rotate(-24deg)`, easing: "cubic-bezier(.5,0,.8,.4)" },
+      { transform: `${flip}translateY(0) rotate(0deg)`, offset: 0.7, easing: "ease-out" },
+      { transform: `${flip}translateY(-3px) rotate(-2deg)`, offset: 0.85, easing: "ease-in" },
+      { transform: `${flip}translateY(0) rotate(0deg)` },
+    ], { duration: 420, fill: "forwards" }).finished.catch(() => {});
+
+    // A cartwheel goes back across the clean card, so the elf turns round first.
+    const go = kind === "cartwheel" ? -dir : dir;
+    face.style.transform = go < 0 ? "scaleX(-1)" : "";
+    box.style.overflow = "visible";
+    box.style.height = hgt + "px";
+    // Still cut off at the card's top edge, so nothing ever crosses onto the card.
+    box.style.clipPath = `inset(-${hgt * 3}px -${wid * 4}px 0 -${wid * 4}px)`;
+    elf.classList.add("trick", `trick-${kind}`);
+    // Turn about the middle of the elf's body, not the middle of the sprite (which is mostly broom).
+    elf.style.transformOrigin = `${go > 0 ? 24 : 76}% 52%`;
+    const ms = kind === "cartwheel" ? 1500 : kind === "flip" ? 1250 : 1000;
+    try {
+      await sleep(160);
+      // The body (without the broom) is about half the sprite's width.
+      await elf.animate(trickFrames(kind, wid * 0.48, h, go, room), { duration: ms, easing: "linear" }).finished;
+    } finally {
+      elf.classList.remove("trick", `trick-${kind}`);
+      elf.style.transformOrigin = "";
+    }
+    return { moved: kind === "cartwheel" ? go * room : 0, broom };
+  }
+
   // One elf: sparkle, pop up from behind the card's top edge, sweep a stretch, sparkle away.
   async function elfSweep(l, x0, x1, dir, who, g) {
     if (g !== gen || !l.rect) return;
@@ -407,9 +518,10 @@ const Ledges = (() => {
     // The broom tip sits near the sprite's right edge when facing right.
     const tip = wid * 0.46;
     const box = el("div", { className: "elfbox", style: `width:${wid}px;height:${hgt}px;` });
+    let broom = null; // set down for a trick
     const elf = el("div", { className: "elf", style: `width:${wid}px;` }, box);
     // Facing is on its own wrapper so the pop-up and stride animations can't undo the flip.
-    const beat = (who.beat * (0.92 + Math.random() * 0.16)).toFixed(2);
+    const beat = (who.beat * 1.15 * (0.92 + Math.random() * 0.16)).toFixed(2);
     const face = el("div", {
       className: "elf-face",
       style: `${dir < 0 ? "transform:scaleX(-1);" : ""}--beat:${beat}s;`,
@@ -458,8 +570,8 @@ const Ledges = (() => {
         Snow.redraw();
         place();
       }
-      // One elf does the whole card in a few seconds; each has its own pace.
-      const speed = Math.max(120, Math.abs(x1 - x0) / 3.5) * who.speed * (0.9 + Math.random() * 0.2);
+      // One elf does the whole card in about 4-5 seconds; each has its own pace.
+      const speed = Math.max(95, Math.abs(x1 - x0) / 4.6) * who.speed * (0.9 + Math.random() * 0.2);
       let last = performance.now();
       await new Promise((resolve) => {
         const step = (now) => {
@@ -487,59 +599,35 @@ const Ledges = (() => {
         requestAnimationFrame(step);
       });
       if (g !== gen) return;
-      // Now and then an elf shows off before vanishing.
-      if (Math.random() < 0.35) {
-        const back = -dir; // tricks head back over the swept card
-        const room = Math.min(wid * 1.4, Math.max(0, (l.rect?.width || 0) - wid));
-        const kind = room > wid * 0.8 ? ["cartwheel", "flip", "hop"][Math.floor(Math.random() * 3)]
-          : ["flip", "hop"][Math.floor(Math.random() * 2)];
-        box.style.overflow = "visible";
-        box.style.clipPath = `inset(-${hgt * 2}px -${wid * 2}px 0 -${wid * 2}px)`; // still hidden below the card's top
-        box.style.height = hgt + "px";
-        let frames, ms;
-        if (kind === "cartwheel") {
-          const d = back * room;
-          frames = [
-            { transform: "translate(0,0) rotate(0deg)" },
-            { transform: `translate(${d * 0.25}px,-${hgt * 0.22}px) rotate(${back * 90}deg)` },
-            { transform: `translate(${d * 0.5}px,-${hgt * 0.3}px) rotate(${back * 180}deg)` },
-            { transform: `translate(${d * 0.75}px,-${hgt * 0.22}px) rotate(${back * 270}deg)` },
-            { transform: `translate(${d}px,0) rotate(${back * 360}deg)` },
-          ];
-          ms = 900;
-        } else if (kind === "flip") {
-          frames = [
-            { transform: "translateY(0) rotate(0deg)", easing: "cubic-bezier(.3,.7,.5,1)" },
-            { transform: `translateY(-${hgt * 0.7}px) rotate(${-dir * 180}deg)`, offset: 0.5, easing: "cubic-bezier(.5,0,.7,.3)" },
-            { transform: `translateY(0) rotate(${-dir * 360}deg)` },
-          ];
-          ms = 750;
-        } else {
-          frames = [
-            { transform: "translateY(0)" }, { transform: `translateY(-${hgt * 0.35}px)` }, { transform: "translateY(0)" },
-            { transform: `translateY(-${hgt * 0.35}px)` }, { transform: "translateY(0)" },
-          ];
-          ms = 700;
-        }
-        elf.style.transformOrigin = "50% 60%";
-        const t = elf.animate(frames, { duration: ms, easing: "ease-in-out" });
-        await t.finished;
+      // Now and then an elf sets its broom down and shows off before vanishing.
+      if (Math.random() < TRICK_CHANCE) {
+        const room = Math.min(wid * 2.2, Math.max(0, (l.rect?.width || 0) - wid * 1.2));
+        const kinds = room > wid * 1.4 ? ["cartwheel", "flip", "hop"] : ["flip", "hop"];
+        const kind = kinds[Math.floor(Math.random() * kinds.length)];
+        const t = await elfTrick(kind, { box, elf, face, wid, hgt, dir, room, rect: l.rect });
+        broom = t.broom;
         if (g !== gen) return;
-        if (kind === "cartwheel") {
-          x += back * room;
+        if (t.moved) {
+          x += t.moved;
           place();
           box.style.height = hgt + "px";
         }
-        elf.style.transformOrigin = "";
       }
       await sleep(180);
       if (l.rect) burst(l.rect.left + x, l.rect.top - hgt * 0.5, 9);
+      if (broom) {
+        const r = broom.getBoundingClientRect();
+        burst(r.left + r.width / 2, r.top, 6);
+        broom.animate([{ opacity: 1 }, { opacity: 0, transform: `${broom.style.getPropertyValue("--flip") ? "scaleX(-1) " : ""}scale(.3)` }],
+          { duration: 320, easing: "ease-in", fill: "forwards" });
+      }
       await elf.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(.2) translateY(30%)", opacity: 0 }],
         { duration: 320, easing: "ease-in", fill: "forwards" }).finished;
     } catch (_) {
       // Aborted when the stage was torn down.
     } finally {
       box.remove();
+      broom?.remove();
     }
   }
 

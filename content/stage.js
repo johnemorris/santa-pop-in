@@ -184,6 +184,13 @@ const CSS = `
   .elfbox .elf { position: absolute; left: 0; top: 0; will-change: transform; }
   /* Rigged elf: arms + broom swing side to side from the shoulders, two legs stride front to back. */
   .elfbox .elf-face { position: relative; width: 100%; }
+  .elf-broom { position: fixed; pointer-events: none; z-index: 1; transform-origin: 50% 100%; }
+  .elfbox .elf.trick img { animation: none !important; transition: transform .12s ease-out; }
+  /* Cartwheel: legs split wide. Flip: knees tucked up. */
+  .elfbox .elf.trick-cartwheel img.leg { transform: rotate(30deg); }
+  .elfbox .elf.trick-cartwheel img.leg.far { transform: rotate(-26deg); }
+  .elfbox .elf.trick-flip img.leg { transform: rotate(48deg); }
+  .elfbox .elf.trick-flip img.leg.far { transform: rotate(40deg); }
   .elfbox .elf-face img { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
   .elfbox .elf-face img.body { position: relative; display: block; }
   .elfbox .elf-face img.arms { transform-origin: 24% 50%; animation: elfBroom var(--beat, .56s) ease-in-out infinite; }
