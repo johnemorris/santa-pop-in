@@ -167,8 +167,8 @@ const CSS = `
   .cane-actor:hover { filter: drop-shadow(0 0 6px rgba(214,40,40,.65)) brightness(1.06); }
   .sign-wrap { display: flex; align-items: flex-end; gap: 0; position: relative; }
   .review-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .review-btns { display: flex; gap: 6px; pointer-events: auto; }
-  .review-btn { all: initial; font: 600 12px/1 system-ui, -apple-system, sans-serif; padding: 7px 11px;
+  .review-btns { display: flex; gap: 6px; pointer-events: auto; position: relative; z-index: 1; transform: translateX(-28px); }
+  .review-btn { all: initial; font: 600 13px/1 system-ui, -apple-system, sans-serif; padding: 8px 13px;
                 border-radius: 14px; background: #fff; color: #334155; cursor: pointer;
                 box-shadow: 0 2px 6px rgba(15,23,42,.25); }
   .review-btn.yes { background: #c1121f; color: #fff; }

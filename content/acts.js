@@ -320,9 +320,10 @@ function reviewSignSVG() {
 }
 
 async function actReview(signal) {
-  const sc = sizeScale();
+  // A one-off, so Santa and his sign come in bigger than usual.
+  const sc = sizeScale() * 1.35;
   const W = window.innerWidth;
-  const xPos = Math.max(20, W - Math.round(300 * sc) - rand(16, 48));
+  const xPos = Math.max(12, W - Math.round(300 * sc) - rand(16, 40));
   const actor = el("div", { className: "actor", style: `left:${xPos}px;bottom:0;` });
   const wrap = el("div", { className: "sign-wrap" }, actor);
   const col = el("div", { className: "review-col", style: `transform:scale(${sc});transform-origin:50% 100%;margin-right:${Math.round(-22 * sc)}px;margin-bottom:${Math.round(14 * sc)}px;` }, wrap);
