@@ -63,12 +63,14 @@ function armSnoozeWake() {
 const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 
 let waitingForFocus = false;
+let reviewNext = false; // the worker hands out the one-time review ask with an approval
 function mayShow() {
   const [lo] = FREQ_MINUTES[settings.santaFreq] || FREQ_MINUTES[3];
   return new Promise((res) => {
     try {
       chrome.runtime.sendMessage({ type: "santa-may-show", gapMs: lo * 60 * 1000 * 0.8 }, (r) => {
         if (chrome.runtime.lastError) return res(false);
+        reviewNext = Boolean(r?.review);
         res(Boolean(r?.ok));
       });
     } catch (e) {
@@ -94,7 +96,7 @@ async function fire() {
     if (epoch !== scheduleEpoch || !isActiveHere() || current ||
         document.visibilityState !== "visible" || !document.hasFocus() ||
         document.fullscreenElement || reducedMotion?.matches) return;
-    await run(act);
+    await run(reviewNext ? "review" : act);
     return;
   }
   if (epoch === scheduleEpoch && isActiveHere()) schedule();

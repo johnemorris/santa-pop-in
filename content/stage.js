@@ -166,6 +166,14 @@ const CSS = `
                 padding: 6px; margin: -6px; transition: filter .15s ease; }
   .cane-actor:hover { filter: drop-shadow(0 0 6px rgba(214,40,40,.65)) brightness(1.06); }
   .sign-wrap { display: flex; align-items: flex-end; gap: 0; position: relative; }
+  .review-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .review-btns { display: flex; gap: 6px; pointer-events: auto; }
+  .review-btn { all: initial; font: 600 12px/1 system-ui, -apple-system, sans-serif; padding: 7px 11px;
+                border-radius: 14px; background: #fff; color: #334155; cursor: pointer;
+                box-shadow: 0 2px 6px rgba(15,23,42,.25); }
+  .review-btn.yes { background: #c1121f; color: #fff; }
+  .review-btn:hover { filter: brightness(1.08); }
+  .review-btn:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
   .sign-board { filter: drop-shadow(0 6px 12px rgba(15,23,42,.22)); }
   canvas.snow { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 1;
                 transition: opacity .3s ease, filter .3s ease; }

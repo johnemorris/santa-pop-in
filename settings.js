@@ -70,4 +70,7 @@ function santaDaysUntilChristmas(now = new Date()) {
 
 // Tip jar (jem6 Ko-fi). Set to "" to hide the candy-cane tip link.
 const SANTA_TIP_URL = "https://ko-fi.com/jem6com";
+const SANTA_REVIEW_URL = "https://chromewebstore.google.com/detail/santa-pop-in/gakhblepkjfbehjcmddijolcmhhjdaoh/reviews";
+// One-time review ask: 5 days after install, 2 days after an update for people who already had Santa.
+const SANTA_REVIEW_DAYS = { install: 5, update: 2 };
 const SANTA_BRAND_URL = "https://jem6.com/extensions/santa-pop-in";

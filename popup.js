@@ -275,3 +275,5 @@ if (SANTA_TIP_URL) {
   $("#tipLink").hidden = false;
 }
 $("#brandLink").href = SANTA_BRAND_URL;
+const reviewLink = $("#reviewLink");
+if (reviewLink) reviewLink.href = SANTA_REVIEW_URL;

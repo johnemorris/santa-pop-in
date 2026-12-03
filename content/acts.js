@@ -296,6 +296,75 @@ async function actSign(signal) {
   actor.remove();
 }
 
+// One time only: Santa holds up a sign asking for a review, with two buttons.
+// Either button, or just waiting, sends him away for good (the worker marks it done).
+function reviewSignSVG() {
+  const id = `sg${++signSeq}`;
+  return `<svg class="sign-board" width="170" height="148" viewBox="0 0 170 148" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="10" height="10" fill="#ffffff"/><rect width="5" height="10" fill="#c1121f"/>
+      </pattern>
+      <linearGradient id="${id}p" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#fffdf8"/><stop offset="1" stop-color="#fef3c7"/>
+      </linearGradient>
+    </defs>
+    <rect x="78" y="96" width="14" height="52" rx="4" fill="#8b5a2b" stroke="#5c3a1d" stroke-width="2"/>
+    <rect x="6" y="10" width="158" height="94" rx="14" fill="url(#${id})" stroke="#991b1b" stroke-width="2"/>
+    <rect x="13" y="17" width="144" height="80" rx="9" fill="url(#${id}p)" stroke="#e5c799" stroke-width="1.5"/>
+    <text x="85" y="42" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="800" font-size="12.5" fill="#c1121f">Enjoying my visits?</text>
+    <text x="85" y="62" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="600" font-size="11.5" fill="#1e293b">A quick review helps</text>
+    <text x="85" y="78" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="600" font-size="11.5" fill="#1e293b">others find me!</text>
+    <text x="85" y="93" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="11" fill="#15803d">\u2605 \u2605 \u2605 \u2605 \u2605</text>
+  </svg>`;
+}
+
+async function actReview(signal) {
+  const sc = sizeScale();
+  const W = window.innerWidth;
+  const xPos = Math.max(20, W - Math.round(300 * sc) - rand(16, 48));
+  const actor = el("div", { className: "actor", style: `left:${xPos}px;bottom:0;` });
+  const wrap = el("div", { className: "sign-wrap" }, actor);
+  const col = el("div", { className: "review-col", style: `transform:scale(${sc});transform-origin:50% 100%;margin-right:${Math.round(-22 * sc)}px;margin-bottom:${Math.round(14 * sc)}px;` }, wrap);
+  const signHolder = el("div", { className: "sign-rock" }, col);
+  signHolder.innerHTML = reviewSignSVG();
+  const btns = el("div", { className: "review-btns" }, col);
+  const yes = el("button", { className: "review-btn yes", type: "button", textContent: "Leave a review" }, btns);
+  const no = el("button", { className: "review-btn", type: "button", textContent: "No thanks" }, btns);
+  el("img", { src: url("images/santa-walk.webp"), alt: "", style: `width:${Math.round(118 * sc)}px;height:auto;transform:scaleX(-1);` }, wrap);
+
+  const hiddenY = Math.round(260 * sc);
+  const rise = actor.animate(
+    [{ transform: `translateY(${hiddenY}px)` }, { transform: "translateY(4px)" }],
+    { duration: 1200, easing: "cubic-bezier(.22,1.28,.36,1)", fill: "forwards" }
+  );
+  Sound.sign();
+  await played(rise, signal).catch(() => {});
+  let answered = false;
+  await new Promise((res) => {
+    const done = () => { clearTimeout(t); signal.removeEventListener("abort", done); res(); };
+    const t = setTimeout(done, 25000);
+    signal.addEventListener("abort", done, { once: true });
+    yes.addEventListener("click", (e) => {
+      e.stopPropagation();
+      answered = true;
+      window.open(SANTA_REVIEW_URL, "_blank", "noopener");
+      spawnSpeechBubble(actor, "Thank you! Ho ho ho!");
+      done();
+    });
+    no.addEventListener("click", (e) => { e.stopPropagation(); answered = true; done(); });
+  });
+  if (!signal.aborted) {
+    if (answered) await sleep(900, signal).catch(() => {});
+    const leave = actor.animate(
+      [{ transform: "translateY(4px)" }, { transform: `translateY(${hiddenY}px)` }],
+      { duration: 900, easing: "cubic-bezier(.55,0,.75,.2)", fill: "forwards" }
+    );
+    await played(leave, signal).catch(() => {});
+  }
+  actor.remove();
+}
+
 // Santa rappels down briefly from the top edge on a peppermint-striped rope!
 let ropeSeq = 0;
 function ropeSVG(height) {
@@ -516,6 +585,7 @@ const ACTS = {
   sign: actSign,
   drop: actDrop,
   blower: actBlower,
+  review: actReview,
 };
 
 // Clicking the snow pile: Santa comes to clear it (or it just melts away).
