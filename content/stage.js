@@ -166,6 +166,14 @@ const CSS = `
                 padding: 6px; margin: -6px; transition: filter .15s ease; }
   .cane-actor:hover { filter: drop-shadow(0 0 6px rgba(214,40,40,.65)) brightness(1.06); }
   .sign-wrap { display: flex; align-items: flex-end; gap: 0; position: relative; }
+  .review-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .review-btns { display: flex; gap: 6px; pointer-events: auto; position: relative; z-index: 1; transform: translateX(-28px); }
+  .review-btn { all: initial; font: 600 13px/1 system-ui, -apple-system, sans-serif; padding: 8px 13px;
+                border-radius: 14px; background: #fff; color: #334155; cursor: pointer;
+                box-shadow: 0 2px 6px rgba(15,23,42,.25); }
+  .review-btn.yes { background: #c1121f; color: #fff; }
+  .review-btn:hover { filter: brightness(1.08); }
+  .review-btn:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
   .sign-board { filter: drop-shadow(0 6px 12px rgba(15,23,42,.22)); }
   canvas.snow { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 1;
                 transition: opacity .3s ease, filter .3s ease; }
@@ -176,6 +184,12 @@ const CSS = `
   .elfbox .elf { position: absolute; left: 0; top: 0; will-change: transform; }
   /* Rigged elf: arms + broom swing side to side from the shoulders, two legs stride front to back. */
   .elfbox .elf-face { position: relative; width: 100%; }
+  .elf-broom { position: fixed; pointer-events: none; z-index: 1; transform-origin: 50% 100%; }
+  .elfbox .elf.trick img { animation: none !important; }
+  /* During a trick the broom arm is hidden, the stub sleeve clipped off, and free arms drawn. */
+  .elfbox .elf.trick img.body { clip-path: polygon(0 0, 100% 0, 100% 49%, 34% 49%, 34% 100%, 0 100%); }
+  .elfbox .elf-face .elf-arm { position: absolute; top: 45.5%; width: 30%; height: 9%; transform-origin: 6% 50%; transform: rotate(80deg); }
+  .elfbox .elf-face .elf-arm svg { display: block; }
   .elfbox .elf-face img { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
   .elfbox .elf-face img.body { position: relative; display: block; }
   .elfbox .elf-face img.arms { transform-origin: 24% 50%; animation: elfBroom var(--beat, .56s) ease-in-out infinite; }

@@ -30,7 +30,16 @@ function refreshBadge() {
   });
 }
 
-chrome.runtime.onInstalled.addListener(refreshBadge);
+chrome.runtime.onInstalled.addListener((details) => {
+  refreshBadge();
+  // Start the clock for the one-time review ask (never restarted once set).
+  const days = SANTA_REVIEW_DAYS[details?.reason];
+  if (!days) return;
+  chrome.storage.local.get({ santaReview: null }, (d) => {
+    if (chrome.runtime.lastError || d.santaReview) return;
+    chrome.storage.local.set({ santaReview: { after: Date.now() + days * 864e5, done: false } });
+  });
+});
 chrome.runtime.onStartup?.addListener(refreshBadge);
 chrome.alarms?.onAlarm.addListener((alarm) => {
   if (alarm.name === SNOOZE_ALARM) refreshBadge();
@@ -44,6 +53,19 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // window until the minimum gap has passed.
 // Serialize read/check/write across messages: simultaneous requests must not
 // both read the old timestamp before either has reserved the next appearance.
+// The one-time review ask rides on an approved appearance: the first one after
+// the date claims it and marks it done, so it is never shown twice.
+async function claimReview(now) {
+  try {
+    const { santaReview: r } = await chrome.storage.local.get({ santaReview: null });
+    if (!r || r.done || now < r.after) return false;
+    await chrome.storage.local.set({ santaReview: { ...r, done: true, shownAt: now } });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let appearanceQueue = Promise.resolve();
 let caneQueue = Promise.resolve();
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -73,7 +95,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const now = Date.now();
       if (now - santaLastShown < (msg.gapMs || 0)) return reply({ ok: false });
       await chrome.storage.session.set({ santaLastShown: now });
-      reply({ ok: true });
+      reply({ ok: true, review: await claimReview(now) });
     } catch {
       reply({ ok: false });
     }
