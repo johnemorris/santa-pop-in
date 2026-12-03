@@ -19,9 +19,9 @@ const Ledges = (() => {
   const CORNER_MAX = 40; // px; a bigger "radius" is a pill or circle child, not the card's corner
   // Three different elves at most on the page; one that finishes can go on to another snowy card.
   const ELVES = [
-    { kid: "elf-boy", speed: 1, beat: 0.56, size: 1 },
-    { kid: "elf-girl", speed: 0.82, beat: 0.64, size: 0.94 },
-    { kid: "elf-red", speed: 1.2, beat: 0.5, size: 1.05 },
+    { kid: "elf-boy", speed: 1, beat: 0.56, size: 1, sleeve: "#24750f", cuff: "#c0392b" },
+    { kid: "elf-girl", speed: 0.82, beat: 0.64, size: 0.94, sleeve: "#1f700b", cuff: "#c0392b" },
+    { kid: "elf-red", speed: 1.2, beat: 0.5, size: 1.05, sleeve: "#7d0a24", cuff: "#f3efe6" },
   ];
   let list = []; // { el, h, rect, hit, sweeping }
   let lastScan = 0;
@@ -427,16 +427,17 @@ const Ledges = (() => {
     }
     if (kind === "flip") {
       // Crouch, spring up, tuck a full backward turn at the top of a real arc, land and absorb.
-      const top = reach(w, h, 45) - h / 2 + h * 0.55; // high enough to turn clear of the card
+      const top = reach(w, h, 45) - h / 2 + h * 0.75; // high enough to turn clear of the card
       f.push({ offset: 0, transform: "translateY(0px) rotate(0deg) scale(1,1)" });
       f.push({ offset: 0.16, transform: `translateY(${h * 0.08}px) rotate(0deg) scale(1.08,.84)` });
       for (let k = 1; k <= N; k++) {
         const u = k / N; // airborne time
         const y = -top * 4 * u * (1 - u); // parabola
-        const spin = u < 0.12 ? 0 : u > 0.9 ? 1 : ease((u - 0.12) / 0.78);
+        const spin = u < 0.24 ? 0 : u > 0.8 ? 1 : ease((u - 0.24) / 0.56); // turns only while tucked
         const deg = -dir * 360 * spin; // backwards for the way it faces
         const sq = u < 0.12 ? 0.95 + u * 0.4 : 1; // stretch off the ground
-        f.push({ offset: 0.16 + 0.68 * u, transform: `translateY(${Math.min(y, -(reach(w, h, deg) - h / 2) * (u > 0.08 && u < 0.92 ? 1 : 0)).toFixed(1)}px) rotate(${deg.toFixed(1)}deg) scale(${(2 - sq).toFixed(3)},${sq.toFixed(3)})` });
+        const tuck = u > 0.27 && u < 0.79; // balled up while it turns
+        f.push({ offset: 0.16 + 0.68 * u, transform: `translateY(${Math.min(y, -(reach(w, h, deg) - h / 2) * (u > 0.08 && u < 0.92 ? 1 : 0)).toFixed(1)}px) rotate(${deg.toFixed(1)}deg) scale(${tuck ? 0.95 : (2 - sq).toFixed(3)},${tuck ? 0.86 : sq.toFixed(3)})` });
       }
       f.push({ offset: 0.9, transform: `translateY(${h * 0.07}px) rotate(${-dir * 360}deg) scale(1.1,.85)` });
       f.push({ offset: 1, transform: `translateY(0px) rotate(${-dir * 360}deg) scale(1,1)` });
@@ -466,7 +467,65 @@ const Ledges = (() => {
     </svg>`;
   }
 
-  async function elfTrick(kind, { box, elf, face, wid, hgt, dir, room, rect }) {
+  // Free arms for tricks (the sprite's arms hold the broom). Angles are degrees from
+  // pointing straight ahead; 90 hangs down, -90 points up.
+  function trickArm(face, who, near) {
+    const arm = document.createElement("div");
+    arm.className = `elf-arm ${near ? "near" : "far"}`;
+    const dark = near ? "" : "filter:brightness(.78);";
+    arm.style.cssText = `left:${near ? 30.4 : 15.4}%;${dark}`;
+    arm.innerHTML = `<svg viewBox="0 0 50 16" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+      <rect x="1" y="2.5" width="35" height="11" rx="5.5" fill="${who.sleeve || "#24750f"}" stroke="rgba(0,0,0,.35)" stroke-width="1"/>
+      <rect x="32" y="1.8" width="6" height="12.4" rx="2" fill="${who.cuff || "#c0392b"}"/>
+      <circle cx="43" cy="8" r="5.6" fill="#f2c29e" stroke="rgba(120,60,30,.45)" stroke-width=".8"/>
+    </svg>`;
+    const body = face.querySelector("img.body");
+    if (near) face.appendChild(arm); else face.insertBefore(arm, body);
+    return arm;
+  }
+  const armAt = (deg) => ({ transform: `rotate(${deg}deg)` });
+  const legAt = (deg, len = 1, lift = 0) => ({ transform: `translateY(${-lift}%) rotate(${deg}deg) scaleY(${len})` });
+  // Pose tracks for each trick: [offset, near arm, far arm, near leg, far leg (deg, length)].
+  const POSES = {
+    // Hands up and apart, legs apart: a star, held all the way round.
+    cartwheel: [
+      [0, 80, 95, [0], [0]],
+      [0.1, 60, 120, [0], [0]],
+      [0.18, -40, -140, [-34], [34]],
+      [0.9, -40, -140, [-34], [34]],
+      [0.97, -65, -115, [0], [0]],
+      [1, -65, -115, [0], [0]],
+    ],
+    // Crouch with arms back, spring up straight with arms high, pull the knees to the
+    // chest and hold the shins for the turn, open out straight, land.
+    flip: [
+      [0, 80, 95, [0], [0]],
+      [0.16, 135, 140, [-20, 0.85], [-14, 0.85]],
+      [0.26, -65, -115, [0], [0]],
+      [0.34, 30, 45, [-75, 0.8, 16], [-65, 0.8, 16]],
+      [0.7, 30, 45, [-75, 0.8, 16], [-65, 0.8, 16]],
+      [0.8, -65, -115, [0], [0]],
+      [0.9, -50, -130, [-8], [6]],
+      [1, -65, -115, [0], [0]],
+    ],
+    // Two cheering hops, arms up.
+    hop: [
+      [0, 80, 95, [0], [0]],
+      [0.12, -50, -130, [0], [0]],
+      [0.3, -65, -115, [-12], [10]],
+      [0.5, -50, -130, [0], [0]],
+      [0.72, -65, -115, [-12], [10]],
+      [0.92, -50, -130, [0], [0]],
+      [1, -60, -120, [0], [0]],
+    ],
+  };
+  function poseTracks(kind) {
+    const t = POSES[kind] || POSES.hop;
+    const pick = (i) => t.map((p) => ({ offset: p[0], ...(i < 3 ? armAt(p[i]) : legAt(...p[i])) }));
+    return { nearArm: pick(1), farArm: pick(2), nearLeg: pick(3), farLeg: pick(4) };
+  }
+
+  async function elfTrick(kind, { box, elf, face, wid, hgt, dir, room, rect, who }) {
     const h = elf.offsetHeight || hgt;
     const arms = face.querySelector("img.arms");
     // Set the broom down on the card first.
@@ -480,6 +539,11 @@ const Ledges = (() => {
     });
     broom.innerHTML = broomSVG();
     if (arms) arms.style.visibility = "hidden";
+    elf.classList.add("trick");
+    const nearArm = trickArm(face, who, true);
+    const farArm = trickArm(face, who, false);
+    nearArm.animate([armAt(25), armAt(80)], { duration: 300, fill: "forwards" });
+    farArm.animate([armAt(35), armAt(95)], { duration: 300, fill: "forwards" });
     const flip = dir > 0 ? "scaleX(-1) " : "";
     await broom.animate([
       { transform: `${flip}translateY(-${hgt * 0.35}px) rotate(-24deg)`, easing: "cubic-bezier(.5,0,.8,.4)" },
@@ -502,9 +566,18 @@ const Ledges = (() => {
     try {
       await sleep(160);
       // The body (without the broom) is about half the sprite's width.
+      const tr = poseTracks(kind);
+      const opt = { duration: ms, easing: "linear", fill: "forwards" };
+      const legs = face.querySelectorAll("img.leg");
+      const farLeg = face.querySelector("img.leg.far");
+      const nearLeg = [...legs].find((n) => n !== farLeg);
+      nearArm.animate(tr.nearArm, opt);
+      farArm.animate(tr.farArm, opt);
+      nearLeg?.animate(tr.nearLeg, opt);
+      farLeg?.animate(tr.farLeg, opt);
       await elf.animate(trickFrames(kind, wid * 0.48, h, go, room), { duration: ms, easing: "linear" }).finished;
     } finally {
-      elf.classList.remove("trick", `trick-${kind}`);
+      elf.classList.remove(`trick-${kind}`); // keeps "trick" (free arms) until it vanishes
       elf.style.transformOrigin = "";
     }
     return { moved: kind === "cartwheel" ? go * room : 0, broom };
@@ -604,7 +677,7 @@ const Ledges = (() => {
         const room = Math.min(wid * 2.2, Math.max(0, (l.rect?.width || 0) - wid * 1.2));
         const kinds = room > wid * 1.4 ? ["cartwheel", "flip", "hop"] : ["flip", "hop"];
         const kind = kinds[Math.floor(Math.random() * kinds.length)];
-        const t = await elfTrick(kind, { box, elf, face, wid, hgt, dir, room, rect: l.rect });
+        const t = await elfTrick(kind, { box, elf, face, wid, hgt, dir, room, rect: l.rect, who });
         broom = t.broom;
         if (g !== gen) return;
         if (t.moved) {
