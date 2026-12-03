@@ -16,6 +16,7 @@ const Ledges = (() => {
   const TRICK_CHANCE = 0.35; // share of elves that show off before vanishing
   const CLOUD_GAP = 25; // a pile stops growing this far below the cloud, then spills over the card's edges
   const CORNER_MIN = 14; // px kept bare at each end of the top, even when no rounding is detected
+  const SIDE_GAP = 24; // px; cards this close, tops level, count as side by side (one surface)
   const CORNER_MAX = 40; // px; a bigger "radius" is a pill or circle child, not the card's corner
   // Three different elves at most on the page; one that finishes can go on to another snowy card.
   const ELVES = [
@@ -156,6 +157,67 @@ const Ledges = (() => {
   }
 
   const snowy = (l) => l.h && l.h.some((v) => v > 0.4);
+
+  // Side by side: tops level and the facing edges within SIDE_GAP (or overlapping).
+  const beside = (a, b) => {
+    const p = a.rect, q = b.rect;
+    if (!p || !q || a === b || Math.abs(p.top - q.top) > 4) return false;
+    return q.left <= p.right + SIDE_GAP && p.left <= q.right + SIDE_GAP;
+  };
+  // Does this card have a neighbour on its left / right side?
+  function sides(l) {
+    let L = false, R = false;
+    for (const o of list) {
+      if (!beside(l, o)) continue;
+      const oc = (o.rect.left + o.rect.right) / 2, lc = (l.rect.left + l.rect.right) / 2;
+      if (oc < lc) L = true; else R = true;
+    }
+    return { L, R };
+  }
+  // Every card joined to this one side by side, left to right.
+  function runOf(l) {
+    const out = [l];
+    for (let k = 0; k < out.length; k++) {
+      for (const o of list) if (!out.includes(o) && !o.sweeping && o.el.isConnected && beside(out[k], o)) out.push(o);
+    }
+    return out.sort((a, b) => a.rect.left - b.rect.left);
+  }
+  // Several touching cards as one surface for one elf: one rect across them all and one
+  // height array whose columns read and write the card under each spot (gaps read as bare).
+  function joined(members) {
+    const box = () => {
+      const rs = members.map((m) => m.rect).filter(Boolean);
+      if (!rs.length) return null;
+      const left = Math.min(...rs.map((r) => r.left)), right = Math.max(...rs.map((r) => r.right));
+      const top = Math.min(...rs.map((r) => r.top));
+      return { left, right, top, width: right - left, bottom: Math.max(...rs.map((r) => r.bottom)) };
+    };
+    const r0 = box();
+    const n = Math.ceil(r0.width / COL) + 1;
+    const at = (i) => {
+      const r = box(), x = r.left + i * COL, hits = [];
+      for (const m of members) {
+        if (!m.rect || !m.h || x < m.rect.left || x > m.rect.right) continue;
+        const j = Math.floor((x - m.rect.left) / COL);
+        if (j >= 0 && j < m.h.length) hits.push([m.h, j]);
+      }
+      return hits;
+    };
+    const h = new Proxy({}, {
+      get(_, k) {
+        if (k === "length") return n;
+        const i = typeof k === "string" ? Number(k) : NaN;
+        if (Number.isInteger(i)) return Math.max(0, ...at(i).map(([a, j]) => a[j]));
+        return undefined;
+      },
+      set(_, k, v) {
+        const i = Number(k);
+        if (Number.isInteger(i)) for (const [a, j] of at(i)) a[j] = v;
+        return true;
+      },
+    });
+    return { members, h, get rect() { return box(); } };
+  }
   const any = () => list.some(snowy);
   const busy = () => sweeps > 0;
 
@@ -215,6 +277,20 @@ const Ledges = (() => {
         for (let j = Math.max(0, i - 6); j <= Math.min(l.h.length - 1, i + 6); j++) peak = Math.max(peak, l.h[j]);
         if (f.x < x0 + 1 || f.x > x1 - 1 || peak + f.r >= room) {
           const left = f.x - r.left < r.right - f.x;
+          // Between two cards side by side nothing spills: the flake settles on this
+          // card's top instead.
+          const nb = sides(l);
+          if (left ? nb.L : nb.R) {
+            const a = l.padL || 0, b = l.h.length - 1 - (l.padR || 0);
+            let lo = -1;
+            // The spot with the most room left under its slope limit.
+            for (let j = a; j <= b; j++) if (lo < 0 || capAt(l, j) - l.h[j] > capAt(l, lo) - l.h[lo]) lo = j;
+            if (lo >= 0 && l.h[lo] + f.r < room) {
+              l.h[lo] += f.r * 0.55;
+              settle(l, lo);
+            }
+            return true;
+          }
           f.x = left ? r.left - 4 - Math.random() * 8 : r.right + 4 + Math.random() * 8;
           f.y = Math.max(f.y, r.top - 2);
           f.sway = Math.min(f.sway || 0, 6);
@@ -372,20 +448,28 @@ const Ledges = (() => {
     if (queue.length) pump();
   }
   async function runElf(l, id) {
-    const r = measure(l);
+    if (!measure(l)) return;
+    // Cards side by side are one surface: one elf sweeps straight across all of them.
+    const members = runOf(l);
+    members.forEach(measure);
+    const surf = members.length > 1 ? joined(members) : l;
+    const r = surf.rect;
     if (!r) return;
     free.delete(id);
-    l.sweeping = true;
+    members.forEach((m) => (m.sweeping = true));
+    queue = queue.filter((q) => !members.includes(q));
     sweeps++;
     Snow.wake();
     const g = gen;
-    // One elf per card surface, sweeping the whole top in the direction it faces.
+    // One elf per surface, sweeping the whole top in the direction it faces.
     const dir = Math.random() < 0.5 ? 1 : -1;
     try {
-      await elfSweep(l, dir > 0 ? 0 : r.width, dir > 0 ? r.width : 0, dir, ELVES[id], g);
+      await elfSweep(surf, dir > 0 ? 0 : r.width, dir > 0 ? r.width : 0, dir, ELVES[id], g);
     } finally {
-      if (l.h) l.h.fill(0);
-      l.sweeping = false;
+      for (const m of members) {
+        if (m.h) m.h.fill(0);
+        m.sweeping = false;
+      }
       sweeps = Math.max(0, sweeps - 1);
       Snow.redraw();
       if (g === gen) {
