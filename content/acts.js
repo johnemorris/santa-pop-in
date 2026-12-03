@@ -487,8 +487,8 @@ async function actCloud(signal) {
     burst = setTimeout(() => {
       const n = clicks;
       clicks = 0;
-      if (n === 1 && level === 0) {
-        // One click: it's in the way, so it fades off.
+      if (n === 1) {
+        // One click (even after a storm): it's in the way, so it fades off.
         dismissed = true;
         emitter.stop();
         actor.style.pointerEvents = "none";

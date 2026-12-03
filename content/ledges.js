@@ -13,7 +13,9 @@ const Ledges = (() => {
   const SLOPE = 1.9; // px of rise per column (~32 degrees, snow's angle of repose)
   const LIP = 1.5; // snow right at a card edge slides off
   const ELF_RATIO = 227 / 200; // elf sprite width / height
-  const CLOUD_GAP = 50; // a pile stops growing this far below the cloud and spills over the card's edges
+  const CLOUD_GAP = 25; // a pile stops growing this far below the cloud, then spills over the card's edges
+  const CORNER_MIN = 14; // px kept bare at each end of the top, even when no rounding is detected
+  const CORNER_MAX = 40; // px; a bigger "radius" is a pill or circle child, not the card's corner
   // Three different elves at most on the page; one that finishes can go on to another snowy card.
   const ELVES = [
     { kid: "elf-boy", speed: 1, beat: 0.56, size: 1 },
@@ -67,9 +69,51 @@ const Ledges = (() => {
     }
   }
 
+  // Translations on the card and a few ancestors, and the card's own scale. While there is
+  // snow, a hover that grows the card is measured at the size the snow landed on, so the
+  // heap keeps its shape instead of being stretched and shifted a little on every hover.
+  function xform(e) {
+    const out = { tx: 0, ty: 0, sx: 1, sy: 1, ox: 0, oy: 0 };
+    if (typeof DOMMatrixReadOnly === "undefined") return out;
+    for (let k = 0, n = e; n && k < 4 && n !== document.body; k++, n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      const t = cs.transform;
+      if (!t || t === "none") continue;
+      let m;
+      try { m = new DOMMatrixReadOnly(t); } catch (_) { continue; }
+      if (Math.abs(m.b) > 1e-3 || Math.abs(m.c) > 1e-3 || m.a <= 0 || m.d <= 0) continue;
+      out.tx += m.e;
+      out.ty += m.f;
+      if (k === 0) {
+        out.sx = m.a;
+        out.sy = m.d;
+        const o = String(cs.transformOrigin || "").split(" ").map(parseFloat);
+        out.ox = o[0] || 0;
+        out.oy = o[1] || 0;
+      }
+    }
+    return out;
+  }
+  function steadyRect(l, r) {
+    const cur = xform(l.el);
+    if (!l.base || !snowy(l)) {
+      l.base = cur;
+      return r;
+    }
+    const b = l.base;
+    if (cur.tx === b.tx && cur.ty === b.ty && cur.sx === b.sx && cur.sy === b.sy) return r;
+    // Undo the current transform, then put back the one the snow landed under.
+    const L0 = r.left - cur.ox * (1 - cur.sx) - cur.tx, T0 = r.top - cur.oy * (1 - cur.sy) - cur.ty;
+    const w = (r.width / cur.sx) * b.sx, h = (r.height / cur.sy) * b.sy;
+    // Keep the size it had (so the heap never gets resampled and drifts), but ride along
+    // when the card lifts, so the snow stays sitting on its top.
+    const left = L0 + b.ox * (1 - b.sx) + cur.tx, top = T0 + b.oy * (1 - b.sy) + cur.ty;
+    return { left, top, width: w, height: h, right: left + w, bottom: top + h };
+  }
+
   function measure(l) {
     if (!l.el.isConnected) return (l.rect = null);
-    const r = l.el.getBoundingClientRect();
+    const r = steadyRect(l, l.el.getBoundingClientRect());
     const n = Math.ceil(r.width / COL) + 1;
     if (!l.h) l.h = new Float32Array(n);
     else if (l.h.length !== n) {
@@ -80,18 +124,32 @@ const Ledges = (() => {
     // Snow only sits on the flat part of the top, not on rounded corners.
     // The rounding can sit on the card or on a child flush with its top corner, so take the
     // largest radius found there, plus one column of margin.
-    let rl = 0, rr = 0;
-    const px = (v, w) => (String(v).endsWith("%") ? (parseFloat(v) / 100) * w : parseFloat(v)) || 0;
-    const look = [l.el, ...[...l.el.children].slice(0, 6)];
-    for (const e of look) {
-      const b = e === l.el ? r : e.getBoundingClientRect();
-      if (Math.abs(b.top - r.top) > 3) continue;
-      const cs = getComputedStyle(e);
-      if (Math.abs(b.left - r.left) <= 3) rl = Math.max(rl, px(cs.borderTopLeftRadius, b.width));
-      if (Math.abs(b.right - r.right) <= 3) rr = Math.max(rr, px(cs.borderTopRightRadius, b.width));
+    // Corners are only re-checked now and then (and whenever there's no snow yet).
+    const now = performance.now();
+    if (l.padL == null || !snowy(l) || now - (l.padAt || 0) > 1500) {
+      l.padAt = now;
+      let rl = 0, rr = 0;
+      const px = (v, w, h) => {
+        const n = String(v).endsWith("%") ? (parseFloat(v) / 100) * w : parseFloat(v);
+        return Math.min(n || 0, CORNER_MAX, w / 2, h / 2);
+      };
+      const raw = l.el.getBoundingClientRect();
+      // The card itself, its children and grandchildren: whichever is flush with a top corner.
+      const look = [l.el];
+      for (const c of [...l.el.children].slice(0, 8)) {
+        look.push(c);
+        for (const g of [...c.children].slice(0, 4)) look.push(g);
+      }
+      for (const e of look) {
+        const b = e === l.el ? raw : e.getBoundingClientRect();
+        if (b.width < 24 || Math.abs(b.top - raw.top) > 4) continue;
+        const cs = getComputedStyle(e);
+        if (Math.abs(b.left - raw.left) <= 4) rl = Math.max(rl, px(cs.borderTopLeftRadius, b.width, b.height));
+        if (Math.abs(b.right - raw.right) <= 4) rr = Math.max(rr, px(cs.borderTopRightRadius, b.width, b.height));
+      }
+      l.padL = Math.ceil(Math.max(rl + COL, CORNER_MIN) / COL);
+      l.padR = Math.ceil(Math.max(rr + COL, CORNER_MIN) / COL);
     }
-    l.padL = rl > 0 ? Math.ceil(rl / COL) + 1 : 0;
-    l.padR = rr > 0 ? Math.ceil(rr / COL) + 1 : 0;
     l.rect = r;
     return r;
   }
@@ -150,9 +208,10 @@ const Ledges = (() => {
       if (prevY < top && f.y >= top) {
         // A rounded corner holds no snow, and a heap that has grown to within 50 px of the
         // cloud stops growing: either way the flake slides off the card's nearer side.
+        // Only the hill right under the flake counts, not some other heap on the card.
         const room = f.sy != null ? r.top - f.sy - CLOUD_GAP : Infinity;
         let peak = 0;
-        for (let j = 0; j < l.h.length; j++) peak = Math.max(peak, l.h[j]);
+        for (let j = Math.max(0, i - 6); j <= Math.min(l.h.length - 1, i + 6); j++) peak = Math.max(peak, l.h[j]);
         if (f.x < x0 + 1 || f.x > x1 - 1 || peak + f.r >= room) {
           const left = f.x - r.left < r.right - f.x;
           f.x = left ? r.left - 4 - Math.random() * 8 : r.right + 4 + Math.random() * 8;
@@ -428,6 +487,51 @@ const Ledges = (() => {
         requestAnimationFrame(step);
       });
       if (g !== gen) return;
+      // Now and then an elf shows off before vanishing.
+      if (Math.random() < 0.35) {
+        const back = -dir; // tricks head back over the swept card
+        const room = Math.min(wid * 1.4, Math.max(0, (l.rect?.width || 0) - wid));
+        const kind = room > wid * 0.8 ? ["cartwheel", "flip", "hop"][Math.floor(Math.random() * 3)]
+          : ["flip", "hop"][Math.floor(Math.random() * 2)];
+        box.style.overflow = "visible";
+        box.style.clipPath = `inset(-${hgt * 2}px -${wid * 2}px 0 -${wid * 2}px)`; // still hidden below the card's top
+        box.style.height = hgt + "px";
+        let frames, ms;
+        if (kind === "cartwheel") {
+          const d = back * room;
+          frames = [
+            { transform: "translate(0,0) rotate(0deg)" },
+            { transform: `translate(${d * 0.25}px,-${hgt * 0.22}px) rotate(${back * 90}deg)` },
+            { transform: `translate(${d * 0.5}px,-${hgt * 0.3}px) rotate(${back * 180}deg)` },
+            { transform: `translate(${d * 0.75}px,-${hgt * 0.22}px) rotate(${back * 270}deg)` },
+            { transform: `translate(${d}px,0) rotate(${back * 360}deg)` },
+          ];
+          ms = 900;
+        } else if (kind === "flip") {
+          frames = [
+            { transform: "translateY(0) rotate(0deg)", easing: "cubic-bezier(.3,.7,.5,1)" },
+            { transform: `translateY(-${hgt * 0.7}px) rotate(${-dir * 180}deg)`, offset: 0.5, easing: "cubic-bezier(.5,0,.7,.3)" },
+            { transform: `translateY(0) rotate(${-dir * 360}deg)` },
+          ];
+          ms = 750;
+        } else {
+          frames = [
+            { transform: "translateY(0)" }, { transform: `translateY(-${hgt * 0.35}px)` }, { transform: "translateY(0)" },
+            { transform: `translateY(-${hgt * 0.35}px)` }, { transform: "translateY(0)" },
+          ];
+          ms = 700;
+        }
+        elf.style.transformOrigin = "50% 60%";
+        const t = elf.animate(frames, { duration: ms, easing: "ease-in-out" });
+        await t.finished;
+        if (g !== gen) return;
+        if (kind === "cartwheel") {
+          x += back * room;
+          place();
+          box.style.height = hgt + "px";
+        }
+        elf.style.transformOrigin = "";
+      }
       await sleep(180);
       if (l.rect) burst(l.rect.left + x, l.rect.top - hgt * 0.5, 9);
       await elf.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(.2) translateY(30%)", opacity: 0 }],
