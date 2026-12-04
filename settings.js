@@ -98,7 +98,7 @@ const SANTA_BRAND_URL = "https://jem6.com/extensions/santa-pop-in";
 // an ornament got when it was opened (its position until the user drops it somewhere).
 // "unopened" is a snapshot of the presents still waiting, written with every change.
 // "shown" marks the day Santa delivered a present; "santaInstalledAt" (also local) is when the
-// extension was installed, so a brand-new install isn't flooded with past days.
+// extension was installed (a new install still gets every missed present back to Dec 1).
 const SANTA_ADVENT_KEY = "santaAdvent";
 const SANTA_INSTALLED_KEY = "santaInstalledAt";
 const SANTA_ADVENT_DAYS = 24; // presents: Dec 1..24
@@ -228,18 +228,31 @@ function santaAdventState(state, now = new Date()) {
   return { v: 1, year, opened: {}, hung: {}, pos: {}, shown: {}, waved: 0 };
 }
 
-// First advent day this install can have: Dec 1, or the install day if that's later this December.
+// First advent day this install can have: always Dec 1. A new install catches up on every missed
+// present back to Dec 1 (they stack up under the tree); only a stamp from a later year (a clock
+// that was wrong) gives nothing this season.
 function santaAdventFirstDay(installedAt, now = new Date()) {
   const t = Number(installedAt);
-  if (!t) return 1;
-  const d = new Date(t);
-  if (d.getFullYear() > now.getFullYear()) return 99;
-  if (d.getFullYear() === now.getFullYear() && d.getMonth() === 11) return d.getDate();
+  if (t > 1 && new Date(t).getFullYear() > now.getFullYear()) return 99;
   return 1;
 }
 
-// The unopened presents under the tree, oldest first. Missed days (before today, back to Dec 1
-// or the install day) are there on their own; today's appears once Santa has delivered it.
+// Only the current day's present shows the joke card; an older (missed) box goes straight to its
+// ornament. Pure: day is the present's day, now the date it is opened.
+function santaAdventShowsJoke(day, now = new Date()) {
+  const today = santaAdventDay(now instanceof Date ? now : new Date(now));
+  return Boolean(today) && Number(day) === today;
+}
+
+// The magic sign ("Push to magically open all gifts") is out while more presents wait than the
+// pile shows (5): from 6 unopened presents up.
+const SANTA_ADVENT_SHOWN_MAX = 5;
+function santaAdventSignWanted(unopened) {
+  return Number(unopened) > SANTA_ADVENT_SHOWN_MAX;
+}
+
+// The unopened presents under the tree, oldest first. Missed days (before today, back to Dec 1,
+// new installs too) are there on their own; today's appears once Santa has delivered it.
 // After Dec 24 the unopened ones stay until they are opened (through Dec 31).
 function santaAdventPile(state, now = new Date(), installedAt = 0) {
   const date = now instanceof Date ? now : new Date(now);
@@ -325,4 +338,22 @@ function santaAdventPlace(state, now, day, nx, ny) {
   if (!p) return null;
   s.pos[day] = p;
   return { state: s, pos: p, locked: false };
+}
+
+// The magic sign: open every present waiting under the tree at once (oldest first, so the star,
+// if it is there, is last). Each ornament goes to its default spot (the star to the treetop,
+// locked); ornaments already on the tree keep theirs. Returns { state, days, pos: {day: [x, y]} }.
+function santaAdventOpenAll(state, now, installedAt = 0) {
+  const date = new Date(now);
+  let s = santaAdventState(state, date);
+  if (!s) return null;
+  const days = santaAdventPile(s, date, installedAt);
+  const pos = {};
+  for (const d of days) {
+    const r = santaAdventOpen(s, now, d);
+    if (!r) continue;
+    s = r.state;
+    pos[d] = r.pos;
+  }
+  return { state: s, days: days.filter((d) => pos[d]), pos };
 }

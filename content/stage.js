@@ -256,6 +256,7 @@ const CSS = `
   .advent-present svg.advent-box:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
   .advent-orn { position: fixed; left: 0; top: 0; z-index: 42; pointer-events: auto; cursor: grab; touch-action: none;
                 filter: drop-shadow(0 3px 5px rgba(20,30,50,.3)); }
+  .advent-orn.flying { pointer-events: none; filter: drop-shadow(0 0 6px rgba(255,214,90,.95)) drop-shadow(0 4px 5px rgba(20,30,50,.3)); }
   .advent-orn:active, .advent-orn.dragging { cursor: grabbing; }
   /* In the hand: a soft drop shadow below and a warm glow around it. */
   .advent-orn.dragging { filter: drop-shadow(0 0 6px rgba(255,214,90,.9)) drop-shadow(0 10px 8px rgba(20,30,50,.35)); }
@@ -275,6 +276,21 @@ const CSS = `
                            opacity: 0; transform: translateY(4px); transition: opacity .4s ease, transform .4s ease; }
   .advent-card .ac-punch.shown { opacity: 1; transform: none; }
   .advent-card .ac-hint { color: #64748b; font-weight: 600; margin-top: 7px; line-height: 1.25; }
+  /* The magic sign beside the pile (6+ unopened presents): only its button catches a click. */
+  .advent-sign { position: fixed; z-index: 38; pointer-events: none; }
+  .advent-sign svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible;
+                     filter: drop-shadow(0 3px 4px rgba(30,20,10,.3)); }
+  .advent-sign .as-text { position: absolute; left: 7%; right: 7%; text-align: center; line-height: 1.12;
+                          font-family: Georgia, "Times New Roman", serif; font-weight: 700; color: #fff6dc;
+                          text-shadow: 0 1px 0 #3d2410, 0 0 3px rgba(40,20,5,.6); }
+  .advent-sign .as-btn { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: auto; cursor: pointer;
+                         font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-weight: 800; color: #5c3806;
+                         border: 2px solid #8a5a0c; border-radius: 999px; padding: 0; white-space: nowrap;
+                         background: linear-gradient(#fff4b8, #f2c94c 55%, #d9a21e); box-shadow: 0 2px 0 #6b4006, 0 0 8px rgba(255,214,90,.7); }
+  .advent-sign .as-btn:hover { filter: brightness(1.08); box-shadow: 0 2px 0 #6b4006, 0 0 14px rgba(255,214,90,1); }
+  .advent-sign .as-btn:active { transform: translateX(-50%) translateY(2px); box-shadow: 0 0 0 #6b4006; }
+  .advent-sign .as-btn:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
+  .advent-sign .as-btn:disabled { cursor: default; filter: saturate(.6); }
   .tree-far { position: fixed; bottom: 24px; height: min(140px, 18vh); opacity: .5;
               filter: blur(.5px) saturate(.6) brightness(1.1); pointer-events: none;
               transition: opacity .3s ease, filter .3s ease; }

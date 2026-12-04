@@ -44,8 +44,8 @@ chrome.runtime.onInstalled.addListener((details) => {
 });
 chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); stampInstall("startup"); });
 
-// When Santa was installed, so the Advent calendar doesn't hand a brand-new install every past
-// day of December. Set once. A fresh install stamps now; an older install (updated, or already
+// When Santa was installed (kept for reference: a new install still gets every missed advent
+// present back to Dec 1). Set once. A fresh install stamps now; an older install (updated, or already
 // running) has no known date, so it is stamped 1 ("before this season") and gets the whole advent.
 function stampInstall(reason) {
   chrome.storage.local.get({ [SANTA_INSTALLED_KEY]: 0 }, (d) => {
@@ -125,6 +125,19 @@ async function placeAdvent(now, day, x, y) {
   }
 }
 
+// The magic sign was pressed: open every waiting present, each ornament to its default spot.
+async function openAllAdvent(now) {
+  try {
+    const { [SANTA_ADVENT_KEY]: old = null, [SANTA_INSTALLED_KEY]: inst = 0 } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null, [SANTA_INSTALLED_KEY]: 0 });
+    const res = santaAdventOpenAll(old, now, inst);
+    if (!res) return null;
+    await saveAdvent(res.state, now);
+    return { days: res.days, pos: res.pos };
+  } catch {
+    return null;
+  }
+}
+
 // After December the ornaments come down: drop last season's state.
 function tidyAdvent() {
   chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null }, (d) => {
@@ -155,6 +168,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     appearanceQueue = appearanceQueue.then(async () => {
       const r = await openAdvent(Date.now(), msg.day);
       reply(r == null ? { ok: false } : { ok: true, slot: r.slot, pos: r.pos });
+    });
+    return true;
+  }
+  if (msg?.type === "santa-advent-open-all") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      const r = await openAllAdvent(Date.now());
+      reply(r == null ? { ok: false } : { ok: true, days: r.days, pos: r.pos });
     });
     return true;
   }
