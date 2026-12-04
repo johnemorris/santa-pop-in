@@ -216,6 +216,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg.act === "blower") {
     if (!Snow.hasPile()) Snow.seed();
     onPileClick(null);
+  } else if (msg.act === "gust") {
+    // A wind gust through the corner pines (only when Trees are on).
+    return reply({ ok: Decor.gust(msg.dir === 1 || msg.dir === -1 ? msg.dir : undefined), needsTrees: !settings.santaDecor.trees });
   } else if (msg.act === "cane") {
     ensureStage();
     dropCane(rand(window.innerWidth * 0.25, window.innerWidth * 0.75), rand(60, 140));

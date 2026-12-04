@@ -262,6 +262,28 @@ const Snow = (() => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // Snow kicked up by the blower, and the wind streaks.
     for (const p of puffs) {
+      if (p.gust) {
+        // Gust powder eases in, then thins out as it drifts away.
+        if (p.age < 0) continue;
+        const u = p.age / p.life;
+        ctx.globalAlpha = p.a * Math.min(1, p.age / 0.15) * Math.max(0, 1 - u) ** 1.2;
+        if (p.kind != null) {
+          const size = p.r * (p.kind === 4 ? 4 : 4.6);
+          ctx.setTransform(dpr, 0, 0, dpr, p.x * dpr, p.y * dpr);
+          ctx.rotate(p.rot);
+          ctx.drawImage(sprites[p.kind], -size / 2, -size / 2, size, size);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        } else {
+          ctx.fillStyle = "#f6faff";
+          ctx.strokeStyle = "rgba(110,140,182,.7)";
+          ctx.lineWidth = 0.6;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r * (1 + 0.5 * u), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        continue;
+      }
       // Swept powder stays solid for most of its flight, then fades over its last stretch.
       const left = Math.max(0, 1 - p.age / p.life);
       const k = p.powder ? Math.min(1, left / 0.35) : left;
@@ -367,6 +389,16 @@ const Snow = (() => {
     for (let i = puffs.length - 1; i >= 0; i--) {
       const p = puffs[i];
       p.age += dt;
+      if (p.gust) {
+        if (p.age < 0) continue; // still waiting for the wind to reach it
+        p.vx += (p.wind - p.vx) * Math.min(1, dt * 1.2);
+        p.vy = Math.min(p.vy + 16 * dt, 20);
+        p.x += p.vx * dt;
+        p.y += p.vy * dt + Math.sin(p.age * 3 + p.rot) * 6 * dt;
+        p.rot += p.spin * dt;
+        if (p.age >= p.life) puffs.splice(i, 1);
+        continue;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (p.powder) { p.vy = Math.min(p.vy + 70 * dt, 38); p.vx *= 1 - 1.6 * dt; }
@@ -468,6 +500,26 @@ const Snow = (() => {
     wake();
   }
 
+  // A gust lifts loose powder off the pine branches: mostly fine powder, with
+  // a few whole flakes (plates and clumps among them) tumbling downwind.
+  function gust(spots, dir) {
+    if (!spots.length) return;
+    ensure();
+    for (const s of spots) {
+      if (puffs.length >= 420) break;
+      const flake = Math.random() < 0.45;
+      puffs.push({
+        gust: true, x: s.x + rand(-4, 4), y: s.y + rand(-4, 4),
+        r: flake ? rand(1.6, 2.6) : rand(1, 1.9), a: rand(0.75, 0.95),
+        kind: flake ? (Math.random() < 0.6 ? pickFlakeKind(true) : Math.floor(Math.random() * FLAKE_KINDS)) : null,
+        rot: Math.random() * Math.PI, spin: rand(-1.5, 1.5),
+        vx: dir * rand(15, 45), vy: -rand(8, 24), wind: dir * rand(28, 62),
+        age: -rand(0, 0.6), life: rand(2.4, 3.6),
+      });
+    }
+    wake();
+  }
+
   function evaporate() {
     flakes.forEach((f) => (f.evap = true));
     if (flakes.length) wake();
@@ -479,5 +531,5 @@ const Snow = (() => {
     canvas.classList.toggle("back", over);
   }
 
-  return { emit, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, evaporate, setHover, redraw, wake };
+  return { emit, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, gust, evaporate, setHover, redraw, wake };
 })();

@@ -200,3 +200,14 @@ test("blizzard companion clouds fit the window and new flake shapes mix in", () 
   assert.equal(get("FLAKE_KINDS"), 5);
   assert.ok(get("MAX_FLAKES") <= 700, "flake cap holds across every cloud");
 });
+
+test("wind gust through the pines is rare and follows the frequency slider", () => {
+  const ctx = vm.createContext({ setTimeout, clearTimeout, chrome: { runtime: { getURL: (s) => s } },
+    document: { addEventListener() {} }, window: { addEventListener() {}, innerWidth: 1000, innerHeight: 800 } });
+  vm.runInContext(["settings.js", "content/core.js", "content/decor.js"].map(read).join("\n"), ctx);
+  const delay = vm.runInContext("gustDelay", ctx), MIN = vm.runInContext("GUST_MIN_MS", ctx);
+  assert.ok(MIN >= 3 * 60 * 1000, "never more often than every few minutes");
+  for (const f of [1, 2, 3, 4, 5]) for (const r of [0, 0.5, 1]) assert.ok(delay(f, r) >= MIN);
+  assert.ok(delay(1, 0.5) > delay(3, 0.5) && delay(3, 0.5) > delay(5, 0.5), "busier slider, more frequent gusts");
+  assert.ok(delay(5, 0) <= 6 * 60 * 1000);
+});

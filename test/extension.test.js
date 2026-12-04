@@ -412,6 +412,12 @@ test("content scripts lifecycle: stopAll during blower, hover translucency, clou
   const sameDecor = layer.children.find((c) => c.className === "decor");
   assert.equal(sameDecor, initialDecor);
 
+  // Try-it wind gust through the pines: runs with Trees on and is click-through.
+  let gustReply = null;
+  onRuntimeMsg({ type: "santa-summon", act: "gust" }, {}, (r) => { gustReply = r; });
+  assert.equal(gustReply.ok, true, "Gust runs when the trees are on");
+  await new Promise((r) => setTimeout(r, 1100)); // let the powder lift off both pines
+
   // Trigger blower via santa-summon (seeds snow + starts blower), then verify snow hover & stopAll
   onRuntimeMsg({ type: "santa-summon", act: "blower" }, {}, () => {});
   const snowCanvas = layer.children.find((c) => c.tagName === "CANVAS");
