@@ -1,0 +1,626 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+
+function settingsCtx(extra = {}) {
+  const ctx = vm.createContext({ ...extra });
+  vm.runInContext(read("settings.js"), ctx);
+  return ctx;
+}
+const at = (m, d, h = 10, y = 2026) => new Date(y, m - 1, d, h).getTime();
+
+test("advent day, season and gift-tag countdown follow the local date: 24 presents, none on Christmas", () => {
+  const ctx = settingsCtx();
+  assert.equal(ctx.santaAdventDay(new Date(at(12, 4))), 4);
+  assert.equal(ctx.santaAdventTag(4), "21 days");
+  assert.equal(ctx.santaAdventTag(1), "24 days");
+  assert.equal(ctx.santaAdventTag(23), "2 days");
+  assert.equal(ctx.santaAdventTag(24), "Christmas Eve!");
+  assert.equal(ctx.santaAdventDay(new Date(2026, 11, 1, 0, 0, 1)), 1);
+  assert.equal(ctx.santaAdventDay(new Date(2026, 10, 30, 23, 59)), 0);
+  assert.equal(ctx.santaAdventDay(new Date(at(12, 24))), 24, "the 24th present is the last");
+  assert.equal(ctx.santaAdventDay(new Date(at(12, 25))), 0, "no present on Christmas Day");
+  assert.equal(ctx.santaAdventChristmas(new Date(at(12, 25))), true);
+  assert.equal(ctx.santaAdventChristmas(new Date(at(12, 24))), false);
+  assert.equal(ctx.santaAdventDay(new Date(at(12, 26))), 0, "no presents after Christmas");
+  assert.equal(ctx.santaAdventSeason(new Date(at(12, 31))), true, "ornaments stay through Dec 31");
+  assert.equal(ctx.santaAdventSeason(new Date(at(1, 1, 10, 2027))), false);
+  assert.equal(ctx.santaAdventState({ v: 1, year: 2026, hung: { 3: 0 } }, new Date(at(1, 1, 10, 2027))), null);
+  assert.equal(ctx.mergeSantaSettings({}).santaActs.advent, true, "Advent calendar is on by default");
+  assert.equal(vm.runInContext("SANTA_ADVENT_DAYS", ctx), 24);
+});
+
+test("advent claim: Santa delivers each new day's present once; unopened ones never need a re-show; Christmas is one wave", () => {
+  const ctx = settingsCtx();
+  assert.equal(vm.runInContext("typeof SANTA_ADVENT_RESHOW_MS", ctx), "undefined", "the 20-minute re-show is gone");
+  let r = ctx.santaAdventClaim(null, at(12, 4));
+  assert.equal(r.day, 4);
+  assert.equal(r.deliver, true, "first time today Santa delivers it");
+  assert.ok(r.state.shown[4]);
+  let again = ctx.santaAdventClaim(r.state, at(12, 4) + 1000);
+  assert.equal(again.day, 0, "not again today");
+  again = ctx.santaAdventClaim(r.state, at(12, 4, 22));
+  assert.equal(again.day, 0, "still not hours later: the unopened present just stays under the tree");
+  const opened = ctx.santaAdventOpen(r.state, at(12, 4, 11), 4);
+  assert.equal(ctx.santaAdventClaim(opened.state, at(12, 4, 15)).day, 0, "opened today: nothing more");
+  r = ctx.santaAdventClaim(opened.state, at(12, 5, 9));
+  assert.equal(r.day, 5);
+  assert.equal(r.deliver, true, "every new day's present is walked out by Santa");
+  r = ctx.santaAdventClaim(r.state, at(12, 24, 9));
+  assert.deepEqual([r.day, r.deliver], [24, true], "the star's present on Christmas Eve");
+  // Christmas Day: no present, one wave.
+  let x = ctx.santaAdventClaim(r.state, at(12, 25, 9));
+  assert.deepEqual([x.day, x.deliver, x.wave], [25, false, true]);
+  assert.equal(ctx.santaAdventClaim(x.state, at(12, 25, 15)).day, 0, "he waves once");
+  assert.equal(ctx.santaAdventClaim(x.state, at(12, 26)).day, 0);
+  // Last year's state never blocks this year.
+  const old = { v: 1, year: 2025, opened: { 4: 1 }, hung: { 4: 0 }, shown: { 4: 1 } };
+  assert.equal(ctx.santaAdventClaim(old, at(12, 4)).day, 4);
+});
+
+test("advent pile: unopened presents accumulate back to Dec 1 or the install day, today's once delivered", () => {
+  const ctx = settingsCtx();
+  const pile = (s, when, inst = 1) => [...ctx.santaAdventPile(s, new Date(when), inst)];
+  // Missed Dec 1-3; today (Dec 4) not delivered yet.
+  assert.deepEqual(pile(null, at(12, 4)), [1, 2, 3]);
+  const r = ctx.santaAdventClaim(null, at(12, 4));
+  assert.deepEqual(pile(r.state, at(12, 4)), [1, 2, 3, 4], "delivered today: it joins the pile");
+  const o = ctx.santaAdventOpen(r.state, at(12, 4, 11), 2);
+  assert.deepEqual(pile(o.state, at(12, 4, 11)), [1, 3, 4], "opening one takes only that one away");
+  // A brand-new install catches up too: every missed present back to Dec 1.
+  assert.deepEqual(pile(null, at(12, 4), at(12, 3, 18)), [1, 2, 3], "installed Dec 3: back to Dec 1");
+  assert.deepEqual(pile(null, at(12, 4), at(12, 4, 8)), [1, 2, 3], "installed today: the missed days, today's once Santa brings it");
+  assert.deepEqual(pile(null, at(12, 4), at(11, 20)), [1, 2, 3], "installed in November: back to Dec 1");
+  assert.deepEqual(pile(null, at(12, 4), 0), [1, 2, 3], "no install stamp: back to Dec 1");
+  assert.equal(ctx.santaAdventFirstDay(at(12, 10, 9, 2025), new Date(at(12, 4))), 1, "installed last year");
+  // After Christmas Eve no new present joins, but unopened ones wait through Dec 31.
+  const late = pile(null, at(12, 27), at(12, 22));
+  assert.deepEqual(late, Array.from({ length: 24 }, (_, i) => i + 1));
+  assert.deepEqual(pile(null, at(1, 2, 10, 2027)), [], "the pile is cleared in January");
+});
+
+test("advent open: each ornament in its own slot, the treetop only ever holds the Dec 24 star", () => {
+  const ctx = settingsCtx();
+  const STAR = vm.runInContext("SANTA_ADVENT_STAR_SLOT", ctx);
+  assert.equal(STAR, 23);
+  let s = null;
+  const slots = [];
+  for (const d of [1, 2, 3]) {
+    const r = ctx.santaAdventOpen(s, at(12, 3), d);
+    s = r.state;
+    slots.push(r.slot);
+  }
+  assert.deepEqual(slots, [0, 1, 2]);
+  assert.equal(ctx.santaAdventOpen(s, at(12, 3), 4), null, "tomorrow's present can't be opened today");
+  assert.equal(ctx.santaAdventOpen(s, at(12, 3), 0), null);
+  assert.equal(ctx.santaAdventOpen(s, at(12, 3), "x"), null);
+  assert.equal(ctx.santaAdventOpen(s, at(12, 3), 25), null, "there is no Dec 25 present");
+  assert.equal(ctx.santaAdventOpen(s, at(12, 3), 2).slot, 1, "opening twice keeps the same spot");
+  let r = ctx.santaAdventOpen(s, at(12, 9), 7);
+  assert.equal(r.slot, 3, "a missed day takes the next open spot");
+  r = ctx.santaAdventOpen(r.state, at(12, 24), 24);
+  assert.equal(r.slot, STAR, "the star goes on top");
+  r = ctx.santaAdventOpen(r.state, at(12, 27), 5);
+  assert.notEqual(r.slot, STAR, "an unopened present still opens after Christmas, never onto the treetop");
+  assert.equal(ctx.santaAdventOpen(r.state, at(1, 2, 10, 2027), 6), null, "advent stops after December");
+  // A stray ornament recorded on the treetop is moved off it; the star is moved onto it.
+  const bad = ctx.santaAdventOpen({ v: 1, year: 2026, opened: {}, hung: { 9: STAR, 24: 4 } }, at(12, 24), 9);
+  assert.notEqual(bad.slot, STAR);
+  assert.equal(ctx.santaAdventOpen(bad.state, at(12, 24), 24).slot, STAR);
+  // A full tree: 23 ordinary days land in 23 different ordinary slots, the star on top.
+  let full = null;
+  const seen = new Set();
+  for (let d = 24; d >= 1; d--) { const x = ctx.santaAdventOpen(full, at(12, 24), d); full = x.state; if (d < 24) seen.add(x.slot); }
+  assert.equal(seen.size, 23);
+  assert.ok([...seen].every((n) => n >= 0 && n < STAR));
+  assert.equal(full.hung[24], STAR);
+  for (let d = 1; d <= 23; d++) assert.equal(ctx.santaAdventSlot(full.hung, d) === STAR, false);
+});
+
+test("worker hands out the advent present with an approved appearance, records opens, and never pairs it with the review ask", async () => {
+  const local = {};
+  const session = {};
+  const RealDate = Date;
+  let fakeNow = at(12, 4);
+  class FakeDate extends RealDate {
+    constructor(...a) { super(...(a.length ? a : [fakeNow])); }
+    static now() { return fakeNow; }
+  }
+  const ctx = {
+    Date: FakeDate,
+    importScripts: (p) => vm.runInContext(read(p), ctx),
+    chrome: {
+      action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+      alarms: { clear() {}, create() {}, onAlarm: { addListener() {} } },
+      storage: {
+        sync: { get: (d, cb) => cb(d) },
+        session: { async get(k) { return { [k]: session[k] }; }, async set(o) { Object.assign(session, o); } },
+        local: {
+          get(d, cb) {
+            const out = { ...d };
+            for (const k of Object.keys(d)) if (k in local) out[k] = structuredClone(local[k]);
+            return cb ? cb(out) : Promise.resolve(out);
+          },
+          async set(o) { Object.assign(local, structuredClone(o)); },
+          remove(k) { delete local[k]; },
+        },
+        onChanged: { addListener() {} },
+      },
+      runtime: { onInstalled: { addListener() {} }, onStartup: { addListener() {} }, onMessage: { addListener: (fn) => { ctx._onMsg = fn; } } },
+      windows: { get: async () => ({ focused: true, state: "normal" }) },
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(read("background.js"), ctx);
+  const tab = { tab: { active: true, windowId: 1 }, frameId: 0 };
+  const send = (msg, sender = tab) => new Promise((res) => ctx._onMsg(msg, sender, res));
+
+  let r = await send({ type: "santa-may-show", gapMs: 0, advent: true });
+  assert.equal(r.ok, true);
+  assert.equal(r.advent.day, 4);
+  assert.equal(r.advent.deliver, true);
+  r = await send({ type: "santa-may-show", gapMs: 0, advent: true });
+  assert.equal(r.advent, null, "handed out once");
+  r = await send({ type: "santa-may-show", gapMs: 0, advent: false });
+  assert.equal(r.advent, null);
+  assert.equal((await send({ type: "santa-advent-open", day: 4 }, { frameId: 0 })).ok, false, "only page tabs");
+  r = await send({ type: "santa-advent-open", day: 4 });
+  assert.equal(r.ok, true);
+  assert.equal(r.slot, 0);
+  assert.deepEqual([...r.pos], [...ctx.santaAdventSlotPos(0)], "a fresh ornament starts on its slot's spot");
+  assert.equal(local.santaAdvent.hung[4], 0);
+  assert.ok(local.santaAdvent.opened[4]);
+  assert.deepEqual(local.santaAdvent.unopened, [1, 2, 3], "the waiting presents are stamped with every write");
+  // Dropping it on the tree stores where (snapped onto the visible cone), relative to the tree.
+  r = await send({ type: "santa-advent-place", day: 4, x: 0.4, y: 0.5 });
+  assert.equal(r.ok, true);
+  assert.deepEqual([...r.pos], [0.4, 0.5]);
+  assert.deepEqual([...local.santaAdvent.pos[4]], [0.4, 0.5]);
+  r = await send({ type: "santa-advent-place", day: 4, x: 0.98, y: 0.5 });
+  assert.ok(r.pos[0] < 0.7, "a drop off the visible cone snaps back onto it");
+  assert.equal((await send({ type: "santa-advent-place", day: 3, x: 0.4, y: 0.5 })).ok, false, "an unopened day can't be placed");
+  assert.equal((await send({ type: "santa-advent-place", day: 4, x: 0.4, y: 0.5 }, { frameId: 0 })).ok, false, "only page tabs");
+
+  // The review ask wins an appearance; the present waits for the next one.
+  fakeNow = at(12, 5);
+  local.santaReview = { after: 0, done: false };
+  r = await send({ type: "santa-may-show", gapMs: 0, advent: true });
+  assert.equal(r.review, true);
+  assert.equal(r.advent, null);
+  r = await send({ type: "santa-may-show", gapMs: 0, advent: true });
+  assert.equal(r.advent.day, 5);
+  // Christmas Day: Santa comes out once to wave.
+  fakeNow = at(12, 25);
+  r = await send({ type: "santa-may-show", gapMs: 0, advent: true });
+  assert.deepEqual([r.advent.day, r.advent.wave], [25, true]);
+  r = await send({ type: "santa-may-show", gapMs: 0, advent: true });
+  assert.equal(r.advent, null);
+});
+
+test("worker stamps santaInstalledAt once: now on a fresh install, 'before this season' for an older install", () => {
+  for (const [reason, want] of [["install", "now"], ["update", 1]]) {
+    const local = {};
+    let installed;
+    const fakeNow = at(12, 3, 18);
+    const ctx = {
+      Date: class extends Date { static now() { return fakeNow; } },
+      importScripts: (p) => vm.runInContext(read(p), ctx),
+      chrome: {
+        action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+        alarms: { clear() {}, create() {}, onAlarm: { addListener() {} } },
+        storage: {
+          sync: { get: (d, cb) => cb(d) },
+          local: { get(d, cb) { const out = { ...d }; for (const k of Object.keys(d)) if (k in local) out[k] = local[k]; return cb ? cb(out) : Promise.resolve(out); }, set(o) { Object.assign(local, o); return Promise.resolve(); }, remove() {} },
+          onChanged: { addListener() {} },
+        },
+        runtime: { onInstalled: { addListener: (fn) => { installed = fn; } }, onStartup: { addListener() {} }, onMessage: { addListener() {} } },
+      },
+    };
+    vm.createContext(ctx);
+    vm.runInContext(read("background.js"), ctx);
+    installed({ reason });
+    assert.equal(local.santaInstalledAt, want === "now" ? fakeNow : want, reason);
+    local.santaInstalledAt = 42;
+    installed({ reason: "update" });
+    assert.equal(local.santaInstalledAt, 42, "never overwritten");
+  }
+});
+
+test("every advent day has an ornament the content script can draw, and a two-line joke; one star, on top only", () => {
+  const ctx = vm.createContext({ chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
+  vm.runInContext(read("settings.js"), ctx);
+  vm.runInContext(read("content/advent.js"), ctx);
+  const items = vm.runInContext("ADVENT_ITEMS", ctx);
+  const slots = vm.runInContext("ADVENT_SLOTS", ctx);
+  const names = vm.runInContext("ADVENT_NAMES", ctx);
+  assert.equal(slots.length, vm.runInContext("SANTA_ADVENT_SLOTS", ctx) + 1, "23 ornament slots + the treetop");
+  assert.equal(items[25], undefined, "no Dec 25 present");
+  const kinds = new Set();
+  for (let d = 1; d <= 24; d++) {
+    const it = items[d];
+    assert.ok(it, `day ${d}`);
+    assert.ok(names[d], `name for day ${d}`);
+    assert.equal(it.joke.length, 2);
+    assert.ok(it.joke.every((t) => typeof t === "string" && t.length > 4));
+    const svg = vm.runInContext(`adventOrnament(${d}, "t")`, ctx);
+    assert.match(svg, /<(path|circle|ellipse|rect)/);
+    kinds.add(JSON.stringify(it.ornament));
+    if (d < 24) {
+      assert.notEqual(it.ornament.kind, "star", `day ${d} is not a star`);
+      assert.notEqual(it.ornament.deco, "stars", `day ${d} has no star print`);
+    }
+  }
+  assert.equal(kinds.size, 24, "24 distinct ornaments");
+  assert.equal(items[24].ornament.kind, "star", "Dec 24 is the star");
+  assert.equal(Object.values(items).filter((i) => i.ornament.kind === "star").length, 1, "the one and only star");
+  assert.equal(vm.runInContext("ADVENT_ORNAMENTS.topper", ctx), undefined, "the old Dec 25 topper is gone");
+  // Ornament slots never overlap: each ~25px ornament has its own room on the cone.
+  const s = vm.runInContext("ADVENT_ORN_SCALE", ctx);
+  const box = ([x, y]) => [x - 11 * s, y - 2.7 * s, x + 11 * s, y + 31 * s];
+  for (let i = 0; i < 23; i++) for (let j = i + 1; j < 23; j++) {
+    const [a, b] = [box(slots[i]), box(slots[j])];
+    assert.ok(a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1], `slots ${i} and ${j} overlap`);
+  }
+  // The treetop is above every ornament slot.
+  assert.ok(slots.slice(0, 23).every(([, y]) => y > slots[23][1] + 30));
+  // The lights: bulbs, none under an ornament slot.
+  const lights = vm.runInContext("ADVENT_LIGHTS", ctx);
+  assert.ok(lights.bulbs.length > 20);
+  for (const b of lights.bulbs) for (let i = 0; i < 23; i++) {
+    const [x, y] = slots[i];
+    assert.ok(Math.hypot(b.x - x, b.y - (y + 12.5 * s)) > 14 * s, `bulb under the ornament in slot ${i}`);
+  }
+  assert.equal(typeof ctx.ACTS.advent, "function");
+  // No tags: each present carries its day's number in gold foil on its wrap, at least 14px tall,
+  // and the countdown lives in the popup header.
+  const front = vm.runInContext(`adventPresentSVG(4).svg`, ctx);
+  assert.match(front, /class="numeral"/);
+  assert.doesNotMatch(front, /<text|Dec 4|days/, "no tag, no countdown on the present");
+  assert.equal(ctx.santaCountdownText(new Date(2026, 11, 4)), "21 days until Christmas");
+  assert.equal(ctx.santaCountdownText(new Date(2026, 11, 24)), "Christmas Eve!");
+  assert.equal(ctx.santaCountdownText(new Date(2026, 11, 25)), "Merry Christmas!");
+  // The star: the new ornate topper (8-point over 4-point, a jewel, a halo, rays, glints).
+  const star = vm.runInContext(`adventOrnament(24, "t")`, ctx);
+  for (const part of ["adv-glow", "adv-rays", "adv-glint", "tjw"]) assert.ok(star.includes(part), `star has ${part}`);
+});
+
+test("advent presents: each day's look and spot are seeded, tossed (tilted, varied) and stay inside the tree", () => {
+  const ctx = vm.createContext({ chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
+  vm.runInContext(read("settings.js"), ctx);
+  vm.runInContext(read("content/advent.js"), ctx);
+  const look = (d) => vm.runInContext(`adventLook(${d})`, ctx);
+  const layout = (days, today) => JSON.parse(JSON.stringify(vm.runInContext(`adventPileLayout(${JSON.stringify(days)}, ${today})`, ctx)));
+  // Looks are pure and varied.
+  assert.deepEqual(look(7), look(7));
+  const shapes = new Set(), wraps = new Set();
+  for (let d = 1; d <= 24; d++) {
+    const L = look(d);
+    assert.ok(Math.abs(L.tilt) <= 10 && Math.abs(L.tilt) >= 2, `day ${d} tilt ${L.tilt}`);
+    shapes.add(L.shape); wraps.add(L.wrap);
+  }
+  for (const s of ["box", "tall", "cube", "flat", "hatbox"]) assert.ok(shapes.has(s), s);
+  for (const w of ["solid", "stripes", "dots"]) assert.ok(wraps.has(w), w);
+  for (let d = 1; d <= 19; d++) assert.equal(new Set([d, d + 1, d + 2, d + 3, d + 4].map((x) => look(x).shape)).size, 5, "5 days in a row, 5 shapes");
+  // Dec 4 with Dec 1-3 missed: today front and center, one present stacked.
+  const a = layout([1, 2, 3, 4], 4);
+  const at = (L, d) => L.items.find((i) => i.day === d);
+  assert.equal(a.items.length, 4);
+  assert.equal(at(a, 4).home, -1, "today's present is front and center");
+  assert.equal(a.items.filter((i) => i.rider).length, 1, "3+ presents: one sits on another");
+  // Seeded spots: the same pile lands the same way; adding today's present moves nothing else.
+  assert.deepEqual(layout([1, 2, 3, 4], 4), a);
+  const before = layout([1, 2, 3], 4); // Santa still carrying Dec 4 in
+  for (const d of [1, 2, 3]) assert.deepEqual([at(before, d).cx, at(before, d).y], [at(a, d).cx, at(a, d).y], `Dec ${d} stays put when Dec 4 arrives`);
+  // Opening a present that nothing sits on moves no other present.
+  const ground = a.items.filter((i) => !i.rider && !i.carries && i.day !== 4)[0];
+  if (ground) {
+    const b = layout([1, 2, 3, 4].filter((d) => d !== ground.day), 4);
+    for (const it of b.items) if (!it.rider) assert.deepEqual([it.cx, it.y], [at(a, it.day).cx, at(a, it.day).y], `Dec ${it.day} stays put`);
+  }
+  // Every day's numeral fits its clear panel even on the smallest spot (0.8 of a 300px tree).
+  for (let d = 1; d <= 24; d++) {
+    const { box, panel, height } = vm.runInContext(`adventPresentSVG(${d}, { f: 0.8 })`, ctx).numeral;
+    assert.ok(height >= 14, `Dec ${d} numeral ${height}px`);
+    assert.ok(box.x >= panel.x - 0.5 && box.x + box.w <= panel.x + panel.w + 0.5 && box.y >= panel.y - 0.5 && box.y + box.h <= panel.y + panel.h + 0.5,
+      `Dec ${d} numeral inside its panel: ${JSON.stringify({ shape: vm.runInContext(`adventLook(${d}).shape`, ctx), box, panel })}`);
+  }
+  // Five shown at most, the rest counted; everything inside the tree's footprint (0-200 units).
+  for (let n = 1; n <= 12; n++) for (const today of [n, 0]) {
+    const days = Array.from({ length: n }, (_, i) => i + 1);
+    const L = layout(days, today);
+    assert.equal(L.items.length, Math.min(5, n));
+    assert.equal(L.hidden, Math.max(0, n - 5));
+    if (n >= 3) assert.equal(L.items.filter((i) => i.rider).length, 1, `${n} presents: one stacked`);
+    for (const it of L.items) {
+      assert.ok(Math.abs(it.tilt) <= 10);
+      // The gold numeral fits its clear panel (clear of the ribbon), at least 14px tall on a 300px tree.
+      const art = vm.runInContext(`adventPresentSVG(${it.day}, { f: ${it.s}, look: adventLook(${it.day}) })`, ctx);
+      const { box, panel, height } = art.numeral;
+      assert.ok(height >= 14, `Dec ${it.day} numeral ${height}px`);
+      assert.ok(box.x >= panel.x - 0.5 && box.x + box.w <= panel.x + panel.w + 0.5 && box.y >= panel.y - 0.5 && box.y + box.h <= panel.y + panel.h + 0.5,
+        `Dec ${it.day} numeral inside its panel at scale ${it.s}: ${JSON.stringify({ box, panel })}`);
+      const hw = (it.look.w / 2 + 2) * it.s;
+      assert.ok(it.cx - hw >= 0 && it.cx + hw <= 200, `Dec ${it.day} inside the tree (${it.cx})`);
+    }
+  }
+});
+
+test("advent snapping: drops on the visible cone stay put, anything else snaps to the nearest point on it", () => {
+  const ctx = settingsCtx();
+  const W = 281, H = 420;
+  const cone = vm.runInContext("SANTA_ADVENT_CONE", ctx).map((p) => [...p]);
+  const edgeX = vm.runInContext("SANTA_ADVENT_EDGE_X", ctx);
+  assert.equal(edgeX, 209, "the screen's right edge cuts the widest boughs 25% in from their right end");
+  assert.ok(cone.every(([x]) => x <= edgeX - 14), "the whole cone (and a whole ornament on it) is on screen");
+  const snap = (x, y) => [...ctx.santaAdventSnap(x / W, y / H)].map((v, i) => +(v * [W, H][i]).toFixed(1));
+  // Inside: unchanged.
+  assert.deepEqual(snap(138, 200), [138, 200]);
+  assert.deepEqual(snap(60, 320), [60, 320]);
+  // Below the cone: straight up to its base.
+  assert.deepEqual(snap(120, 400), [120, 330]);
+  // Off the right (the part of the tree that is off screen): back in at the cut.
+  const r = snap(270, 280);
+  assert.ok(Math.abs(r[0] - cone[2][0]) < 0.2 && Math.abs(r[1] - 280) < 0.2, `cut at ${r}`);
+  // Off the left: onto the left edge, nearest point (perpendicular foot).
+  const [A, , , B] = cone;
+  const l = snap(10, 150);
+  const onAB = Math.abs((B[0] - A[0]) * (l[1] - A[1]) - (B[1] - A[1]) * (l[0] - A[0])) / Math.hypot(B[0] - A[0], B[1] - A[1]);
+  assert.ok(onAB < 0.3, "lands on the left edge");
+  const d = Math.hypot(l[0] - 10, l[1] - 150);
+  for (let t = 0; t <= 1; t += 0.01) {
+    const q = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
+    assert.ok(Math.hypot(q[0] - 10, q[1] - 150) >= d - 0.3, "nearest point");
+  }
+  // Above the tip: onto the apex.
+  assert.deepEqual(snap(138, 0), [138, 34]);
+  // Every snapped point is on the cone; snapping twice changes nothing.
+  for (let i = 0; i < 400; i++) {
+    const x = (i * 37) % 320 - 20, y = (i * 53) % 460 - 20;
+    const p = ctx.santaAdventSnap(x / W, y / H);
+    assert.ok(ctx.santaAdventOnCone(p[0], p[1], 0.05), `${x},${y} -> ${p}`);
+    assert.deepEqual([...ctx.santaAdventSnap(p[0], p[1])], [...p]);
+  }
+  assert.equal(ctx.santaAdventSnap("x", 1), null);
+  // Default spots are all on the cone, all different, none on the treetop.
+  const seen = new Set();
+  for (let sl = 0; sl < 23; sl++) {
+    const p = ctx.santaAdventSlotPos(sl);
+    assert.ok(ctx.santaAdventOnCone(p[0], p[1]), `slot ${sl}`);
+    seen.add(p.join());
+  }
+  assert.equal(seen.size, 23);
+});
+
+test("advent positions: placed ornaments are stored relative to the tree and restored exactly; the star is locked on top", () => {
+  const ctx = settingsCtx();
+  const STAR_POS = [...vm.runInContext("SANTA_ADVENT_STAR_POS", ctx)];
+  let s = null;
+  for (const d of [1, 2, 3, 24]) s = ctx.santaAdventOpen(s, at(12, 24), d).state;
+  // Opened: each ornament has a default spot until the user puts it somewhere.
+  assert.deepEqual([...ctx.santaAdventPos(s, 2)], [...ctx.santaAdventSlotPos(1)]);
+  assert.deepEqual([...ctx.santaAdventPos(s, 24)], STAR_POS, "the star starts (and stays) on the treetop");
+  // Placing and moving.
+  let r = ctx.santaAdventPlace(s, at(12, 24), 1, 0.45, 0.6);
+  assert.deepEqual([...r.pos], [0.45, 0.6]);
+  r = ctx.santaAdventPlace(r.state, at(12, 24, 12), 2, 0.3, 0.7);
+  r = ctx.santaAdventPlace(r.state, at(12, 24, 13), 1, 0.55, 0.4); // moved again later
+  assert.deepEqual([...ctx.santaAdventPos(r.state, 1)], [0.55, 0.4]);
+  // The star: any drop lands on the treetop, and it never moves again.
+  for (const [x, y] of [[0.1, 0.9], [0.5, 0.5], [2, -1]]) {
+    const st = ctx.santaAdventPlace(r.state, at(12, 24), 24, x, y);
+    assert.equal(st.locked, true);
+    assert.deepEqual([...st.pos], STAR_POS);
+    assert.deepEqual([...st.state.pos[24]], STAR_POS);
+  }
+  assert.equal(ctx.santaAdventPlace(r.state, at(12, 24), 5, 0.5, 0.5), null, "unopened days can't be placed");
+  assert.equal(ctx.santaAdventPlace(r.state, at(12, 24), 1, "a", 0.5), null);
+  // Restore: a save/load round trip (JSON, like chrome.storage) gives back exactly the same spots,
+  // whatever the tree's size on screen (positions are fractions of the tree's box).
+  const saved = JSON.parse(JSON.stringify(r.state));
+  const back = ctx.santaAdventState(saved, new Date(at(12, 26)));
+  for (const d of [1, 2, 3, 24]) assert.deepEqual([...ctx.santaAdventPos(back, d)], [...ctx.santaAdventPos(r.state, d)], `Dec ${d}`);
+  assert.deepEqual(Object.keys(back.opened).map(Number).sort((a, b) => a - b), [1, 2, 3, 24]);
+  // Opening again (another tab) keeps the placed spot.
+  assert.deepEqual([...ctx.santaAdventOpen(back, at(12, 26), 1).pos], [0.55, 0.4]);
+  // A spot stored off the cone (an older build, a hand edit) is drawn snapped onto it.
+  const odd = ctx.santaAdventState({ v: 1, year: 2026, opened: { 1: 1 }, hung: { 1: 0 }, pos: { 1: [0.99, 0.5] } }, new Date(at(12, 5)));
+  assert.ok(ctx.santaAdventOnCone(...ctx.santaAdventPos(odd, 1)));
+  // An ornament from before positions existed sits on its slot's spot.
+  const legacy = ctx.santaAdventState({ v: 1, year: 2026, opened: { 1: 1 }, hung: { 1: 5 } }, new Date(at(12, 5)));
+  assert.deepEqual([...ctx.santaAdventPos(legacy, 1)], [...ctx.santaAdventSlotPos(5)]);
+});
+
+test("advent tree is its own element in front of everything, never the decor tree, and the presents stay on screen", () => {
+  const stage = read("content/stage.js"), decor = read("content/decor.js"), advent = read("content/advent.js");
+  assert.doesNotMatch(decor, /adventWrap|advent-tree/, "the decor right tree is no longer the advent tree");
+  assert.match(decor, /trees = \[createTree\("l"\), createTree\("r"\)\]/, "both decor trees always draw with Trees on");
+  const z = (sel) => Number(new RegExp(`${sel.replace(/[.]/g, "\\.")} \\{[^}]*z-index: (\\d+)`).exec(stage)?.[1]);
+  const tree = z(".advent-tree");
+  for (const other of [".actor", ".decor", "canvas.snow", ".elfbox", ".speech", ".glitter", ".cane-actor", ".note"]) {
+    assert.ok(tree > z(other), `advent tree (${tree}) in front of ${other} (${z(other)})`);
+  }
+  assert.match(stage, /\.advent-tree \{[^}]*pointer-events: none/, "the tree never catches a click");
+  assert.match(stage, /\.advent-tree\.faded \{ opacity: \.16/, "hover fade matches the decor trees");
+  assert.doesNotMatch(advent, /setTimeout\(finish, 30000\)/, "no auto-hang");
+  // Presents: laid out over the on-screen part of the tree only.
+  const ctx = vm.createContext({ chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
+  vm.runInContext(read("settings.js"), ctx);
+  vm.runInContext(read("content/advent.js"), ctx);
+  for (let n = 1; n <= 8; n++) {
+    const L = JSON.parse(JSON.stringify(vm.runInContext(`adventPileLayout(${JSON.stringify(Array.from({ length: n }, (_, i) => i + 1))}, ${n}, 145)`, ctx)));
+    for (const it of L.items) {
+      const hw = (it.look.w / 2 + 2) * it.s;
+      assert.ok(it.cx - hw >= 0 && it.cx + hw <= 145, `Dec ${it.day} inside the on-screen span (${it.cx})`);
+    }
+  }
+  // The smallest presents (a tiny window) still carry a numeral of at least 14px inside its panel.
+  const minF = vm.runInContext("ADVENT_PRESENT_MIN_F", ctx);
+  for (let d = 1; d <= 24; d++) {
+    const { box, panel, height } = vm.runInContext(`adventPresentSVG(${d}, { f: ${minF} })`, ctx).numeral;
+    assert.ok(height >= 14);
+    assert.ok(box.x >= panel.x - 0.5 && box.x + box.w <= panel.x + panel.w + 0.5 && box.y >= panel.y - 0.5 && box.y + box.h <= panel.y + panel.h + 0.5,
+      `Dec ${d} numeral fits at f=${minF}: ${JSON.stringify({ box, panel })}`);
+  }
+});
+
+test("v5 backlog: a new install mid-December gets every missed present back to Dec 1, stacked under the tree", () => {
+  const ctx = settingsCtx();
+  const inst = at(12, 15, 9);
+  const days = (s, when) => [...ctx.santaAdventPile(s, new Date(when), inst)];
+  const upTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
+  assert.deepEqual(days(null, at(12, 15, 9, 2026)), upTo(14), "installed Dec 15: Dec 1-14 waiting, today's once Santa brings it");
+  const r = ctx.santaAdventClaim(null, at(12, 15, 10));
+  assert.deepEqual(days(r.state, at(12, 15, 10)), upTo(15));
+  assert.equal(ctx.santaAdventFirstDay(inst, new Date(at(12, 15))), 1);
+  assert.equal(ctx.santaAdventFirstDay(at(12, 2, 9, 2027), new Date(at(12, 15))), 99, "a stamp from a later year (bad clock): nothing");
+  // Only 5 are drawn; the rest wait behind and the next older one comes forward when one goes.
+  const load = () => {
+    const c = vm.createContext({ chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
+    vm.runInContext(read("settings.js"), c);
+    vm.runInContext(read("content/advent.js"), c);
+    return c;
+  };
+  const c = load();
+  const shown = (list, today) => JSON.parse(JSON.stringify(vm.runInContext(`adventPileLayout(${JSON.stringify(list)}, ${today})`, c))).items.map((it) => it.day).sort((a, b) => a - b);
+  assert.deepEqual(shown(upTo(15), 15), [11, 12, 13, 14, 15]);
+  assert.deepEqual(shown(upTo(15).filter((d) => d !== 13), 15), [10, 11, 12, 14, 15], "Dec 13 opened: Dec 10 is revealed from behind");
+  assert.equal(JSON.parse(JSON.stringify(vm.runInContext(`adventPileLayout(${JSON.stringify(upTo(15))}, 15)`, c))).hidden, 10);
+});
+
+test("v5 jokes: only the current day's present shows the joke card; older (missed) boxes skip it", () => {
+  const ctx = settingsCtx();
+  assert.equal(ctx.santaAdventShowsJoke(15, new Date(at(12, 15))), true, "today's present: the joke");
+  assert.equal(ctx.santaAdventShowsJoke(14, new Date(at(12, 15))), false, "yesterday's: straight to the ornament");
+  assert.equal(ctx.santaAdventShowsJoke(1, at(12, 15)), false);
+  assert.equal(ctx.santaAdventShowsJoke(24, new Date(at(12, 24))), true, "the star on Christmas Eve keeps its joke");
+  assert.equal(ctx.santaAdventShowsJoke(24, new Date(at(12, 27))), false, "after Christmas every box is an older one");
+  const advent = read("content/advent.js");
+  assert.match(advent, /const older = !santaAdventShowsJoke\(day, now\(\)\)/, "openPresent asks the rule");
+  assert.match(advent, /joke: !older/, "the reveal gets no card for an older box");
+  assert.match(advent, /carryAway\(p, ctl\.signal, older\)/, "and a quick elf");
+  assert.match(advent, /const speed = quick \? 640 : 300/, "the quick elf runs about twice as fast");
+});
+
+test("v5 sign: the magic sign is a one-time offer, out only with more than 5 unopened presents and only before its first display", () => {
+  const ctx = settingsCtx();
+  for (const [n, want] of [[0, false], [1, false], [5, false], [6, true], [14, true], [24, true]]) {
+    assert.equal(ctx.santaAdventSignWanted(n), want, `${n} unopened, never shown`);
+    assert.equal(ctx.santaAdventSignWanted(n, 0), want, `${n} unopened, signShown 0`);
+    assert.equal(ctx.santaAdventSignWanted(n, at(12, 10, 12)), false, `${n} unopened, already shown once`);
+  }
+  // The stamp: first display sticks, a second keeps the first time, and it survives sanitize.
+  const s1 = ctx.santaAdventSignStamp(null, at(12, 10, 12));
+  assert.equal(s1.signShown, at(12, 10, 12));
+  const s2 = ctx.santaAdventSignStamp(s1, at(12, 12, 12));
+  assert.equal(s2.signShown, at(12, 10, 12), "second stamp keeps the first");
+  assert.equal(ctx.santaAdventState(s2, new Date(at(12, 20, 12))).signShown, at(12, 10, 12), "sanitize keeps the stamp");
+  assert.equal(ctx.santaAdventSignStamp(null, at(1, 5, 12, 2027)), null, "no stamp outside December");
+  const adventSrc = read("content/advent.js");
+  assert.match(adventSrc, /santa-advent-sign-shown/, "the content script reports the first display");
+  assert.match(adventSrc, /!fakeNow && !state\(\)\?\.signShown/, "a Try-it preview does not spend the offer");
+  assert.equal(vm.runInContext("SANTA_ADVENT_SHOWN_MAX", ctx), 5, "the pile still shows at most 5");
+  const stage = read("content/stage.js"), advent = read("content/advent.js");
+  assert.match(stage, /\.advent-sign \{[^}]*pointer-events: none/, "the sign itself never blocks a click");
+  assert.match(stage, /\.advent-sign \.as-btn \{[^}]*pointer-events: auto/, "only its button does");
+  assert.match(advent, /Push to magically open all gifts/);
+  assert.match(advent, /const ADVENT_PILE_MAX = SANTA_ADVENT_SHOWN_MAX/);
+  assert.doesNotMatch(advent, /new Audio|fetch\(|XMLHttpRequest/, "no sounds, no network");
+});
+
+test("v5 open all: every waiting present is opened, each ornament at its default spot, the star locked on top", () => {
+  const ctx = settingsCtx();
+  const STAR = vm.runInContext("SANTA_ADVENT_STAR_SLOT", ctx);
+  // Dec 24, a new install from Dec 15 that opened Dec 3 and moved it; today's (the star) delivered.
+  let s = ctx.santaAdventOpen(null, at(12, 15), 3).state;
+  s = ctx.santaAdventPlace(s, at(12, 15), 3, 0.5, 0.5).state;
+  const moved = [...s.pos[3]];
+  s = ctx.santaAdventClaim(s, at(12, 24, 9)).state;
+  const res = ctx.santaAdventOpenAll(s, at(12, 24, 10), at(12, 15, 9));
+  const all = Array.from({ length: 24 }, (_, i) => i + 1);
+  assert.deepEqual([...res.days], all.filter((d) => d !== 3), "every unopened present, oldest first, the star last");
+  assert.equal(res.days[res.days.length - 1], 24);
+  for (const d of all) assert.ok(res.state.opened[d], `Dec ${d} opened`);
+  assert.deepEqual([...ctx.santaAdventPile(res.state, new Date(at(12, 24, 10)), at(12, 15, 9))], [], "nothing left under the tree");
+  assert.equal(res.state.hung[24], STAR, "the star on the treetop slot");
+  assert.deepEqual([...res.pos[24]], [...vm.runInContext("SANTA_ADVENT_STAR_POS", ctx)]);
+  const slots = all.filter((d) => d !== 24).map((d) => res.state.hung[d]);
+  assert.equal(new Set(slots).size, 23, "23 ornaments in 23 different slots");
+  assert.ok(slots.every((n) => n >= 0 && n < STAR));
+  for (const d of all.filter((x) => x !== 3 && x !== 24)) assert.deepEqual([...res.pos[d]], [...ctx.santaAdventSlotPos(res.state.hung[d])], `Dec ${d} at its default spot`);
+  assert.deepEqual([...res.state.pos[3]], moved, "an ornament already on the tree keeps where the user put it");
+  // Afterwards the ornaments move as usual; the star stays locked.
+  const mv = ctx.santaAdventPlace(res.state, at(12, 24, 11), 7, 0.45, 0.6);
+  assert.deepEqual([...mv.state.pos[7]], [...ctx.santaAdventSnap(0.45, 0.6)]);
+  const st = ctx.santaAdventPlace(mv.state, at(12, 24, 11), 24, 0.2, 0.9);
+  assert.equal(st.locked, true);
+  assert.deepEqual([...st.pos], [...vm.runInContext("SANTA_ADVENT_STAR_POS", ctx)]);
+  // Mid-month: today's not delivered yet, so only the missed days open.
+  const mid = ctx.santaAdventOpenAll(null, at(12, 15, 10), at(12, 15, 9));
+  assert.deepEqual([...mid.days], Array.from({ length: 14 }, (_, i) => i + 1));
+  assert.equal(ctx.santaAdventOpenAll(null, at(1, 2, 10, 2027)), null, "nothing outside December");
+});
+
+test("v5 worker: the sign's button opens everything in one write and stamps nothing left unopened", async () => {
+  const local = { santaInstalledAt: at(12, 15, 9) };
+  let listener;
+  const fakeNow = at(12, 15, 12);
+  const ctx = {
+    Date: class extends Date { static now() { return fakeNow; } },
+    importScripts: (p) => vm.runInContext(read(p), ctx),
+    chrome: {
+      action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+      alarms: { clear() {}, create() {}, onAlarm: { addListener() {} } },
+      storage: {
+        sync: { get: (d, cb) => (cb ? cb(d) : Promise.resolve(d)) },
+        session: { get: () => Promise.resolve({}), set: () => Promise.resolve() },
+        local: { get(d, cb) { const out = { ...d }; for (const k of Object.keys(d)) if (k in local) out[k] = local[k]; return cb ? cb(out) : Promise.resolve(out); }, set(o) { Object.assign(local, o); return Promise.resolve(); }, remove() {} },
+        onChanged: { addListener() {} },
+      },
+      runtime: { onInstalled: { addListener() {} }, onStartup: { addListener() {} }, onMessage: { addListener: (fn) => { listener = fn; } } },
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(read("background.js"), ctx);
+  const r = await new Promise((resolve) => listener({ type: "santa-advent-open-all" }, { tab: { id: 1 }, frameId: 0 }, resolve));
+  assert.equal(r.ok, true);
+  assert.deepEqual([...r.days], Array.from({ length: 14 }, (_, i) => i + 1));
+  assert.deepEqual([...local.santaAdvent.unopened], []);
+  assert.equal(Object.keys(local.santaAdvent.opened).length, 14);
+  const bad = await new Promise((resolve) => listener({ type: "santa-advent-open-all" }, { frameId: 0 }, resolve));
+  assert.equal(bad.ok, false, "only from a tab");
+});
+
+test("v6 worker: the sign-shown report stamps the one-time offer once and keeps the first time", async () => {
+  const local = { santaInstalledAt: at(12, 15, 9) };
+  let listener;
+  const fakeNow = at(12, 15, 12);
+  const ctx = {
+    Date: class extends Date { static now() { return fakeNow; } },
+    importScripts: (p) => vm.runInContext(read(p), ctx),
+    chrome: {
+      action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+      alarms: { clear() {}, create() {}, onAlarm: { addListener() {} } },
+      storage: {
+        sync: { get: (d, cb) => (cb ? cb(d) : Promise.resolve(d)) },
+        session: { get: () => Promise.resolve({}), set: () => Promise.resolve() },
+        local: { get(d, cb) { const out = { ...d }; for (const k of Object.keys(d)) if (k in local) out[k] = local[k]; return cb ? cb(out) : Promise.resolve(out); }, set(o) { Object.assign(local, o); return Promise.resolve(); }, remove() {} },
+        onChanged: { addListener() {} },
+      },
+      runtime: { onInstalled: { addListener() {} }, onStartup: { addListener() {} }, onMessage: { addListener: (fn) => { listener = fn; } } },
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(read("background.js"), ctx);
+  const r1 = await new Promise((resolve) => listener({ type: "santa-advent-sign-shown" }, { tab: { id: 1 }, frameId: 0 }, resolve));
+  assert.equal(r1.ok, true);
+  assert.equal(local.santaAdvent.signShown, fakeNow);
+  local.santaAdvent.signShown = at(12, 14, 9); // an earlier first display
+  const r2 = await new Promise((resolve) => listener({ type: "santa-advent-sign-shown" }, { tab: { id: 1 }, frameId: 0 }, resolve));
+  assert.equal(r2.ok, true);
+  assert.equal(local.santaAdvent.signShown, at(12, 14, 9), "the first display's time is kept");
+  const bad = await new Promise((resolve) => listener({ type: "santa-advent-sign-shown" }, { frameId: 0 }, resolve));
+  assert.equal(bad.ok, false, "only from a tab");
+});

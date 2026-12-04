@@ -239,11 +239,12 @@ const Decor = (() => {
   }
 
   function render() {
-    const want =
-      isActiveHere() &&
-      !document.fullscreenElement &&
-      (settings.santaDecor.lights || settings.santaDecor.trees || settings.santaDecor.garland);
+    const active = isActiveHere() && !document.fullscreenElement;
+    const want = active && (settings.santaDecor.lights || settings.santaDecor.trees || settings.santaDecor.garland);
     clear();
+    // The Advent calendar's own tree (content/advent.js) stands in front of all of this; it is not
+    // one of the decorations and the Trees setting never touches it.
+    if (typeof Advent !== "undefined") Advent.sync(active);
     if (!want) return;
     ensureStage();
     box = el("div", { className: "decor" });
