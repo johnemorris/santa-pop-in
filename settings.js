@@ -61,6 +61,14 @@ function mergeSantaSettings(data = {}) {
   };
 }
 
+// The popup header's countdown: "21 days until Christmas", "Christmas Eve!", "Merry Christmas!".
+function santaCountdownText(now = new Date()) {
+  const days = santaDaysUntilChristmas(now);
+  if (days === 0) return "Merry Christmas!";
+  if (days === 1) return "Christmas Eve!";
+  return `${days} days until Christmas`;
+}
+
 // Accurate local calendar days until Dec 25 based on the browser's clock.
 function santaDaysUntilChristmas(now = new Date()) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -107,7 +115,7 @@ function santaAdventSeason(now = new Date()) {
   return now.getMonth() === 11;
 }
 
-// Countdown on the newest present's tag, from today's advent day: "21 days", "Christmas Eve!".
+// Short countdown from an advent day: "21 days", "Christmas Eve!", "Merry Christmas!".
 function santaAdventTag(day) {
   const left = 25 - day;
   if (left <= 0) return "Merry Christmas!";

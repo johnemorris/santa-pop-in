@@ -40,16 +40,8 @@ function selectSize(size) {
 
 function renderCountdown() {
   const days = santaDaysUntilChristmas();
-  if (days === 0) {
-    countdownEl.textContent = "🎄 Merry Christmas! It's Christmas Day!";
-    countdownEl.classList.add("holiday");
-  } else if (days === 1) {
-    countdownEl.textContent = "🎄 1 day until Christmas! (Christmas Eve)";
-    countdownEl.classList.add("holiday");
-  } else {
-    countdownEl.textContent = `🎄 ${days} days until Christmas`;
-    countdownEl.classList.remove("holiday");
-  }
+  countdownEl.textContent = santaCountdownText();
+  countdownEl.classList.toggle("holiday", days <= 1);
 }
 
 function renderPauseState() {

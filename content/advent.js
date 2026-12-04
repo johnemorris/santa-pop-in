@@ -45,10 +45,10 @@ const ADVENT_SLOTS = [
   [142, 153], [36, 294], [238, 295], [147, 252], [161, 62], [213, 207], [76, 218], [119, 295],
   [186, 134], [101, 131], [115, 68], [148, 106], [232, 250], [115, 196], [47, 249], [189, 250],
   [105, 251], [155, 208], [184, 177], [78, 295], [80, 175], [159, 295], [199, 295],
-  [139, 22], // slot 23: the treetop, for the Dec 24 star alone (its center)
+  [138, -4], // slot 23: the treetop, for the Dec 24 star alone (its center; its sleeve slips over the tip)
 ];
 const ADVENT_ORN_SCALE = 1.18; // image px per ornament unit (~25px tall on a 300px tree)
-const ADVENT_STAR_SCALE = 1.75;
+const ADVENT_STAR_SCALE = 1.75; // ~1.25px per star unit on a 300px tree: the star is ~52px across
 const ADVENT_SLOT_SCALE = (slot) => (slot === SANTA_ADVENT_STAR_SLOT ? ADVENT_STAR_SCALE : ADVENT_ORN_SCALE);
 
 // ------------------------------------------------------------- ornament art
@@ -68,6 +68,89 @@ function adventDefs(p) {
     <radialGradient id="${p}gl"><stop offset="0" stop-color="#fff6c2" stop-opacity=".95"/>
       <stop offset=".5" stop-color="#ffd84a" stop-opacity=".35"/><stop offset="1" stop-color="#ffd84a" stop-opacity="0"/></radialGradient>
   </defs>`;
+}
+
+// The Dec 24 star's art (see ADVENT_ORNAMENTS.star). Facets are shaded for a light from the top left.
+function ADVENT_STAR_ART(p) {
+  const pt = (a, r) => [Math.cos(a) * r, Math.sin(a) * r];
+  const f2 = (n) => n.toFixed(2);
+  const mix = (c1, c2, t) => "#" + [0, 2, 4].map((i) => Math.round(parseInt(c1.slice(1 + i, 3 + i), 16) * (1 - t) + parseInt(c2.slice(1 + i, 3 + i), 16) * t).toString(16).padStart(2, "0")).join("");
+  const light = [-0.55, -0.83];
+  // A faceted star: each point is two triangles from the center, lit or shaded by which way it faces.
+  const facets = (n, R, r, rot, dark, bright, Rs = null) => {
+    let out = "";
+    for (let i = 0; i < n; i++) {
+      const a = rot + (i * 2 * Math.PI) / n, half = Math.PI / n;
+      const tip = pt(a, Rs ? Rs[i % Rs.length] : R), v1 = pt(a - half, r), v2 = pt(a + half, r);
+      for (const v of [v1, v2]) {
+        const cx = (tip[0] + v[0]) / 3, cy = (tip[1] + v[1]) / 3; // the facet's centroid direction
+        const nx = v[0] - tip[0], ny = v[1] - tip[1];
+        const side = Math.sign(nx * (cy) - ny * (cx)) || 1;
+        const nrm = [-ny * side, nx * side], len = Math.hypot(...nrm) || 1;
+        const lum = Math.max(0, Math.min(1, 0.5 + 0.5 * ((nrm[0] / len) * light[0] + (nrm[1] / len) * light[1])));
+        out += `<path d="M0 0 L${f2(tip[0])} ${f2(tip[1])} L${f2(v[0])} ${f2(v[1])}Z" fill="${mix(dark, bright, lum)}"/>`;
+      }
+    }
+    return out;
+  };
+  const outline = (n, R, r, rot, Rs = null) => {
+    let d = "";
+    for (let i = 0; i < n * 2; i++) {
+      const a = rot + (i * Math.PI) / n, rad = i % 2 ? r : Rs ? Rs[(i / 2) % Rs.length] : R;
+      const [x, y] = pt(a, rad);
+      d += `${i ? "L" : "M"}${f2(x)} ${f2(y)} `;
+    }
+    return d + "Z";
+  };
+  const up = -Math.PI / 2;
+  const big = [21, 15.5]; // the 8-point star: long points up/down/left/right, shorter diagonals
+  // Halo and rays (behind everything).
+  let rays = "";
+  for (let i = 0; i < 16; i++) {
+    const a = up + (i * Math.PI) / 8 + Math.PI / 16, L = i % 2 ? 27 : 34, wd = i % 2 ? 0.7 : 1;
+    const [x1, y1] = pt(a, 9), [x2, y2] = pt(a, L), [nx, ny] = pt(a + Math.PI / 2, wd);
+    rays += `<path d="M${f2(x1 + nx)} ${f2(y1 + ny)} L${f2(x2)} ${f2(y2)} L${f2(x1 - nx)} ${f2(y1 - ny)}Z"/>`;
+  }
+  // Filigree: a scroll curling out of each valley of the big star, and a pearl at its end.
+  let scrolls = "", pearls = "";
+  for (let i = 0; i < 8; i++) {
+    const a = up + Math.PI / 8 + (i * Math.PI) / 4;
+    const P = (r, da) => pt(a + da, r).map(f2).join(" ");
+    scrolls += `M${P(6.6, 0)} C${P(9.5, 0.2)} ${P(11.5, 0.05)} ${P(11.2, -0.22)} C${P(10.9, -0.42)} ${P(9.4, -0.36)} ${P(9.7, -0.16)} ` +
+      `M${P(6.6, 0)} C${P(9.5, -0.2)} ${P(11.5, -0.05)} ${P(11.2, 0.22)} C${P(10.9, 0.42)} ${P(9.4, 0.36)} ${P(9.7, 0.16)} `;
+    const [bx, by] = pt(a, 12.4);
+    pearls += `<circle cx="${f2(bx)}" cy="${f2(by)}" r=".95" fill="url(#${p}pl)" stroke="#8a5a0c" stroke-width=".3"/>`;
+  }
+  const glint = (cls, x, y, r, c = "#fff") => `<g class="adv-glint ${cls}"><path d="M${x} ${y - r} Q${x + r * 0.16} ${y - r * 0.16} ${x + r} ${y} Q${x + r * 0.16} ${y + r * 0.16} ${x} ${y + r} Q${x - r * 0.16} ${y + r * 0.16} ${x - r} ${y} Q${x - r * 0.16} ${y - r * 0.16} ${x} ${y - r}Z" fill="${c}"/></g>`;
+  return `<defs>
+      <radialGradient id="${p}jw" cx=".36" cy=".32" r=".75"><stop offset="0" stop-color="#ffd0d6"/><stop offset=".3" stop-color="#ff3550"/>
+        <stop offset=".75" stop-color="#b30a24"/><stop offset="1" stop-color="#5c0412"/></radialGradient>
+      <radialGradient id="${p}pl" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#fff1c9"/><stop offset="1" stop-color="#d9b25a"/></radialGradient>
+      <linearGradient id="${p}sl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7a4b08"/><stop offset=".35" stop-color="#ffe9a0"/>
+        <stop offset=".6" stop-color="#d9a21e"/><stop offset="1" stop-color="#6b4006"/></linearGradient>
+    </defs>` +
+    `<g class="adv-glow"><circle cx="0" cy="0" r="31" fill="url(#${p}gl)"/></g>` +
+    `<g class="adv-rays" fill="#fff3b8" opacity=".75">${rays}</g>` +
+    // The sleeve that slips over the tree's tip.
+    `<path d="M-3 13 L3 13 L2.2 21.5 L-2.2 21.5Z" fill="url(#${p}sl)" stroke="#6b4006" stroke-width=".5"/>` +
+    `<rect x="-3.8" y="17.4" width="7.6" height="2" rx="1" fill="url(#${p}sl)" stroke="#6b4006" stroke-width=".4"/>` +
+    `<ellipse cx="0" cy="21.6" rx="2.6" ry="1.1" fill="url(#${p}sl)" stroke="#6b4006" stroke-width=".4"/>` +
+    // The big 8-point star, faceted, with a dark rim.
+    `<path d="${outline(8, 0, 7.6, up, big)}" fill="#7a4b08" stroke="#5c3806" stroke-width="1.4" stroke-linejoin="round"/>` +
+    facets(8, 0, 7.6, up, "#b5801a", "#fff6c4", big) +
+    `<path d="${outline(8, 0, 7.6, up, big)}" fill="none" stroke="#5c3806" stroke-width=".5" stroke-linejoin="round"/>` +
+    // Filigree scrolls and pearls between the points.
+    `<path d="${scrolls}" fill="none" stroke="#5c3806" stroke-width="1.15" stroke-linecap="round" opacity=".8"/>` +
+    `<path d="${scrolls}" fill="none" stroke="#ffe7a0" stroke-width=".55" stroke-linecap="round"/>` + pearls +
+    // The 4-point star on top, pointing to the diagonals, a brighter gold.
+    `<path d="${outline(4, 13.5, 4.4, up + Math.PI / 4)}" fill="#8a5a0c" stroke="#5c3806" stroke-width=".9" stroke-linejoin="round"/>` +
+    facets(4, 13.5, 4.4, up + Math.PI / 4, "#d29a22", "#fffbe6") +
+    // The jewel: a ruby in a gold bezel.
+    `<circle cx="0" cy="0" r="5.3" fill="url(#${p}gd)" stroke="#5c3806" stroke-width=".7"/>` +
+    `<circle cx="0" cy="0" r="3.9" fill="url(#${p}jw)" stroke="#6d0716" stroke-width=".4"/>` +
+    `<path d="M0 -3.9 L1.3 -1.2 L3.9 0 L1.3 1.2 L0 3.9 L-1.3 1.2 L-3.9 0 L-1.3 -1.2Z" fill="#fff" opacity=".12"/>` +
+    `<ellipse cx="-1.3" cy="-1.5" rx="1.3" ry=".8" fill="#fff" opacity=".85" transform="rotate(-35 -1.3 -1.5)"/>` +
+    glint("g1", 0, -21, 4.2) + glint("g2", 21, 0, 3.4) + glint("g3", -10.3, -10.3, 2.8, "#fff8c8") + glint("g4", 7, 4.6, 2.2);
 }
 
 const ADVENT_ORNAMENTS = (() => {
@@ -186,14 +269,11 @@ const ADVENT_ORNAMENTS = (() => {
         `<circle cx="0" cy="15.4" r="11.6" fill="none" stroke="#9f1239" stroke-width=".7" opacity=".6"/><circle cx="0" cy="15.4" r="2.2" fill="#fff"/>`;
     },
     // The Dec 24 star: the only star, and it only ever sits on top of the tree. Drawn centered on
-    // (0,0), bright gold with a soft glow and twinkling glints (animated in CSS; still under reduced motion).
-    star: (o, p) => `<g class="adv-glow"><circle cx="0" cy="0" r="24" fill="url(#${p}gl)"/></g>` +
-      `<path d="${star5(0, 0, 14.5, 6.2)}" fill="url(#${p}gd)" stroke="#8a5a0c" stroke-width="1.1" stroke-linejoin="round"/>` +
-      `<path d="${star5(0, 0, 14.5, 6.2)}" fill="url(#${p}sh)"/>` +
-      `<path d="${star5(0, -.4, 7.4, 3.2)}" fill="#fff9d9" opacity=".85"/>` +
-      `<g class="adv-glint g1"><path d="M10 -13 l1 3 3 1 -3 1 -1 3 -1 -3 -3 -1 3 -1Z" fill="#fff"/></g>` +
-      `<g class="adv-glint g2"><path d="M-13 4 l.8 2.4 2.4 .8 -2.4 .8 -.8 2.4 -.8 -2.4 -2.4 -.8 2.4 -.8Z" fill="#fff"/></g>` +
-      `<g class="adv-glint g3"><path d="M7 11 l.7 2 2 .7 -2 .7 -.7 2 -.7 -2 -2 -.7 2 -.7Z" fill="#fff8c8"/></g>`,
+    // (0,0), about 42 units across (52px on a 300px tree): a faceted gold 8-point star under a
+    // 4-point star, a ruby in a gold bezel, a ring of pearls and filigree scrolls between the
+    // points, and a gold sleeve below that slips over the tree's tip. Behind it a soft halo and thin
+    // rays; glints twinkle on the tips (all animated in CSS; still under reduced motion).
+    star: (o, p) => ADVENT_STAR_ART(p),
   };
 })();
 
@@ -212,67 +292,310 @@ const ADVENT_NAMES = {
 };
 
 // ------------------------------------------------------------------ presents
-// Each present under the tree is its own little SVG button: a wrapped box with a lid and (when
-// nothing sits on it) a bow, and a tag on its face with its day ("Dec 3"). The newest present's
-// tag also carries the countdown to Christmas. Wrap colour and size vary a little by day.
-const ADVENT_WRAPS = [
-  ["#c1121f", "#f5c842"], ["#17703f", "#f5c842"], ["#1d4ed8", "#f1f5f9"], ["#7c3aed", "#f5c842"],
-  ["#9f1239", "#f5c842"], ["#0f766e", "#fde68a"], ["#be185d", "#f8fafc"], ["#15803d", "#c1121f"],
+// The presents under the tree look tossed there: each day's present has its own look (shape,
+// size, wrap, ribbon, bow, tilt), seeded by its day, so it looks the same on every page load.
+// Each is its own little SVG button with its day's number painted on the wrap in gold foil (no
+// tags: the countdown to Christmas lives in the popup header).
+const ADVENT_WRAPS = [ // [paper, ribbon, print]
+  ["#c1121f", "#f5c842", "#ffffff"], ["#17703f", "#f5c842", "#d9f99d"], ["#1d4ed8", "#f1f5f9", "#93c5fd"],
+  ["#7c3aed", "#f5c842", "#e9d5ff"], ["#9f1239", "#f5c842", "#fecdd3"], ["#0f766e", "#fde68a", "#99f6e4"],
+  ["#be185d", "#f8fafc", "#fbcfe8"], ["#15803d", "#c1121f", "#ffffff"], ["#1e3a8a", "#c1121f", "#bfdbfe"],
+  ["#0e7490", "#f8fafc", "#ffffff"],
 ];
-let adventSeq = 0;
-function adventPresentSVG(day, { w = 54, bh = 32, bow = true, countdown = "" } = {}) {
-  const p = `ap${++adventSeq}`;
-  const [box, ribbon] = day === SANTA_ADVENT_STAR_DAY ? ["#e8b923", "#c1121f"] : ADVENT_WRAPS[(day * 5) % ADVENT_WRAPS.length];
-  const lh = Math.round(bh * 0.34 + 3), bowH = bow ? Math.round(10 + w * 0.08) : 2;
-  const pad = 5, W = w + pad * 2, H = bowH + lh + bh + 4;
-  const bx = pad, lidY = bowH, bodyY = bowH + lh - 2, cx = bx + w / 2, rw = Math.max(5, Math.round(w * 0.13));
-  const shade = (shape, c) => shape(c) + shape(`url(#${p}dk)`) + shape(`url(#${p}sh)`).replace(/^<(\w+) /, '<$1 opacity=".45" ');
-  // The tag: a little label stuck on the face. Text is fitted to the tag so it never spills.
-  const lines = countdown ? [`Dec ${day}`, countdown] : [`Dec ${day}`];
-  const fs = countdown ? [12, 10] : [10.5];
-  const tw = Math.min(w - 6, Math.max(30, Math.round(Math.max(...lines.map((t, i) => t.length * fs[i] * 0.58)) + 10)));
-  const th = countdown ? 29 : 15;
-  const tx = cx - tw / 2, ty = Math.min(bodyY + bh - th - 3, bodyY + Math.max(4, (bh - th) / 2 + 2));
-  const text = lines.map((t, i) => {
-    const est = t.length * fs[i] * 0.58, room = tw - 6;
-    const fit = est > room ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : "";
-    const y = countdown ? ty + (i ? 25 : 12) : ty + 11.3;
-    return `<text x="${cx}" y="${y}" text-anchor="middle"${fit} font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-weight="800" font-size="${fs[i]}" fill="${i ? "#17703f" : "#b91c1c"}">${t}</text>`;
-  }).join("");
-  const svg = `<svg class="advent-box" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" overflow="visible">
-    ${adventDefs(p)}
-    <ellipse cx="${cx}" cy="${H - 2}" rx="${w / 2 + 3}" ry="2.6" fill="rgba(20,30,50,.24)"/>
-    <g class="body">
-      ${shade((f) => `<rect x="${bx}" y="${bodyY}" width="${w}" height="${bh}" rx="2.4" fill="${f}"/>`, box)}
-      <rect x="${cx - rw / 2}" y="${bodyY}" width="${rw}" height="${bh}" fill="${ribbon}"/>
-      <rect x="${bx}" y="${bodyY}" width="${w}" height="3" fill="#000" opacity=".16"/>
-    </g>
-    <g class="tag">
-      <rect x="${tx}" y="${ty}" width="${tw}" height="${th}" rx="3" fill="#fffaf0" stroke="#a37d22" stroke-width="1"/>
-      ${text}
-    </g>
-    <g class="lid">
-      ${shade((f) => `<rect x="${bx - 2.5}" y="${lidY}" width="${w + 5}" height="${lh}" rx="2.4" fill="${f}"/>`, box)}
-      <rect x="${cx - rw / 2}" y="${lidY}" width="${rw}" height="${lh}" fill="${ribbon}"/>
-      ${bow ? `<path d="M${cx} ${lidY + 1} C${cx - 4} ${lidY - bowH * 0.8} ${cx - bowH * 1.5} ${lidY - bowH * 0.9} ${cx - bowH * 1.1} ${lidY - 1} C${cx - bowH * 0.9} ${lidY + 2} ${cx - 4} ${lidY + 2} ${cx} ${lidY + 1}Z
-               M${cx} ${lidY + 1} C${cx + 4} ${lidY - bowH * 0.8} ${cx + bowH * 1.5} ${lidY - bowH * 0.9} ${cx + bowH * 1.1} ${lidY - 1} C${cx + bowH * 0.9} ${lidY + 2} ${cx + 4} ${lidY + 2} ${cx} ${lidY + 1}Z"
-               fill="${ribbon}" stroke="rgba(0,0,0,.28)" stroke-width=".8"/>
-             <circle cx="${cx}" cy="${lidY + 0.5}" r="${(bowH * 0.28).toFixed(1)}" fill="${ribbon}" stroke="rgba(0,0,0,.3)" stroke-width=".7"/>` : ""}
-    </g>
-  </svg>`;
-  return { svg, width: W, height: H, boxCx: cx, lidTop: lidY, bodyTop: bodyY };
+// Base size of each shape in tree units (a 300px tree is 200 units wide): [width, height].
+// Every face leaves room for a gold numeral at least 14px tall, even on the smallest (back) spots.
+const ADVENT_SHAPES = { box: [50, 33], tall: [36, 50], cube: [38, 36], flat: [62, 29], hatbox: [42, 38] };
+const ADVENT_SHAPE_ORDER = ["box", "tall", "cube", "flat", "hatbox"]; // any 5 days in a row: 5 shapes
+const ADVENT_TILT_MAX = 10; // degrees, either way
+
+// A tiny seeded random generator (mulberry32): the same day always gives the same present.
+function adventRng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-// Where presents sit under the advent tree, in tree units (a 300px-tall tree is 200 units wide;
-// x from the tree's left edge, y up from the ground). Spot 0 is the newest, front and center;
-// 3 and 4 rest on top of 1 and 2. Everything stays inside the tree's footprint.
-const ADVENT_PILE = [
-  { cx: 100, w: 84, bh: 42, z: 4 },
-  { cx: 38, w: 54, bh: 31, z: 2 },
-  { cx: 162, w: 52, bh: 30, z: 2 },
-  { cx: 36, w: 42, bh: 24, z: 3, on: 1 },
-  { cx: 164, w: 40, bh: 23, z: 3, on: 2 },
+// The look of a day's present. Pure: depends on the day alone.
+function adventLook(day) {
+  const r = adventRng(day * 2654435761 + 97);
+  const star = day === SANTA_ADVENT_STAR_DAY;
+  const shape = star ? "cube" : ADVENT_SHAPE_ORDER[(day * 2) % ADVENT_SHAPE_ORDER.length];
+  const [w0, h0] = ADVENT_SHAPES[shape];
+  const w = Math.round(w0 * (0.94 + r() * 0.14)), h = Math.round(h0 * (0.98 + r() * 0.1));
+  const [paper, ribbon, print] = star ? ["#9f1239", "#e8b923", "#fecdd3"] : ADVENT_WRAPS[(day * 7) % ADVENT_WRAPS.length];
+  const wrap = star ? "solid" : ["solid", "stripes", "dots"][day % 3];
+  // How the ribbon goes, always leaving a clear panel on the face for the numeral:
+  // "vert" one ribbon down the front, off to one side; "lid" ribbon on the lid only; "band" a band
+  // low around the box and a ribbon over the lid.
+  const tie = { box: r() < 0.55 ? "vert" : "lid", flat: "vert", tall: r() < 0.5 ? "band" : "lid", cube: r() < 0.5 ? "band" : "lid", hatbox: "lid" }[shape];
+  const bow = star || r() < 0.7;
+  const sign = r() < 0.5 ? -1 : 1;
+  const tilt = +(sign * (2 + r() * 7)).toFixed(1); // 2-9 degrees either way
+  const rideDx = +((r() * 2 - 1) * 5).toFixed(1);
+  const ribbonX = tie === "vert" ? +((r() < 0.5 ? -1 : 1) * w * 0.3).toFixed(1) : 0;
+  return { day, shape, w, h, paper, ribbon, print, wrap, tie, bow, tilt, rideDx, ribbonX };
+}
+
+// Spots under the tree, in tree units (x from the tree's left edge, y up from the ground; s is the
+// size, z the stacking order). Today's present sits front and center; every other present has a
+// home spot picked by its day, back ones a bit higher and smaller, so they don't move around.
+const ADVENT_PILE_CENTER = { cx: 100, y: 0, s: 1.06, z: 6 };
+const ADVENT_PILE_HOMES = [
+  { cx: 26, y: 0, s: 0.9, z: 4 }, // front left
+  { cx: 174, y: 0, s: 0.9, z: 4 }, // front right
+  { cx: 60, y: 20, s: 0.8, z: 2 }, // back left
+  { cx: 140, y: 20, s: 0.8, z: 2 }, // back right
+  { cx: 100, y: 22, s: 0.8, z: 1 }, // back middle: only used when nothing sits front and center
 ];
+const ADVENT_PILE_MAX = 5; // presents shown; older ones wait out of sight until one is opened
+const ADVENT_PILE_LIP = 3.5; // how far a box's top face rises behind its lid (units)
+
+// Where each shown present goes. days: every unopened day, any order. today: the day whose
+// present sits front and center (0: none). Pure, so the same pile always lands the same way.
+// A present keeps its home spot when another one is added or opened; with 3 or more shown, one
+// rides on top of another (the smallest, on the lowest box that is wide enough).
+function adventPileLayout(days, today) {
+  const all = [...new Set(days)].sort((a, b) => a - b);
+  const shown = all.slice(-ADVENT_PILE_MAX);
+  const hidden = all.length - shown.length;
+  const newest = shown[shown.length - 1];
+  const look = new Map(shown.map((d) => [d, adventLook(d)]));
+  const spot = new Map();
+  const center = shown.includes(today) ? today : 0;
+  if (center) spot.set(center, { ...ADVENT_PILE_CENTER, home: -1 });
+  const older = shown.filter((d) => d !== center); // oldest first: older presents keep their spots
+  // Front and center is kept for today's present (also while Santa is still carrying it in), so
+  // the back-middle spot, which it would hide, is only used once today's present is opened.
+  const blocked = (h) => h === 4 && Boolean(today);
+  const taken = new Map(); // home -> day
+  let rider = null; // { day, on }
+  for (const d of older) {
+    const want = d % ADVENT_PILE_HOMES.length;
+    if (!taken.has(want) && !blocked(want)) { taken.set(want, d); spot.set(d, { ...ADVENT_PILE_HOMES[want], home: want }); continue; }
+    if (!rider && taken.has(want)) { rider = { day: d, on: taken.get(want) }; continue; }
+    const free = ADVENT_PILE_HOMES.map((_, i) => i).filter((i) => !taken.has(i) && !blocked(i))
+      .sort((a, b) => Math.abs(ADVENT_PILE_HOMES[a].cx - ADVENT_PILE_HOMES[want].cx) - Math.abs(ADVENT_PILE_HOMES[b].cx - ADVENT_PILE_HOMES[want].cx) || a - b)[0];
+    const h = free ?? want;
+    taken.set(h, d);
+    spot.set(d, { ...ADVENT_PILE_HOMES[h], home: h });
+  }
+  if (!rider && shown.length >= 3 && older.length >= 2) {
+    const area = (d) => look.get(d).w * look.get(d).h;
+    // The rider: a back box that the presents in front would mostly hide (it rises into view on
+    // top of another), or else the smallest present.
+    const span = (d) => { const sp = spot.get(d), hw = (look.get(d).w / 2 + 2) * sp.s; return [sp.cx - hw, sp.cx + hw]; };
+    const shownFrac = (d) => {
+      if (spot.get(d).home < 2) return 1;
+      const [l, r] = span(d);
+      let free = [[l, r]];
+      for (const f of shown) {
+        if (f === d || !spot.has(f) || spot.get(f).home >= 2) continue;
+        const [a, b] = span(f);
+        free = free.flatMap(([x, y]) => (b <= x || a >= y ? [[x, y]] : [[x, Math.min(y, a)], [Math.max(x, b), y]].filter(([p, q]) => q - p > 0.5)));
+      }
+      return Math.max(0, ...free.map(([x, y]) => y - x)) / (r - l);
+    };
+    const hiddenMost = [...older].sort((a, b) => shownFrac(a) - shownFrac(b) || a - b)[0];
+    const r = shownFrac(hiddenMost) < 0.45 ? hiddenMost : [...older].sort((a, b) => area(a) - area(b) || b - a)[0];
+    const bases = older.filter((d) => d !== r);
+    const wide = bases.filter((d) => look.get(d).w * spot.get(d).s >= look.get(r).w * 0.8 * 0.85);
+    // A back box first: the rider then rises above the pile instead of hiding a back box behind
+    // it, and the back box's face stays as clear as before. Then the lowest.
+    const rank = (d) => (spot.get(d).home >= 2 ? 0 : 1);
+    const on = (wide.length ? wide : bases).sort((a, b) => rank(a) - rank(b) || look.get(a).h * spot.get(a).s - look.get(b).h * spot.get(b).s || a - b)[0];
+    spot.delete(r);
+    rider = { day: r, on };
+  }
+  const items = [];
+  const rad = (deg) => (deg * Math.PI) / 180;
+  // Half the width of a present's tilted outline (units), to keep it inside the tree's footprint.
+  const halfW = (L, s, tilt) => ((L.w / 2 + 2) * Math.cos(rad(tilt)) + (L.h + ADVENT_PILE_LIP) * Math.abs(Math.sin(rad(tilt)))) * s;
+  const fit = (cx, hw) => Math.max(3 + hw, Math.min(197 - hw, cx));
+  for (const d of shown) {
+    if (rider && d === rider.day) continue;
+    const L = look.get(d), sp = spot.get(d);
+    const carries = rider && rider.on === d;
+    items.push({ day: d, cx: fit(sp.cx, halfW(L, sp.s, L.tilt)), y: sp.y, s: sp.s, z: sp.z, tilt: L.tilt, home: sp.home,
+      bow: L.bow && !carries, carries: Boolean(carries), rider: false, look: L });
+  }
+  if (rider) {
+    const base = items.find((it) => it.day === rider.on), L = look.get(rider.day);
+    const bh = (base.look.h + ADVENT_PILE_LIP * 0.5) * base.s;
+    const t = Math.max(-ADVENT_TILT_MAX, Math.min(ADVENT_TILT_MAX, base.tilt + L.tilt * 0.4));
+    const s = Math.min(base.s, 0.9);
+    const cx = base.cx + bh * Math.sin(rad(base.tilt)) + L.rideDx * s;
+    items.push({ day: rider.day, cx: fit(cx, halfW(L, s, t)), y: base.y + bh * Math.cos(rad(base.tilt)) - 1, s, z: base.z + 1,
+      tilt: +t.toFixed(1), home: -2, on: base.day, bow: L.bow, carries: false, rider: true, look: L });
+  }
+  // A back box's numeral goes in the widest part of its face that the front presents leave clear.
+  const fronts = items.filter((it) => !it.rider && it.home <= 1);
+  for (const it of items) {
+    if (it.rider || it.home < 2) continue;
+    const hw = (it.look.w / 2) * it.s;
+    let free = [[it.cx - hw, it.cx + hw]];
+    for (const f of fronts) {
+      const fw = (f.look.w / 2 + 2) * f.s, a = f.cx - fw, b = f.cx + fw;
+      free = free.flatMap(([l, r]) => (b <= l || a >= r ? [[l, r]] : [[l, Math.min(r, a)], [Math.max(l, b), r]].filter(([x, y]) => y - x > 0.5)));
+    }
+    const best = free.sort((p, q) => q[1] - q[0] - (p[1] - p[0]))[0];
+    if (best) it.nx = +(((best[0] + best[1]) / 2 - it.cx) / it.s).toFixed(1);
+  }
+  return { items, hidden, newest };
+}
+
+// The day numerals painted on the presents: Playfair Display Bold Italic lining figures (SIL Open
+// Font License 1.1, Copyright 2017 The Playfair Display Project Authors), as outlines so they draw
+// the same everywhere with no font to load. Each: [left, right, path], baseline at y=0, height 100.
+const ADVENT_NUMERALS = [
+  [6.0, 84.1, "M60.5 -100Q71.1 -100 77.6 -93.1Q84.1 -86.3 84.1 -70.9Q84.1 -60.9 81.2 -50.6Q78.4 -40.3 73.2 -30.9Q68 -21.5 61.1 -14.1Q54.2 -6.6 46.1 -2.4Q38 1.9 29.1 1.9Q18.7 1.9 12.3 -5.1Q6 -12 6 -27.1Q6 -37.1 8.8 -47.4Q11.6 -57.6 16.7 -67Q21.7 -76.5 28.6 -83.9Q35.5 -91.3 43.6 -95.6Q51.7 -100 60.5 -100ZM57.9 -97.5Q53.7 -97.5 49.3 -93.1Q44.9 -88.8 40.7 -81.2Q36.6 -73.5 33.2 -63.4Q29.9 -53.3 28 -41.6Q26 -29.8 26 -17.6Q26 -8.6 27.5 -4.6Q28.9 -0.6 32 -0.6Q36.1 -0.6 40.6 -4.9Q45 -9.3 49.2 -16.9Q53.3 -24.5 56.6 -34.6Q60 -44.7 62 -56.5Q64 -68.3 64 -80.5Q64 -89.6 62.5 -93.6Q60.9 -97.5 57.9 -97.5Z"],
+  [9.3, 56.1, "M56.1 -100 29.1 0H9.3L32.3 -85.7Q28.3 -84.1 23.8 -82.4Q19.3 -80.7 12 -78.7L12.5 -81.6Q21.2 -84.1 29 -87.3Q36.8 -90.4 43.1 -93.8Q49.4 -97.1 53.3 -100Z"],
+  [-4.3, 77.8, "M53.2 -100Q59.8 -100 65.4 -97.9Q71.1 -95.8 74.4 -91.6Q77.8 -87.4 77.8 -80.7Q77.8 -73.5 73.8 -67Q69.8 -60.5 63.2 -54.4Q56.6 -48.2 48.6 -42.3Q40.6 -36.4 32.4 -30.3Q24.2 -24.2 17.3 -17.9Q23.7 -18.6 29.9 -17.5Q36.1 -16.5 42 -15.2Q47.9 -14 53 -14Q59.1 -14 62.6 -16.3Q66.1 -18.7 66.1 -23.3Q66.1 -27 63.4 -30.3Q60.8 -33.7 55 -36L56.4 -38Q63.3 -35.3 67 -30.9Q70.8 -26.5 70.8 -20.1Q70.8 -15.1 68.2 -10.2Q65.7 -5.4 60.2 -2.3Q54.7 0.8 45.8 0.8Q40.6 0.8 35.5 -0.1Q30.5 -1.1 24.9 -2.1Q19.3 -3.2 12.3 -3.3Q7.3 -3.5 3.9 -2.8Q0.6 -2.1 -4.3 0L-3.6 -2.9Q13.3 -16.6 25.1 -27.6Q36.8 -38.6 44 -47.6Q51.1 -56.5 54.4 -64.2Q57.8 -71.9 57.8 -78.9Q57.8 -83.5 56.4 -87.1Q55 -90.7 52.1 -92.9Q49.2 -95 44.3 -95Q40 -95 35.5 -93.1Q30.9 -91.3 27 -88.2Q23.1 -85.2 20.8 -81.3Q18.4 -77.4 18.4 -73.4Q18.4 -69.8 20.4 -68.1Q22.4 -66.5 26.5 -66.5Q30.9 -66.5 34.5 -68.4Q38.1 -70.2 42 -73.7L43.6 -71.7Q39.2 -67.5 34.4 -65.6Q29.6 -63.7 25.6 -63.7Q23.3 -63.7 20.8 -64.5Q18.3 -65.2 16.7 -67.3Q15.1 -69.4 15.1 -73.3Q15.1 -78.7 18.4 -83.5Q21.6 -88.4 27.1 -92Q32.5 -95.7 39.3 -97.9Q46.1 -100 53.2 -100Z"],
+  [-0.6, 77.6, "M56.4 -100Q65.5 -100 71.5 -96.5Q77.6 -92.9 77.6 -85.6Q77.6 -79.9 74 -74.6Q70.5 -69.3 64.8 -64.9Q59 -60.5 52.5 -57.5Q46 -54.4 40.2 -53.3Q48.8 -52.9 55.9 -50.5Q63 -48.1 67.2 -43.3Q71.5 -38.5 71.5 -30.9Q71.5 -23.7 67.6 -17.7Q63.7 -11.6 57.1 -7.3Q50.6 -2.9 42.5 -0.5Q34.3 1.9 25.9 1.9Q19.7 1.9 14.4 0.6Q9.1 -0.8 5.5 -3.5Q2.9 -5.5 1.2 -8.3Q-0.6 -11.1 -0.6 -14.3Q-0.6 -17.3 0.9 -20.2Q2.4 -23.1 5.3 -24.9Q8.2 -26.7 12.5 -26.7Q16.6 -26.7 19.3 -24.7Q21.9 -22.7 21.9 -18.7Q21.9 -14 18.5 -10Q15.1 -6.1 10 -5Q11.4 -3.5 14.9 -2.2Q18.4 -1 23 -1Q30.2 -1 36.5 -4.6Q42.8 -8.2 46.7 -15Q50.7 -21.9 50.7 -31.4Q50.7 -40.4 47.2 -45.8Q43.6 -51.1 37.7 -51.7Q36 -50.6 34.2 -49.6Q32.4 -48.6 30.9 -48.6Q30.1 -48.6 29.3 -49.1Q28.5 -49.6 28.5 -50.6Q28.5 -52.1 30.1 -52.7Q31.7 -53.3 33.7 -53.4Q35.6 -53.5 36.6 -53.3Q42.1 -55.7 46.7 -59.9Q51.2 -64.1 53.9 -69.8Q56.6 -75.5 56.6 -82.1Q56.6 -87.7 54.4 -91.2Q52.1 -94.7 46 -94.7Q41.8 -94.7 37.3 -92.9Q32.8 -91.1 29.1 -88.1Q25.3 -85 23 -81.2Q20.6 -77.4 20.6 -73.4Q20.6 -69.8 22.7 -68.1Q24.8 -66.5 28.7 -66.5Q33.1 -66.5 36.7 -68.4Q40.3 -70.2 44.2 -73.7L45.8 -71.7Q41.4 -67.5 36.6 -65.6Q31.9 -63.7 27.8 -63.7Q25.5 -63.7 23 -64.5Q20.5 -65.2 18.9 -67.3Q17.3 -69.4 17.3 -73.3Q17.3 -78.7 20.6 -83.5Q23.8 -88.4 29.4 -92Q34.9 -95.7 41.9 -97.9Q48.9 -100 56.4 -100Z"],
+  [-3.2, 74.4, "M70.8 -100 71.1 -96.4 4.7 -28.1 10.5 -36.1H72.6L68.7 -21.1H-2.9L-3.2 -24ZM74.4 -100 47.6 0H30.7L51.7 -78.4L70.8 -100Z"],
+  [-0.4, 81.2, "M79.5 -100.7 81.2 -99.7Q77 -89.2 70.9 -83.5Q64.8 -77.8 57.1 -77.8Q52.8 -77.8 47.5 -79.2Q42.2 -80.6 37.2 -81.9Q32.1 -83.1 27.8 -82.7L16.1 -48.5Q22.3 -55 29.7 -58Q37.1 -60.9 45.4 -60.9Q57.6 -60.9 63.6 -55.6Q69.5 -50.3 69.5 -41.1Q69.5 -33.2 66 -25.6Q62.5 -18 56.2 -11.8Q50 -5.5 41.6 -1.8Q33.2 1.9 23.4 1.9Q17.3 1.9 13.1 0.4Q8.9 -1.1 5.7 -3.6Q3 -6 1.3 -8.9Q-0.4 -11.8 -0.4 -15.2Q-0.4 -18.3 1.1 -21.3Q2.6 -24.4 5.6 -26.5Q8.6 -28.5 12.7 -28.5Q17 -28.5 19.6 -26.2Q22.2 -24 22.2 -19.7Q22.2 -16.2 20.6 -13.1Q19 -10 16.3 -7.8Q13.6 -5.7 10.1 -5Q11.2 -3.3 15 -1.9Q18.7 -0.4 22.9 -0.4Q29.4 -0.4 34.2 -4.2Q39.1 -7.9 42.2 -13.9Q45.4 -19.9 47.1 -26.7Q48.8 -33.5 48.8 -39.5Q48.8 -45.6 47.1 -49.1Q45.4 -52.6 42.5 -54.2Q39.5 -55.7 35.7 -55.7Q32.7 -55.7 29.5 -54.6Q26.3 -53.6 22.6 -51.1Q18.8 -48.6 14 -44H11.5L30.2 -97.9Q35.9 -98.2 41.2 -97.3Q46.5 -96.4 52.1 -95.4Q57.8 -94.5 64.4 -94.5Q69.5 -94.5 73.1 -95.8Q76.7 -97.1 79.5 -100.7Z"],
+  [5.0, 86.7, "M64.8 -100Q70.2 -100 75.2 -98.4Q80.2 -96.8 83.4 -93.7Q86.7 -90.6 86.7 -85.9Q86.7 -82.7 85 -79.6Q83.4 -76.6 80.3 -74.7Q77.3 -72.7 72.7 -72.7Q68.4 -72.7 65.8 -74.7Q63.2 -76.7 63.2 -80.7Q63.2 -85.6 66.6 -89.6Q70.1 -93.6 75.3 -95Q74.2 -96 71.8 -96.7Q69.4 -97.4 66.9 -97.4Q60.4 -97.4 54.3 -92.8Q48.2 -88.2 42.8 -80.2Q37.4 -72.2 33.4 -62Q29.4 -51.8 27.1 -40.4Q24.9 -29.1 24.9 -18Q24.9 -11.6 25.7 -7.9Q26.5 -4.2 28.3 -2.5Q30.2 -0.8 33.2 -0.8Q37.7 -0.8 41.5 -3.9Q45.3 -7.1 48.2 -12.1Q51.1 -17.2 53.2 -23.1Q55.3 -29.1 56.3 -34.8Q57.3 -40.6 57.3 -44.9Q57.3 -51.9 54.8 -54.9Q52.4 -57.9 48.5 -57.9Q45.6 -57.9 41.6 -55.9Q37.5 -53.9 33.4 -49Q29.4 -44 25.8 -35L24.2 -36.1Q27.7 -46.1 32.8 -51.7Q38 -57.3 44 -59.7Q50 -62 55.8 -62Q65.1 -62 71.3 -57.1Q77.4 -52.2 77.4 -41.3Q77.4 -33.4 74 -25.7Q70.5 -18 64.3 -11.8Q58 -5.5 49.4 -1.8Q40.9 1.9 30.5 1.9Q18.3 1.9 11.6 -4.4Q5 -10.7 5 -24.7Q5 -34.3 8 -44.7Q10.9 -55.1 16.5 -65Q22 -74.9 29.6 -82.8Q37.1 -90.7 46.1 -95.4Q55 -100 64.8 -100Z"],
+  [13.0, 93.4, "M36.8 -100.3Q43.9 -100.3 49.4 -98.7Q54.8 -97.1 60.2 -95.4Q65.7 -93.6 72.3 -93.4Q77.3 -93.2 81.9 -94.4Q86.6 -95.6 88.9 -99.4H93.4Q86.8 -91.1 79.4 -82.5Q72 -73.8 65 -64.2Q57.9 -54.6 52.1 -43.5Q46.4 -32.4 43.2 -19.4Q42.2 -15.5 41.8 -12.5Q41.3 -9.4 40.7 -7.6Q39.6 -3.6 36.7 -0.8Q33.8 1.9 28.5 1.9Q23.7 1.9 21.9 -0.6Q20.1 -3 20.4 -7.3Q20.9 -14.4 24.9 -22.2Q28.9 -30.1 35.2 -38.3Q41.4 -46.5 48.8 -54.6Q56.2 -62.7 63.5 -70.2Q70.8 -77.7 76.9 -84.1Q83.1 -90.4 86.6 -95.2Q86.6 -95.2 87.4 -95.6Q88.2 -96.1 88.2 -96.1Q79.6 -87 70.6 -83.4Q61.6 -79.8 53.5 -79.8Q48.5 -79.8 44.5 -80.6Q40.4 -81.4 36.8 -82.2Q33.2 -83 29.4 -83Q24.1 -83 21.3 -80.7Q18.4 -78.5 18.4 -74.5Q18.4 -69 23.7 -65.2Q28.9 -61.4 37.3 -59.7L36.6 -57.3Q24.8 -59.6 18.9 -65Q13 -70.5 13 -79.4Q13 -84.2 15 -89Q17 -93.8 22.2 -97Q27.4 -100.3 36.8 -100.3Z"],
+  [-0.4, 80.9, "M57.9 -100Q64.4 -100 69.6 -98.4Q74.8 -96.8 77.8 -93.6Q80.9 -90.3 80.9 -85.2Q80.9 -80.1 77.8 -75.5Q74.8 -70.9 69.8 -67.1Q64.8 -63.3 59.2 -60.2Q53.6 -57.1 48.5 -54.8L47.9 -56Q51.8 -59 55.1 -63.8Q58.3 -68.6 60.2 -74.3Q62.2 -80.1 62.2 -86.1Q62.2 -97.5 54.4 -97.5Q50.4 -97.5 46.9 -94.8Q43.4 -92.1 41.1 -87.7Q38.9 -83.2 38.9 -77.8Q38.9 -71.6 42 -66.9Q45 -62.2 49.5 -58.2Q54 -54.2 58.4 -50Q62.9 -45.8 65.9 -40.8Q69 -35.7 69 -28.9Q69 -22.2 65.6 -16.5Q62.2 -10.8 56.3 -6.7Q50.4 -2.6 42.8 -0.3Q35.2 1.9 26.9 1.9Q19.4 1.9 13.2 0Q7.1 -1.9 3.3 -5.9Q-0.4 -9.8 -0.4 -16.2Q-0.4 -22.2 2.9 -27.4Q6.2 -32.7 11.8 -37.1Q17.3 -41.6 24 -45Q30.7 -48.5 37.4 -51L38 -49.9Q32.8 -46.4 28.5 -40.9Q24.2 -35.5 21.7 -28.6Q19.3 -21.7 19.3 -14.3Q19.3 -8.2 21.5 -4.4Q23.8 -0.6 29.6 -0.6Q34.9 -0.6 39.6 -3.6Q44.3 -6.6 47.2 -12Q50.1 -17.3 50.1 -23.8Q50.1 -30.6 47.2 -35.6Q44.3 -40.6 40 -44.7Q35.7 -48.9 31.4 -53Q27.1 -57.1 24.2 -61.8Q21.3 -66.6 21.3 -73.1Q21.3 -79.2 24.4 -84.1Q27.4 -89.1 32.5 -92.6Q37.7 -96.1 44.3 -98.1Q50.8 -100 57.9 -100Z"],
+  [2.8, 84.5, "M58.9 -100Q71.1 -100 77.8 -93.8Q84.5 -87.5 84.5 -74Q84.5 -64 81.4 -53.5Q78.4 -42.9 72.9 -33Q67.3 -23.1 59.8 -15.2Q52.2 -7.3 43.4 -2.7Q34.5 1.9 24.7 1.9Q19.4 1.9 14.3 0.3Q9.3 -1.2 6 -4.4Q2.8 -7.6 2.8 -12.3Q2.8 -15.5 4.4 -18.5Q6 -21.5 9.1 -23.4Q12.2 -25.3 16.6 -25.3Q20.9 -25.3 23.5 -23.3Q26.2 -21.2 26.2 -17.2Q26.2 -12.6 22.9 -8.7Q19.7 -4.8 14.3 -3.5Q15.2 -2.4 17.7 -1.5Q20.2 -0.6 23.1 -0.6Q29.4 -0.6 35.4 -5.1Q41.4 -9.6 46.7 -17.5Q51.9 -25.5 56 -35.7Q60 -46 62.3 -57.5Q64.5 -69.1 64.5 -80.9Q64.5 -87.5 63.4 -91.1Q62.3 -94.6 60.5 -95.9Q58.6 -97.2 56.2 -97.2Q51.8 -97.2 48 -94.3Q44.2 -91.3 41.2 -86.4Q38.2 -81.4 36.1 -75.6Q34.1 -69.7 33.1 -63.7Q32.1 -57.8 32.1 -52.9Q32.1 -46.1 34.6 -43.1Q37.1 -40.2 41 -40.2Q43.9 -40.2 47.8 -42.1Q51.7 -44 55.9 -49Q60.1 -54 63.7 -63L65.1 -61.9Q61.6 -51.9 56.4 -46.3Q51.2 -40.6 45.4 -38.3Q39.5 -36 33.8 -36Q24.4 -36 18.2 -40.9Q12 -45.8 12 -56.5Q12 -64.5 15.4 -72.3Q18.8 -80.1 25.1 -86.3Q31.3 -92.5 39.9 -96.3Q48.5 -100 58.9 -100Z"],
+];
+
+const ADVENT_NUMERAL_MIN = 14; // px: the numeral's height never goes below this
+// The day's number in gold foil: light to deep gold, a fine dark-gold edge, a soft shadow and a
+// thin highlight. Fitted to (and centered in) a panel of the face; height in px is at least 14.
+function adventNumeral(day, p, panel, atX = 0) {
+  const digits = String(day).split("").map(Number).map((d) => ADVENT_NUMERALS[d]);
+  const gap = -3; // italic figures tuck together a little
+  let x = 0;
+  const placed = digits.map(([l, r, d], i) => { const at = i ? x + gap - l : -l; x = at + r; return [at, d]; });
+  const wid = x, m = 0.6;
+  const N = Math.max(ADVENT_NUMERAL_MIN, Math.min(panel.h - 2 * m, ((panel.w - 2 * m) * 100) / wid, 26));
+  const k = N / 100;
+  const cy = panel.y + panel.h / 2;
+  // Centered on the panel, or on atX (the part of the face left in view), never off the panel.
+  const cx = Math.max(panel.x + (wid * k) / 2 + m, Math.min(panel.x + panel.w - (wid * k) / 2 - m, atX || panel.x + panel.w / 2));
+  const tx = cx - (wid * k) / 2, ty = cy + N / 2;
+  const glyphs = (attrs) => placed.map(([at, d]) => `<path transform="translate(${at.toFixed(1)} 0)" d="${d}" ${attrs}/>`).join("");
+  const svg = `<g class="numeral" transform="translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${k.toFixed(4)})">` +
+    `<g transform="translate(${(0.7 / k).toFixed(1)} ${(1 / k).toFixed(1)})">${glyphs('fill="rgba(35,15,0,.5)"')}</g>` +
+    glyphs(`fill="none" stroke="#5c3806" stroke-width="${(1.5 / k).toFixed(1)}" stroke-linejoin="round"`) +
+    glyphs(`fill="url(#${p}fo)"`) +
+    glyphs(`fill="url(#${p}fs)"`) + `</g>`;
+  return { svg, height: N, width: wid * k, box: { x: tx, y: ty - N, w: wid * k, h: N } };
+}
+function adventFoilDefs(p) {
+  return `<linearGradient id="${p}fo" x1="0" y1="0" x2=".25" y2="1"><stop offset="0" stop-color="#fff7cf"/>` +
+    `<stop offset=".28" stop-color="#f6d66e"/><stop offset=".52" stop-color="#d4a12a"/><stop offset=".7" stop-color="#f2cf63"/>` +
+    `<stop offset="1" stop-color="#8f5e0e"/></linearGradient>` +
+    `<linearGradient id="${p}fs" x1="0" y1="0" x2="1" y2="1"><stop offset=".26" stop-color="#fff" stop-opacity="0"/>` +
+    `<stop offset=".33" stop-color="#fff" stop-opacity=".75"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient>`;
+}
+
+// One present, drawn at f px per unit, tilted, its bottom center at (ox, oy) inside the SVG.
+// Returns the SVG, its size, the bottom-center point and the two top corners of its ribbon/lid
+// (where a tag can hang), all in the SVG's px.
+let adventSeq = 0;
+function adventPresentSVG(day, { f = 1, tilt = null, bow = null, look = null, nx = 0 } = {}) {
+  const L = look || adventLook(day);
+  const p = `ap${++adventSeq}`;
+  const T = tilt == null ? L.tilt : tilt, B = bow == null ? L.bow : bow;
+  const w = L.w * f, h = L.h * f, lidH = Math.max(5, Math.min(10, L.h * 0.24)) * f, lip = ADVENT_PILE_LIP * f;
+  const rw = Math.max(3.4, L.w * 0.13) * f, rx = L.ribbonX * f;
+  const bowR = B ? Math.max(6, L.w * 0.17) * f : 0;
+  const pad = 4 * f + 2;
+  const reach = Math.hypot(w / 2 + 3 * f, h + lip + bowR * 1.3); // farthest point from the bottom center
+  const W = Math.ceil(reach * 2 + pad * 2), H = Math.ceil(reach + pad + 4 * f);
+  const ox = W / 2, oy = H - 3 * f;
+  const fx = (n) => n.toFixed(2);
+  const shade = (shape) => shape(`url(#${p}dk)`) + shape(`url(#${p}sh)`).replace(/^<(\w+) /, '<$1 opacity=".5" ');
+  const paint = (shape) => shape(L.paper) + (L.wrap !== "solid" ? shape(`url(#${p}pr)`) : "") + shade(shape);
+  const hat = L.shape === "hatbox";
+  const ey = hat ? Math.max(3.5 * f, w * 0.14) : 0; // hatbox: the ellipse's half-height
+  const top = -h; // lid top (front edge)
+  const lidBot = -h + lidH;
+  const m = 1.1 * f; // the numeral's panel keeps this far from the ribbon and the edges
+  let panel;
+  const ribbonPath = (y0, y1) => `<rect x="${fx(rx - rw / 2)}" y="${fx(y0)}" width="${fx(rw)}" height="${fx(y1 - y0)}" fill="${L.ribbon}"/>` +
+    `<rect x="${fx(rx - rw / 2)}" y="${fx(y0)}" width="${fx(rw * 0.32)}" height="${fx(y1 - y0)}" fill="#fff" opacity=".22"/>`;
+  let body, lid;
+  if (hat) {
+    const sideD = `M${fx(-w / 2)} ${fx(lidBot)} L${fx(-w / 2)} ${fx(-ey)} A${fx(w / 2)} ${fx(ey)} 0 0 0 ${fx(w / 2)} ${fx(-ey)} L${fx(w / 2)} ${fx(lidBot)}Z`;
+    const lw = w / 2 + 1.6 * f;
+    const lidD = `M${fx(-lw)} ${fx(top)} L${fx(-lw)} ${fx(lidBot)} A${fx(lw)} ${fx(ey)} 0 0 0 ${fx(lw)} ${fx(lidBot)} L${fx(lw)} ${fx(top)}Z`;
+    body = paint((c) => `<path d="${sideD}" fill="${c}"/>`) +
+      `<path d="${sideD}" fill="none" stroke="rgba(0,0,0,.28)" stroke-width="${fx(0.7 * f)}"/>`;
+    // The front of the drum, under the lid's rim and above its bottom curve.
+    panel = { x: -w / 2 + w * 0.14, y: lidBot + ey + m * 0.5, w: w * 0.72, h: -(lidBot + ey) - m };
+    lid = paint((c) => `<path d="${lidD}" fill="${c}"/>`) +
+      `<ellipse cx="0" cy="${fx(top)}" rx="${fx(lw)}" ry="${fx(ey)}" fill="${L.paper}"/>` +
+      (L.wrap !== "solid" ? `<ellipse cx="0" cy="${fx(top)}" rx="${fx(lw)}" ry="${fx(ey)}" fill="url(#${p}pr)"/>` : "") +
+      `<ellipse cx="0" cy="${fx(top)}" rx="${fx(lw)}" ry="${fx(ey)}" fill="#fff" opacity=".28"/>` +
+      ribbonPath(top - ey * 0.9, lidBot + ey * 0.9) +
+      `<path d="${lidD}" fill="none" stroke="rgba(0,0,0,.28)" stroke-width="${fx(0.7 * f)}"/>` +
+      `<ellipse cx="0" cy="${fx(top)}" rx="${fx(lw)}" ry="${fx(ey)}" fill="none" stroke="rgba(0,0,0,.22)" stroke-width="${fx(0.6 * f)}"/>`;
+  } else {
+    const lw = w / 2 + 1.6 * f;
+    const face = (c) => `<rect x="${fx(-w / 2)}" y="${fx(lidBot)}" width="${fx(w)}" height="${fx(-lidBot)}" rx="${fx(1.4 * f)}" fill="${c}"/>`;
+    const lidR = (c) => `<rect x="${fx(-lw)}" y="${fx(top)}" width="${fx(lw * 2)}" height="${fx(lidH)}" rx="${fx(1.6 * f)}" fill="${c}"/>`;
+    const dx = lip * 0.9; // the top face, seen from a little above
+    const topD = `M${fx(-lw)} ${fx(top)} L${fx(-lw + dx)} ${fx(top - lip)} L${fx(lw + dx)} ${fx(top - lip)} L${fx(lw)} ${fx(top)}Z`;
+    const ribTop = `M${fx(rx - rw / 2)} ${fx(top)} L${fx(rx - rw / 2 + dx)} ${fx(top - lip)} L${fx(rx + rw / 2 + dx)} ${fx(top - lip)} L${fx(rx + rw / 2)} ${fx(top)}Z`;
+    const faceH = -lidBot;
+    const bandH = rw, bandY = -faceH * 0.24 - bandH / 2; // "band": low around the box
+    body = paint(face) + (L.tie === "vert" ? ribbonPath(lidBot, 0) : "") +
+      (L.tie === "band" ? `<rect x="${fx(-w / 2)}" y="${fx(bandY)}" width="${fx(w)}" height="${fx(bandH)}" fill="${L.ribbon}"/>` +
+        `<rect x="${fx(-w / 2)}" y="${fx(bandY)}" width="${fx(w)}" height="${fx(bandH * 0.3)}" fill="#fff" opacity=".22"/>` : "") +
+      `<rect x="${fx(-w / 2)}" y="${fx(lidBot)}" width="${fx(w)}" height="${fx(2.2 * f)}" fill="#000" opacity=".16"/>` +
+      `<rect x="${fx(-w / 2)}" y="${fx(lidBot)}" width="${fx(w)}" height="${fx(-lidBot)}" rx="${fx(1.4 * f)}" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="${fx(0.7 * f)}"/>`;
+    const y0 = lidBot + 1.2 * f, y1 = L.tie === "band" ? bandY - m : -m;
+    if (L.tie === "vert") {
+      panel = rx < 0 ? { x: rx + rw / 2 + m, y: y0, w: w / 2 - rx - rw / 2 - 2 * m, h: y1 - y0 }
+        : { x: -w / 2 + m, y: y0, w: rx - rw / 2 + w / 2 - 2 * m, h: y1 - y0 };
+    } else panel = { x: -w / 2 + m, y: y0, w: w - 2 * m, h: y1 - y0 };
+    lid = `<path d="${topD}" fill="${L.paper}"/>` + (L.wrap !== "solid" ? `<path d="${topD}" fill="url(#${p}pr)"/>` : "") +
+      `<path d="${topD}" fill="#fff" opacity=".3"/><path d="${ribTop}" fill="${L.ribbon}"/>` +
+      paint(lidR) + ribbonPath(top, lidBot) +
+      `<rect x="${fx(-lw)}" y="${fx(top)}" width="${fx(lw * 2)}" height="${fx(lidH)}" rx="${fx(1.6 * f)}" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="${fx(0.7 * f)}"/>`;
+  }
+  const numeral = adventNumeral(day, p, panel, nx * f);
+  body += numeral.svg;
+  // The bow (or a flat knot), on the top face where the ribbon crosses.
+  const kx = hat ? 0 : rx + lip * 0.45, ky = hat ? top : top - lip * 0.5;
+  const knot = B
+    ? `<path d="M${fx(kx)} ${fx(ky)} C${fx(kx - bowR * 0.3)} ${fx(ky - bowR * 1.15)} ${fx(kx - bowR * 1.5)} ${fx(ky - bowR * 1.05)} ${fx(kx - bowR * 1.2)} ${fx(ky - bowR * 0.05)} C${fx(kx - bowR)} ${fx(ky + bowR * 0.25)} ${fx(kx - bowR * 0.35)} ${fx(ky + bowR * 0.15)} ${fx(kx)} ${fx(ky)}Z ` +
+      `M${fx(kx)} ${fx(ky)} C${fx(kx + bowR * 0.3)} ${fx(ky - bowR * 1.15)} ${fx(kx + bowR * 1.5)} ${fx(ky - bowR * 1.05)} ${fx(kx + bowR * 1.2)} ${fx(ky - bowR * 0.05)} C${fx(kx + bowR)} ${fx(ky + bowR * 0.25)} ${fx(kx + bowR * 0.35)} ${fx(ky + bowR * 0.15)} ${fx(kx)} ${fx(ky)}Z" fill="${L.ribbon}" stroke="rgba(0,0,0,.3)" stroke-width="${fx(0.6 * f)}"/>` +
+      `<path d="M${fx(kx - 0.6 * f)} ${fx(ky)} l${fx(-bowR * 0.55)} ${fx(bowR * 0.75)} l${fx(bowR * 0.28)} ${fx(-bowR * 0.06)} M${fx(kx + 0.6 * f)} ${fx(ky)} l${fx(bowR * 0.55)} ${fx(bowR * 0.75)} l${fx(-bowR * 0.28)} ${fx(-bowR * 0.06)}" fill="${L.ribbon}" stroke="${L.ribbon}" stroke-width="${fx(rw * 0.5)}" stroke-linejoin="round" stroke-linecap="round"/>` +
+      `<circle cx="${fx(kx)}" cy="${fx(ky)}" r="${fx(bowR * 0.3)}" fill="${L.ribbon}" stroke="rgba(0,0,0,.3)" stroke-width="${fx(0.6 * f)}"/>`
+    : `<ellipse cx="${fx(kx)}" cy="${fx(ky)}" rx="${fx(rw * 0.75)}" ry="${fx(rw * 0.45)}" fill="${L.ribbon}" stroke="rgba(0,0,0,.25)" stroke-width="${fx(0.5 * f)}"/>`;
+  const pr = 5.5 * f;
+  const print = L.wrap === "stripes"
+    ? `<pattern id="${p}pr" patternUnits="userSpaceOnUse" width="${fx(pr)}" height="${fx(pr)}" patternTransform="rotate(35)"><rect width="${fx(pr * 0.42)}" height="${fx(pr)}" fill="${L.print}" opacity=".55"/></pattern>`
+    : L.wrap === "dots"
+      ? `<pattern id="${p}pr" patternUnits="userSpaceOnUse" width="${fx(pr * 1.3)}" height="${fx(pr * 1.3)}"><circle cx="${fx(pr * 0.33)}" cy="${fx(pr * 0.33)}" r="${fx(0.95 * f)}" fill="${L.print}" opacity=".7"/><circle cx="${fx(pr * 0.98)}" cy="${fx(pr * 0.98)}" r="${fx(0.95 * f)}" fill="${L.print}" opacity=".7"/></pattern>`
+      : "";
+  const rot = (x, y) => { // a local point -> SVG px (after the tilt about the bottom center)
+    const a = (T * Math.PI) / 180;
+    return { x: ox + x * Math.cos(a) - y * Math.sin(a), y: oy + x * Math.sin(a) + y * Math.cos(a) };
+  };
+  const svg = `<svg class="advent-box" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" overflow="visible">
+    ${adventDefs(p)}<defs>${print}${adventFoilDefs(p)}</defs>
+    <ellipse class="shadow" cx="${fx(ox)}" cy="${fx(oy)}" rx="${fx(w / 2 + 3 * f)}" ry="${fx(2.4 * f)}" fill="rgba(20,30,50,.22)"/>
+    <g transform="translate(${fx(ox)} ${fx(oy)}) rotate(${T})">
+      <g class="body">${body}</g>
+      <g class="lid">${lid}${knot}</g>
+    </g>
+  </svg>`;
+  const lw = w / 2 + 1.6 * f;
+  return {
+    svg, width: W, height: H, ox, oy, look: L, numeral: { height: numeral.height, box: numeral.box, panel },
+    corners: { [-1]: rot(-lw + 1.5 * f, top + 1.5 * f), 1: rot(lw - 1.5 * f, top + 1.5 * f) },
+    lidTop: rot(0, top - lip).y, bodyTop: rot(0, top).y, boxCx: rot(0, top).x,
+  };
+}
 
 // ------------------------------------------------------------------ tree lights
 // The advent tree's own string of lights: switched on when the star is placed. Swags wrap the
@@ -356,7 +679,6 @@ const Advent = (() => {
   let reveal = null; // AbortController for a running reveal
   let resizeT = null;
   const pile = new Map(); // day -> { node, day, art, k }
-  let more = null; // the "+N" bow tag
   const revealNodes = new Set(); // the waiting ornament and the joke card, while they are up
 
   const now = () => new Date(fakeNow || Date.now());
@@ -441,54 +763,40 @@ const Advent = (() => {
     return { left: vw - 4 - tw, width: tw, height: th, k: th / 300 };
   }
 
-  // ------- the pile: every unopened present, newest front and center, capped with a "+N" bow tag
+  // ------- the pile: every unopened present, tossed under the tree (see adventPileLayout), today's
+  // front and center, at most 5 shown; each carries its day's number in gold on its wrap.
   function renderPile(dropDay = 0) {
     const days = treeWrap?.isConnected ? pileDays() : [];
-    for (const [d, p] of pile) if (!days.includes(d) && p !== opening) { p.node.remove(); pile.delete(d); }
+    for (const [d, p] of pile) if (!days.includes(d) && p !== opening) { removeP(p); pile.delete(d); }
     if (opening) return; // re-laid out when the present being opened is gone
-    for (const p of pile.values()) p.node.remove();
-    pile.clear();
-    more?.remove();
-    more = null;
+    clearPile();
     if (!days.length) return;
-    const shown = days.slice(-ADVENT_PILE.length).reverse(); // newest first
-    const hidden = days.length - shown.length;
-    const today = santaAdventDay(now()) || SANTA_ADVENT_DAYS;
-    const occupied = new Set(shown.map((_, i) => i));
-    shown.forEach((day, i) => {
-      const spot = ADVENT_PILE[i];
-      const vary = ((day * 7) % 5) - 2; // a little size variety, by day
-      const opts = {
-        w: spot.w + vary * 2, bh: spot.bh + vary,
-        bow: !ADVENT_PILE.some((s, j) => s.on === i && occupied.has(j)),
-        countdown: i === 0 ? santaAdventTag(Math.min(today, SANTA_ADVENT_DAYS)) : "",
-      };
-      placePresent(day, spot, opts, day === dropDay);
-    });
-    if (hidden > 0) {
-      more = el("div", { className: "advent-more", title: `${hidden} more present${hidden > 1 ? "s" : ""} under the tree` });
-      more.innerHTML = `<svg width="29" height="20" viewBox="0 0 34 24"><path d="M17 12 C11 1 2 2 4 10 C5 14 12 14 17 12Z M17 12 C23 1 32 2 30 10 C29 14 22 14 17 12Z" fill="#c1121f" stroke="#7f1d1d" stroke-width=".8"/>` +
-        `<path d="M15 13 L10 23 L13.5 21 L15 24Z M19 13 L24 23 L20.5 21 L19 24Z" fill="#a50e1a"/><circle cx="17" cy="11.5" r="7" fill="#fffaf0" stroke="#a37d22" stroke-width="1.1"/>` +
-        `<text x="17" y="15" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="800" font-size="9.5" fill="#b91c1c">+${hidden}</text></svg>`;
-      positionAll();
-    }
+    const today = santaAdventDay(now());
+    const { items } = adventPileLayout(days, today && (days.includes(today) || hold === today) ? today : 0);
+    const t = treeBox();
+    const ground = 2 + Snow.heightAt(t.left + 100 * t.k) * 0.3;
+    for (const it of items) placePresent(it, t, ground, it.day === dropDay);
   }
 
-  function placePresent(day, spot, opts, drop) {
-    const art = adventPresentSVG(day, opts);
+  function placePresent(it, t, ground, drop) {
+    const day = it.day;
+    const art = adventPresentSVG(day, { f: t.k * it.s, tilt: it.tilt, bow: it.bow, look: it.look, nx: it.nx || 0 });
     const node = el("div", { className: "advent-present" });
     node.innerHTML = art.svg;
-    node.style.zIndex = String(spot.z);
+    node.style.zIndex = String(it.z);
     const svg = node.firstElementChild;
     if (!svg) { node.remove(); return null; } // no SVG parser (a bare test DOM)
     svg.setAttribute("tabindex", "0");
     svg.setAttribute("role", "button");
-    const label = day === SANTA_ADVENT_STAR_DAY ? `Open the Dec ${day} present (the star)` : `Open the Dec ${day} present`;
-    svg.setAttribute("aria-label", opts.countdown ? `${label}, ${opts.countdown}` : label);
+    svg.setAttribute("aria-label", day === SANTA_ADVENT_STAR_DAY ? `Open the Dec ${day} present (the star)` : `Open the Dec ${day} present`);
     const tip = document.createElementNS("http://www.w3.org/2000/svg", "title");
     tip.textContent = `Open your Dec ${day} present!`;
     svg.prepend(tip);
-    const p = { node, day, art, spot, k: 1 };
+    const left = Math.round(t.left + it.cx * t.k - art.ox);
+    const bottom = Math.round(ground + it.y * t.k - (art.height - art.oy));
+    node.style.left = `${left}px`;
+    node.style.bottom = `${bottom}px`;
+    const p = { node, day, art, item: it };
     pile.set(day, p);
     const open = (e) => {
       e?.stopPropagation?.();
@@ -497,7 +805,6 @@ const Advent = (() => {
     };
     svg.addEventListener("click", open);
     svg.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") open(e); });
-    positionOne(p);
     if (drop) {
       node.animate(
         [{ transform: "translateY(-18px)", opacity: 0 }, { transform: "translateY(0) scale(1.04,.94)", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }],
@@ -506,52 +813,21 @@ const Advent = (() => {
     }
     return p;
   }
-  function spotBottom(i) {
-    const s = ADVENT_PILE[i];
-    if (s.on == null) return 0;
-    const below = [...pile.values()].find((q) => q.spot === ADVENT_PILE[s.on]);
-    if (!below) return spotBottom(s.on);
-    // Rest on the lower box's lid: its full height minus the ground shadow (and no bow on it).
-    return spotBottom(s.on) + below.art.height - below.art.lidTop - 4;
-  }
-  function positionOne(p) {
-    const t = treeBox();
-    const k = t.k;
-    p.k = k;
-    const svg = p.node.firstElementChild;
-    svg.setAttribute("width", Math.round(p.art.width * k));
-    svg.setAttribute("height", Math.round(p.art.height * k));
-    const cx = t.left + p.spot.cx * k;
-    p.node.style.left = `${Math.round(cx - p.art.boxCx * k)}px`;
-    const ground = 2 + Snow.heightAt(t.left + 100 * k) * 0.3;
-    p.node.style.bottom = `${Math.round(ground + spotBottom(ADVENT_PILE.indexOf(p.spot)) * k)}px`;
+
+  function removeP(p) {
+    p.node.remove();
   }
   function positionAll() {
-    for (const p of pile.values()) positionOne(p);
-    if (more) {
-      const front = [...pile.values()].find((q) => q.spot === ADVENT_PILE[0]);
-      const t = treeBox();
-      if (front) {
-        const r = { left: parseFloat(front.node.style.left), bottom: parseFloat(front.node.style.bottom) };
-        // On the newest present's lid, to the right of its bow.
-        more.style.left = `${Math.round(r.left + (front.art.boxCx + 9) * front.k)}px`;
-        more.style.bottom = `${Math.round(r.bottom + (front.art.height - front.art.lidTop - 7) * front.k)}px`;
-      } else {
-        more.style.left = `${Math.round(t.left + 90 * t.k)}px`;
-        more.style.bottom = "6px";
-      }
-    }
+    if (!opening) renderPile();
   }
   function clearPile() {
-    for (const p of pile.values()) p.node.remove();
+    for (const p of pile.values()) removeP(p);
     pile.clear();
-    more?.remove();
-    more = null;
   }
   // Screen point of the front-center spot (where Santa sets a new present down).
   function frontSpot() {
     const t = treeBox();
-    return { cx: t.left + ADVENT_PILE[0].cx * t.k };
+    return { cx: t.left + ADVENT_PILE_CENTER.cx * t.k };
   }
 
   // ------- the act: Santa walks out and sets the present down under the tree
@@ -666,7 +942,7 @@ const Advent = (() => {
     const svg = p.node.firstElementChild;
     svg.removeAttribute("tabindex");
     svg.style.cursor = "default";
-    p.node.style.zIndex = "6";
+    p.node.style.zIndex = "8";
     // Record it with the worker now, so the ornament is kept even if the page is left mid-reveal.
     const slot = await new Promise((res) => {
       try {
@@ -679,14 +955,14 @@ const Advent = (() => {
     if (preview === day) preview = 0;
     flying = slot == null ? 0 : day;
     paintTree();
-    const lid = svg.querySelector(".lid"), tag = svg.querySelector(".tag");
+    const lid = svg.querySelector(".lid"), numeral = svg.querySelector(".numeral");
     lid.style.transformBox = "fill-box";
     lid.style.transformOrigin = "20% 100%";
     lid.animate(
       [{ transform: "none" }, { transform: "translate(-4px,-22px) rotate(-14deg)", offset: 0.45 }, { transform: "translate(-22px,30px) rotate(-38deg)" }],
       { duration: 900, easing: "cubic-bezier(.3,.7,.4,1)", fill: "forwards" }
     );
-    tag.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: "forwards" });
+    numeral?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: "forwards" });
     const r = svg.getBoundingClientRect();
     const k = r.width / p.art.width;
     const boxTop = { x: r.left + p.art.boxCx * k, y: r.top + p.art.bodyTop * k };
@@ -698,7 +974,7 @@ const Advent = (() => {
     if (pile.get(day) === p && !ctl.signal.aborted) {
       await played(p.node.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(6px)" }], { duration: 600, fill: "forwards" }), ctl.signal);
     }
-    p.node.remove();
+    removeP(p);
     if (pile.get(day) === p) pile.delete(day);
     if (opening === p) opening = null;
     if (flying === day) { flying = 0; paintTree(); }
@@ -716,7 +992,7 @@ const Advent = (() => {
     try {
       // --- the ornament, big, bobbing above the open box
       const big = 2.3 * sc; // px per ornament unit while waiting
-      const view = star ? { x: -26, y: -26, w: 52, h: 52 } : { x: -16, y: -8, w: 32, h: 42 };
+      const view = star ? { x: -36, y: -36, w: 72, h: 72 } : { x: -16, y: -8, w: 32, h: 42 };
       const orn = el("div", { className: "advent-orn", title: star ? "Put me on top of the tree!" : "Hang me on the tree!" });
       orn.innerHTML = `<svg width="${view.w * big}" height="${view.h * big}" viewBox="${view.x} ${view.y} ${view.w} ${view.h}" overflow="visible">` +
         `${adventDefs("af")}<g class="advent-bob${star ? " adv-star" : ""}">${adventOrnament(day, "af")}</g></svg>`;
@@ -905,7 +1181,7 @@ const Advent = (() => {
   // Is the pointer on a present, the waiting ornament or the joke card? (Keeps the tree from fading.)
   function covers(x, y) {
     if (x < 0) return false;
-    for (const n of [...[...pile.values()].map((p) => p.node), more, ...revealNodes]) {
+    for (const n of [...[...pile.values()].map((p) => p.node), ...revealNodes]) {
       if (!n?.isConnected) continue;
       const r = n.getBoundingClientRect();
       if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return true;

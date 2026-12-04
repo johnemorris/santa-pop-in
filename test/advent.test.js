@@ -262,9 +262,76 @@ test("every advent day has an ornament the content script can draw, and a two-li
     assert.ok(Math.hypot(b.x - x, b.y - (y + 12.5 * s)) > 14 * s, `bulb under the ornament in slot ${i}`);
   }
   assert.equal(typeof ctx.ACTS.advent, "function");
-  const front = vm.runInContext(`adventPresentSVG(4, { countdown: santaAdventTag(4) }).svg`, ctx);
-  assert.match(front, />Dec 4</);
-  assert.match(front, />21 days</);
-  assert.match(vm.runInContext(`adventPresentSVG(24, { countdown: santaAdventTag(24) }).svg`, ctx), />Christmas Eve!</);
-  assert.doesNotMatch(vm.runInContext(`adventPresentSVG(3).svg`, ctx), /days/, "older presents just carry their day");
+  // No tags: each present carries its day's number in gold foil on its wrap, at least 14px tall,
+  // and the countdown lives in the popup header.
+  const front = vm.runInContext(`adventPresentSVG(4).svg`, ctx);
+  assert.match(front, /class="numeral"/);
+  assert.doesNotMatch(front, /<text|Dec 4|days/, "no tag, no countdown on the present");
+  assert.equal(ctx.santaCountdownText(new Date(2026, 11, 4)), "21 days until Christmas");
+  assert.equal(ctx.santaCountdownText(new Date(2026, 11, 24)), "Christmas Eve!");
+  assert.equal(ctx.santaCountdownText(new Date(2026, 11, 25)), "Merry Christmas!");
+  // The star: the new ornate topper (8-point over 4-point, a jewel, a halo, rays, glints).
+  const star = vm.runInContext(`adventOrnament(24, "t")`, ctx);
+  for (const part of ["adv-glow", "adv-rays", "adv-glint", "tjw"]) assert.ok(star.includes(part), `star has ${part}`);
+});
+
+test("advent presents: each day's look and spot are seeded, tossed (tilted, varied) and stay inside the tree", () => {
+  const ctx = vm.createContext({ chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
+  vm.runInContext(read("settings.js"), ctx);
+  vm.runInContext(read("content/advent.js"), ctx);
+  const look = (d) => vm.runInContext(`adventLook(${d})`, ctx);
+  const layout = (days, today) => JSON.parse(JSON.stringify(vm.runInContext(`adventPileLayout(${JSON.stringify(days)}, ${today})`, ctx)));
+  // Looks are pure and varied.
+  assert.deepEqual(look(7), look(7));
+  const shapes = new Set(), wraps = new Set();
+  for (let d = 1; d <= 24; d++) {
+    const L = look(d);
+    assert.ok(Math.abs(L.tilt) <= 10 && Math.abs(L.tilt) >= 2, `day ${d} tilt ${L.tilt}`);
+    shapes.add(L.shape); wraps.add(L.wrap);
+  }
+  for (const s of ["box", "tall", "cube", "flat", "hatbox"]) assert.ok(shapes.has(s), s);
+  for (const w of ["solid", "stripes", "dots"]) assert.ok(wraps.has(w), w);
+  for (let d = 1; d <= 19; d++) assert.equal(new Set([d, d + 1, d + 2, d + 3, d + 4].map((x) => look(x).shape)).size, 5, "5 days in a row, 5 shapes");
+  // Dec 4 with Dec 1-3 missed: today front and center, one present stacked.
+  const a = layout([1, 2, 3, 4], 4);
+  const at = (L, d) => L.items.find((i) => i.day === d);
+  assert.equal(a.items.length, 4);
+  assert.equal(at(a, 4).home, -1, "today's present is front and center");
+  assert.equal(a.items.filter((i) => i.rider).length, 1, "3+ presents: one sits on another");
+  // Seeded spots: the same pile lands the same way; adding today's present moves nothing else.
+  assert.deepEqual(layout([1, 2, 3, 4], 4), a);
+  const before = layout([1, 2, 3], 4); // Santa still carrying Dec 4 in
+  for (const d of [1, 2, 3]) assert.deepEqual([at(before, d).cx, at(before, d).y], [at(a, d).cx, at(a, d).y], `Dec ${d} stays put when Dec 4 arrives`);
+  // Opening a present that nothing sits on moves no other present.
+  const ground = a.items.filter((i) => !i.rider && !i.carries && i.day !== 4)[0];
+  if (ground) {
+    const b = layout([1, 2, 3, 4].filter((d) => d !== ground.day), 4);
+    for (const it of b.items) if (!it.rider) assert.deepEqual([it.cx, it.y], [at(a, it.day).cx, at(a, it.day).y], `Dec ${it.day} stays put`);
+  }
+  // Every day's numeral fits its clear panel even on the smallest spot (0.8 of a 300px tree).
+  for (let d = 1; d <= 24; d++) {
+    const { box, panel, height } = vm.runInContext(`adventPresentSVG(${d}, { f: 0.8 })`, ctx).numeral;
+    assert.ok(height >= 14, `Dec ${d} numeral ${height}px`);
+    assert.ok(box.x >= panel.x - 0.5 && box.x + box.w <= panel.x + panel.w + 0.5 && box.y >= panel.y - 0.5 && box.y + box.h <= panel.y + panel.h + 0.5,
+      `Dec ${d} numeral inside its panel: ${JSON.stringify({ shape: vm.runInContext(`adventLook(${d}).shape`, ctx), box, panel })}`);
+  }
+  // Five shown at most, the rest counted; everything inside the tree's footprint (0-200 units).
+  for (let n = 1; n <= 12; n++) for (const today of [n, 0]) {
+    const days = Array.from({ length: n }, (_, i) => i + 1);
+    const L = layout(days, today);
+    assert.equal(L.items.length, Math.min(5, n));
+    assert.equal(L.hidden, Math.max(0, n - 5));
+    if (n >= 3) assert.equal(L.items.filter((i) => i.rider).length, 1, `${n} presents: one stacked`);
+    for (const it of L.items) {
+      assert.ok(Math.abs(it.tilt) <= 10);
+      // The gold numeral fits its clear panel (clear of the ribbon), at least 14px tall on a 300px tree.
+      const art = vm.runInContext(`adventPresentSVG(${it.day}, { f: ${it.s}, look: adventLook(${it.day}) })`, ctx);
+      const { box, panel, height } = art.numeral;
+      assert.ok(height >= 14, `Dec ${it.day} numeral ${height}px`);
+      assert.ok(box.x >= panel.x - 0.5 && box.x + box.w <= panel.x + panel.w + 0.5 && box.y >= panel.y - 0.5 && box.y + box.h <= panel.y + panel.h + 0.5,
+        `Dec ${it.day} numeral inside its panel at scale ${it.s}: ${JSON.stringify({ box, panel })}`);
+      const hw = (it.look.w / 2 + 2) * it.s;
+      assert.ok(it.cx - hw >= 0 && it.cx + hw <= 200, `Dec ${it.day} inside the tree (${it.cx})`);
+    }
+  }
 });

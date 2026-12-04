@@ -2,9 +2,18 @@ body { font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
        margin: 0; padding: 12px 14px; width: 266px; color: #1f2937; box-sizing: border-box; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .title { font-weight: 700; font-size: 14px; }
-.countdown { margin-top: 7px; padding: 5px 9px; border-radius: 6px; font-size: 12px; font-weight: 600;
-             background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; text-align: center; }
-.countdown.holiday { background: #ecfdf5; color: #166534; border-color: #bbf7d0; }
+/* The countdown, in the same gold italic serif as the numerals on the advent presents. */
+@font-face { font-family: "Santa Numerals"; font-style: italic; font-weight: 700;
+             src: url("fonts/PlayfairDisplay-BoldItalic-subset.woff") format("woff"); }
+header { margin: -12px -14px 0; padding: 11px 14px 9px; border-bottom: 1px solid #ecdcae;
+         background: linear-gradient(#fffdf6, #fbf3df); }
+.countdown { margin-top: 4px; text-align: center; font: italic 700 18px/1.25 "Santa Numerals", Georgia, "Times New Roman", serif;
+             font-variant-numeric: lining-nums; letter-spacing: .01em;
+             background: linear-gradient(180deg, #e9bd45 0%, #c8901c 45%, #9a6410 70%, #c08a1e 100%);
+             -webkit-background-clip: text; background-clip: text; color: transparent;
+             filter: drop-shadow(0 .5px 0 rgba(92,56,6,.55)); }
+.countdown.holiday { font-size: 19px; }
+.countdown:empty { display: none; }
 .quick-row { display: flex; gap: 6px; margin-top: 10px; }
 .pill-btn { flex: 1; font-size: 11.5px; font-weight: 600; padding: 5px 7px; border-radius: 6px;
             border: 1px solid #e5e7eb; background: #f9fafb; color: #374151; cursor: pointer;

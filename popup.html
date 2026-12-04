@@ -6,15 +6,16 @@
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <header class="row">
-      <div class="title">🎅 Santa Pop-In</div>
-      <label class="switch">
-        <input id="enabled" type="checkbox" />
-        <span>On</span>
-      </label>
+    <header>
+      <div class="row">
+        <div class="title">🎅 Santa Pop-In</div>
+        <label class="switch">
+          <input id="enabled" type="checkbox" />
+          <span>On</span>
+        </label>
+      </div>
+      <div id="countdown" class="countdown" aria-live="polite"></div>
     </header>
-
-    <div id="countdown" class="countdown"></div>
 
     <section id="body">
       <div class="quick-row">

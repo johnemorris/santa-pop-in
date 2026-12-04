@@ -237,23 +237,24 @@ const CSS = `
   @keyframes advTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
   .adv-star .adv-glow { transform-box: fill-box; transform-origin: center; animation: advGlow 3.2s ease-in-out infinite; }
   .adv-star .adv-glint { transform-box: fill-box; transform-origin: center; animation: advGlint 2.4s ease-in-out infinite; }
-  .adv-star .adv-glint.g2 { animation-delay: -.8s; } .adv-star .adv-glint.g3 { animation-delay: -1.6s; }
+  .adv-star .adv-glint.g2 { animation-delay: -.8s; } .adv-star .adv-glint.g3 { animation-delay: -1.6s; } .adv-star .adv-glint.g4 { animation-delay: -1.2s; animation-duration: 3.1s; }
+  .adv-star .adv-rays { transform-box: fill-box; transform-origin: center; animation: advRays 4.6s ease-in-out infinite; }
+  @keyframes advRays { 0%, 100% { opacity: .5; transform: rotate(0deg) scale(.96); } 50% { opacity: .85; transform: rotate(6deg) scale(1.04); } }
   @keyframes advGlow { 0%, 100% { opacity: .8; transform: scale(.94); } 50% { opacity: 1; transform: scale(1.08); } }
   @keyframes advGlint { 0%, 100% { opacity: .15; transform: scale(.5); } 50% { opacity: 1; transform: scale(1.15); } }
-  .advent-more { position: fixed; z-index: 5; pointer-events: auto; filter: drop-shadow(0 1px 2px rgba(20,30,50,.3)); }
-  .advent-more svg { display: block; }
   .advent-present { position: fixed; z-index: 1; pointer-events: none; }
-  .advent-present svg.advent-box { pointer-events: auto; cursor: pointer; outline: none;
+  .advent-present svg.advent-box { pointer-events: none; outline: none;
                                    filter: drop-shadow(0 3px 5px rgba(20,30,50,.22)); }
+  .advent-present svg.advent-box .body, .advent-present svg.advent-box .lid { pointer-events: visiblePainted; cursor: pointer; }
   .advent-present svg.advent-box:hover { filter: drop-shadow(0 0 7px rgba(255,214,90,.85)) drop-shadow(0 3px 5px rgba(20,30,50,.22)); }
   .advent-present svg.advent-box:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
-  .advent-orn { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: auto; cursor: grab; touch-action: none;
+  .advent-orn { position: fixed; left: 0; top: 0; z-index: 12; pointer-events: auto; cursor: grab; touch-action: none;
                 filter: drop-shadow(0 3px 5px rgba(20,30,50,.3)); }
   .advent-orn:active { cursor: grabbing; }
   .advent-orn.waiting .advent-bob { animation: advBob 1.8s ease-in-out infinite; transform-origin: 0 0; }
   .advent-orn.waiting:hover { filter: drop-shadow(0 0 8px rgba(255,214,90,.95)) drop-shadow(0 3px 5px rgba(20,30,50,.3)); }
   @keyframes advBob { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
-  .advent-card { position: fixed; z-index: 4; pointer-events: none; box-sizing: border-box;
+  .advent-card { position: fixed; z-index: 11; pointer-events: none; box-sizing: border-box;
                  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1e293b; text-align: left;
                  background: linear-gradient(#fffdf8, #fef6e4); border: 2px solid #e5c76b;
                  box-shadow: 0 8px 22px rgba(15,23,42,.2), inset 0 0 0 3px #fff; }
@@ -293,7 +294,7 @@ const CSS = `
     48%      { opacity: .45; transform: scale(.96); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint { animation: none !important; }
+    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint, .adv-rays { animation: none !important; }
     .adv-glint { opacity: .8; }
   }
 `;
