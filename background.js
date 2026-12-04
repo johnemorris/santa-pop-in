@@ -33,6 +33,7 @@ function refreshBadge() {
 chrome.runtime.onInstalled.addListener((details) => {
   refreshBadge();
   tidyAdvent();
+  stampInstall(details?.reason);
   // Start the clock for the one-time review ask (never restarted once set).
   const days = SANTA_REVIEW_DAYS[details?.reason];
   if (!days) return;
@@ -41,7 +42,17 @@ chrome.runtime.onInstalled.addListener((details) => {
     chrome.storage.local.set({ santaReview: { after: Date.now() + days * 864e5, done: false } });
   });
 });
-chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); });
+chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); stampInstall("startup"); });
+
+// When Santa was installed, so the Advent calendar doesn't hand a brand-new install every past
+// day of December. Set once. A fresh install stamps now; an older install (updated, or already
+// running) has no known date, so it is stamped 1 ("before this season") and gets the whole advent.
+function stampInstall(reason) {
+  chrome.storage.local.get({ [SANTA_INSTALLED_KEY]: 0 }, (d) => {
+    if (chrome.runtime.lastError || Number(d?.[SANTA_INSTALLED_KEY])) return;
+    chrome.storage.local.set({ [SANTA_INSTALLED_KEY]: reason === "install" ? Date.now() : 1 });
+  });
+}
 chrome.alarms?.onAlarm.addListener((alarm) => {
   if (alarm.name === SNOOZE_ALARM) refreshBadge();
 });
@@ -67,14 +78,14 @@ async function claimReview(now) {
   }
 }
 
-// The day's advent present rides on an approved appearance too (never with the review ask).
+// The day's advent delivery (or the Christmas wave) rides on an approved appearance too (never with the review ask).
 async function claimAdvent(now) {
   try {
     const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
-    const { state, day, deliver } = santaAdventClaim(old, now);
+    const { state, day, deliver, wave } = santaAdventClaim(old, now);
     if (!day) return null;
     await chrome.storage.local.set({ [SANTA_ADVENT_KEY]: state });
-    return { day, deliver };
+    return { day, deliver, wave };
   } catch {
     return null;
   }

@@ -20,7 +20,7 @@ const SANTA_DEFAULTS = {
     blower: true,
     cardSnow: true,
     elves: true,
-    advent: true, // Advent calendar: a present a day, Dec 1–25
+    advent: true, // Advent calendar: a present a day, Dec 1–24
   },
   santaDecor: {
     lights: false,
@@ -77,17 +77,29 @@ const SANTA_REVIEW_DAYS = { install: 5, update: 2 };
 const SANTA_BRAND_URL = "https://jem6.com/extensions/santa-pop-in";
 
 // ------------------------------------------------------------ advent calendar
-// One present a day from Dec 1 to Dec 25 (local time). Opening it hangs that
-// day's ornament on the advent tree; the tree keeps its ornaments through Dec 31.
-// State (chrome.storage.local "santaAdvent"), keyed by day so missed days can be
-// offered later:  { v: 1, year, opened: {day: ts}, hung: {day: slot}, shown: {day: ts} }
+// One present a day from Dec 1 to Dec 24 (local time): 24 presents. Days 1-23 each hold an
+// ornament; Dec 24 holds the star, which only ever goes on top of the tree. Dec 25 brings no
+// present, just Santa's "Merry Christmas!" wave. The tree keeps its ornaments through Dec 31.
+// Unopened presents stay under the tree (and pile up for missed days) until they are clicked.
+// State (chrome.storage.local "santaAdvent"), keyed by day:
+//   { v: 1, year, opened: {day: ts}, hung: {day: slot}, shown: {day: ts}, waved: ts }
+// "shown" marks the day Santa delivered a present; "santaInstalledAt" (also local) is when the
+// extension was installed, so a brand-new install isn't flooded with past days.
 const SANTA_ADVENT_KEY = "santaAdvent";
-const SANTA_ADVENT_SLOTS = 23; // ordinary slots; slot 23 is the Christmas Eve spot, 24 the tree-top star
-const SANTA_ADVENT_RESHOW_MS = 20 * 60 * 1000; // an unopened present returns on a later visit, at most this often
+const SANTA_INSTALLED_KEY = "santaInstalledAt";
+const SANTA_ADVENT_DAYS = 24; // presents: Dec 1..24
+const SANTA_ADVENT_SLOTS = 23; // ordinary ornament slots 0..22; slot 23 is the treetop, for the star alone
+const SANTA_ADVENT_STAR_DAY = 24;
+const SANTA_ADVENT_STAR_SLOT = SANTA_ADVENT_SLOTS;
 
-// Advent day 1..25 for a local date, else 0.
+// Advent day 1..24 for a local date, else 0 (Dec 25 has no present).
 function santaAdventDay(now = new Date()) {
-  return now.getMonth() === 11 && now.getDate() <= 25 ? now.getDate() : 0;
+  return now.getMonth() === 11 && now.getDate() <= SANTA_ADVENT_DAYS ? now.getDate() : 0;
+}
+
+// Christmas Day: no present, Santa waves once.
+function santaAdventChristmas(now = new Date()) {
+  return now.getMonth() === 11 && now.getDate() === 25;
 }
 
 // The tree (and its ornaments) stays up all of December.
@@ -95,7 +107,7 @@ function santaAdventSeason(now = new Date()) {
   return now.getMonth() === 11;
 }
 
-// Gift tag text for a day: "21 days", "Christmas Eve!", "Merry Christmas!".
+// Countdown on the newest present's tag, from today's advent day: "21 days", "Christmas Eve!".
 function santaAdventTag(day) {
   const left = 25 - day;
   if (left <= 0) return "Merry Christmas!";
@@ -108,43 +120,83 @@ function santaAdventState(state, now = new Date()) {
   if (!santaAdventSeason(now)) return null;
   const year = now.getFullYear();
   if (state && state.v === 1 && state.year === year) {
-    return { v: 1, year, opened: { ...(state.opened || {}) }, hung: { ...(state.hung || {}) }, shown: { ...(state.shown || {}) } };
+    return { v: 1, year, opened: { ...(state.opened || {}) }, hung: { ...(state.hung || {}) }, shown: { ...(state.shown || {}) }, waved: Number(state.waved) || 0 };
   }
-  return { v: 1, year, opened: {}, hung: {}, shown: {} };
+  return { v: 1, year, opened: {}, hung: {}, shown: {}, waved: 0 };
 }
 
-// Hand out today's present: first time today Santa delivers it, later (still unopened) it may
-// come back on another page after SANTA_ADVENT_RESHOW_MS. Returns { state, day, deliver }; day 0 = nothing.
-function santaAdventClaim(state, now = Date.now(), gapMs = SANTA_ADVENT_RESHOW_MS) {
-  const date = new Date(now);
-  const day = santaAdventDay(date);
+// First advent day this install can have: Dec 1, or the install day if that's later this December.
+function santaAdventFirstDay(installedAt, now = new Date()) {
+  const t = Number(installedAt);
+  if (!t) return 1;
+  const d = new Date(t);
+  if (d.getFullYear() > now.getFullYear()) return 99;
+  if (d.getFullYear() === now.getFullYear() && d.getMonth() === 11) return d.getDate();
+  return 1;
+}
+
+// The unopened presents under the tree, oldest first. Missed days (before today, back to Dec 1
+// or the install day) are there on their own; today's appears once Santa has delivered it.
+// After Dec 24 the unopened ones stay until they are opened (through Dec 31).
+function santaAdventPile(state, now = new Date(), installedAt = 0) {
+  const date = now instanceof Date ? now : new Date(now);
   const s = santaAdventState(state, date);
-  if (!day || s.opened[day]) return { state: s, day: 0, deliver: false };
-  const last = Number(s.shown[day]) || 0;
-  if (last && now - last < gapMs) return { state: s, day: 0, deliver: false };
-  s.shown[day] = now;
-  return { state: s, day, deliver: !last };
+  if (!s) return [];
+  const today = date.getDate();
+  const last = Math.min(today, SANTA_ADVENT_DAYS);
+  const out = [];
+  for (let d = santaAdventFirstDay(installedAt, date); d <= last; d++) {
+    if (s.opened[d]) continue;
+    if (d === today && !s.shown[d]) continue;
+    out.push(d);
+  }
+  return out;
 }
 
-// Where a day's ornament hangs: Dec 25 is the tree-top star, Dec 24 its own spot,
-// every other day the first open slot (slots are ordered to spread out nicely).
+// Hand out today's delivery: the first approved appearance of a new day, Santa walks the
+// present out (deliver). On Dec 25 he comes out once to wave. Returns { state, day, deliver, wave };
+// day 0 = nothing. Unopened presents need no claim: they draw on every page from the state.
+function santaAdventClaim(state, now = Date.now()) {
+  const date = new Date(now);
+  const s = santaAdventState(state, date);
+  const none = { state: s, day: 0, deliver: false, wave: false };
+  if (!s) return none;
+  if (santaAdventChristmas(date)) {
+    if (s.waved) return none;
+    s.waved = now;
+    return { state: s, day: 25, deliver: false, wave: true };
+  }
+  const day = santaAdventDay(date);
+  if (!day || s.opened[day] || s.shown[day]) return none;
+  s.shown[day] = now;
+  return { state: s, day, deliver: true, wave: false };
+}
+
+// Where a day's ornament hangs: the Dec 24 star always on the treetop slot (and nothing else
+// ever there); every other day the first open ordinary slot (slots are ordered to spread out).
 function santaAdventSlot(hung, day) {
-  if (day === 25) return SANTA_ADVENT_SLOTS + 1;
-  if (day === 24) return SANTA_ADVENT_SLOTS;
+  if (Number(day) === SANTA_ADVENT_STAR_DAY) return SANTA_ADVENT_STAR_SLOT;
   const taken = new Set(Object.values(hung || {}).map(Number));
   for (let i = 0; i < SANTA_ADVENT_SLOTS; i++) if (!taken.has(i)) return i;
   return (day - 1) % SANTA_ADVENT_SLOTS;
 }
 
-// Open a day's present (today's, or an earlier missed day): records it and hangs the ornament.
-// Returns { state, slot } or null when that day can't be opened yet. Opening twice keeps the first slot.
+// Open a day's present (today's, or an earlier missed one, through Dec 31): records it and hangs
+// the ornament. Returns { state, slot } or null when that day can't be opened. Opening twice keeps the slot.
 function santaAdventOpen(state, now, day) {
   const date = new Date(now);
-  const today = santaAdventDay(date);
+  if (!santaAdventSeason(date)) return null;
+  const last = Math.min(date.getDate(), SANTA_ADVENT_DAYS);
   day = Number(day);
-  if (!today || !Number.isInteger(day) || day < 1 || day > today) return null;
+  if (!Number.isInteger(day) || day < 1 || day > last) return null;
   const s = santaAdventState(state, date);
-  if (s.hung[day] == null) s.hung[day] = santaAdventSlot(s.hung, day);
+  let slot = s.hung[day] == null ? null : Number(s.hung[day]);
+  // The treetop is the star's alone: repair anything else found there.
+  if (slot == null || (slot === SANTA_ADVENT_STAR_SLOT) !== (day === SANTA_ADVENT_STAR_DAY) || slot > SANTA_ADVENT_STAR_SLOT) {
+    delete s.hung[day];
+    slot = santaAdventSlot(s.hung, day);
+    s.hung[day] = slot;
+  }
   if (!s.opened[day]) s.opened[day] = now;
-  return { state: s, slot: Number(s.hung[day]) };
+  return { state: s, slot };
 }

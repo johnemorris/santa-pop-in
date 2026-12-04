@@ -96,15 +96,22 @@ async function fire() {
   const quiet = document.fullscreenElement || reducedMotion?.matches || current;
   const wantAdvent = !quiet && Boolean(advent()?.wantsPresent());
   const act = quiet ? null : pickAct() || (wantAdvent ? "advent" : null);
-  if (act && (await mayShow(wantAdvent))) {
+  // Today's present travels with Santa: keep it out of the pile until he has set it down.
+  if (act && wantAdvent) advent()?.holdToday();
+  const ok = act && (await mayShow(wantAdvent));
+  if (ok) {
     // The worker can reply after a disable, pause, focus change, or summon.
     if (epoch !== scheduleEpoch || !isActiveHere() || current ||
         document.visibilityState !== "visible" || !document.hasFocus() ||
-        document.fullscreenElement || reducedMotion?.matches) return;
-    if (adventNext) advent()?.setNext(adventNext);
+        document.fullscreenElement || reducedMotion?.matches) {
+      if (wantAdvent) advent()?.setNext(null);
+      return;
+    }
+    if (wantAdvent) advent()?.setNext(adventNext);
     await run(reviewNext ? "review" : adventNext ? "advent" : act);
     return;
   }
+  if (act && wantAdvent) advent()?.setNext(null);
   if (epoch === scheduleEpoch && isActiveHere()) schedule();
 }
 

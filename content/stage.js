@@ -225,12 +225,23 @@ const CSS = `
   .tree-wrap.l.back { transform: translateX(-50%) scale(.9); }
   .tree-wrap.r.back { transform: translateX(50%) scale(.9); }
   .tree-img { height: 100%; width: auto; display: block; }
-  /* Advent: the bottom-right front tree holds the present and the hung ornaments. It sits a little
-     further in so the tree-top star shows, and it stays put when the Trees decoration is toggled. */
-  .tree-wrap.r.advent-tree { height: min(270px, 36vh); transform: translateX(24%); z-index: 0; }
-  .tree-wrap.r.advent-tree.back { transform: translateX(24%) scale(.9); }
-  svg.advent-orns { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none;
-                    filter: drop-shadow(0 1px 1.5px rgba(20,30,40,.35)); }
+  /* Advent: the bottom-right front tree holds the presents and the hung ornaments. It stands fully
+     on screen (every ornament and the star show), and it stays put when Trees is toggled. */
+  .tree-wrap.r.advent-tree { height: min(300px, 42vh); right: 4px; transform: none; z-index: 0; }
+  .tree-wrap.r.advent-tree.back { transform: scale(.9); }
+  svg.advent-lights, svg.advent-orns { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  svg.advent-orns { filter: drop-shadow(0 1px 1.5px rgba(20,30,40,.35)); }
+  svg.advent-lights { filter: drop-shadow(0 0 1.5px rgba(255,236,170,.7)); }
+  .adv-bulb { opacity: 1; }
+  @keyframes advLightOn { 0% { opacity: 0; } 60% { opacity: 1; filter: brightness(1.6); } 100% { opacity: 1; } }
+  @keyframes advTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+  .adv-star .adv-glow { transform-box: fill-box; transform-origin: center; animation: advGlow 3.2s ease-in-out infinite; }
+  .adv-star .adv-glint { transform-box: fill-box; transform-origin: center; animation: advGlint 2.4s ease-in-out infinite; }
+  .adv-star .adv-glint.g2 { animation-delay: -.8s; } .adv-star .adv-glint.g3 { animation-delay: -1.6s; }
+  @keyframes advGlow { 0%, 100% { opacity: .8; transform: scale(.94); } 50% { opacity: 1; transform: scale(1.08); } }
+  @keyframes advGlint { 0%, 100% { opacity: .15; transform: scale(.5); } 50% { opacity: 1; transform: scale(1.15); } }
+  .advent-more { position: fixed; z-index: 5; pointer-events: auto; filter: drop-shadow(0 1px 2px rgba(20,30,50,.3)); }
+  .advent-more svg { display: block; }
   .advent-present { position: fixed; z-index: 1; pointer-events: none; }
   .advent-present svg.advent-box { pointer-events: auto; cursor: pointer; outline: none;
                                    filter: drop-shadow(0 3px 5px rgba(20,30,50,.22)); }
@@ -282,7 +293,8 @@ const CSS = `
     48%      { opacity: .45; transform: scale(.96); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob { animation: none !important; }
+    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint { animation: none !important; }
+    .adv-glint { opacity: .8; }
   }
 `;
 
