@@ -32,6 +32,7 @@ function refreshBadge() {
 
 chrome.runtime.onInstalled.addListener((details) => {
   refreshBadge();
+  tidyAdvent();
   // Start the clock for the one-time review ask (never restarted once set).
   const days = SANTA_REVIEW_DAYS[details?.reason];
   if (!days) return;
@@ -40,7 +41,7 @@ chrome.runtime.onInstalled.addListener((details) => {
     chrome.storage.local.set({ santaReview: { after: Date.now() + days * 864e5, done: false } });
   });
 });
-chrome.runtime.onStartup?.addListener(refreshBadge);
+chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); });
 chrome.alarms?.onAlarm.addListener((alarm) => {
   if (alarm.name === SNOOZE_ALARM) refreshBadge();
 });
@@ -66,6 +67,41 @@ async function claimReview(now) {
   }
 }
 
+// The day's advent present rides on an approved appearance too (never with the review ask).
+async function claimAdvent(now) {
+  try {
+    const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+    const { state, day, deliver } = santaAdventClaim(old, now);
+    if (!day) return null;
+    await chrome.storage.local.set({ [SANTA_ADVENT_KEY]: state });
+    return { day, deliver };
+  } catch {
+    return null;
+  }
+}
+
+async function openAdvent(now, day) {
+  try {
+    const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+    const res = santaAdventOpen(old, now, day);
+    if (!res) return null;
+    await chrome.storage.local.set({ [SANTA_ADVENT_KEY]: res.state });
+    return res.slot;
+  } catch {
+    return null;
+  }
+}
+
+// After December the ornaments come down: drop last season's state.
+function tidyAdvent() {
+  chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null }, (d) => {
+    if (chrome.runtime.lastError || !d[SANTA_ADVENT_KEY]) return;
+    const now = new Date();
+    const s = d[SANTA_ADVENT_KEY];
+    if (!santaAdventSeason(now) || s.year !== now.getFullYear()) chrome.storage.local.remove(SANTA_ADVENT_KEY);
+  });
+}
+
 let appearanceQueue = Promise.resolve();
 let caneQueue = Promise.resolve();
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -78,6 +114,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         await chrome.storage.sync.set({ santaCanesCaught: count });
         reply({ ok: true, count });
       } catch { reply({ ok: false }); }
+    });
+    return true;
+  }
+  if (msg?.type === "santa-advent-open") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      const slot = await openAdvent(Date.now(), msg.day);
+      reply(slot == null ? { ok: false } : { ok: true, slot });
     });
     return true;
   }
@@ -95,7 +139,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const now = Date.now();
       if (now - santaLastShown < (msg.gapMs || 0)) return reply({ ok: false });
       await chrome.storage.session.set({ santaLastShown: now });
-      reply({ ok: true, review: await claimReview(now) });
+      const review = await claimReview(now);
+      const advent = !review && msg.advent ? await claimAdvent(now) : null;
+      reply({ ok: true, review, advent });
     } catch {
       reply({ ok: false });
     }

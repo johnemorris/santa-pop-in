@@ -7,6 +7,7 @@
 // corner. Purely decorative: never catches a click, hidden in fullscreen.
 const Decor = (() => {
   let box = null, resizeT = null, trees = [], fars = [], drifts = [], wreathing = null, hoverRaf = 0, mx = -1, my = -1;
+  let adventWrap = null; // the Advent tree: the bottom-right front tree, kept across re-renders
   const PALETTES = {
     classic: ["#ff3b3b", "#2ecc40", "#ffd23f", "#3b8bff"],
     warm: ["#ffe8a3", "#ffd166", "#ffb703", "#fff4cc"],
@@ -238,14 +239,31 @@ const Decor = (() => {
     return wrap;
   }
 
+  // While the Advent calendar runs, the bottom-right front tree belongs to it: drawn with or
+  // without the Trees decoration, at one fixed spot, and never rebuilt when Trees is toggled,
+  // so its present and ornaments stay exactly where they are.
+  function adventTree(wanted) {
+    if (!wanted) {
+      adventWrap?.remove();
+      adventWrap = null;
+      return;
+    }
+    if (adventWrap?.isConnected && adventWrap.parentNode === layer) return;
+    adventWrap = el("div", { className: "tree-wrap r advent-tree" }, layer);
+    el("img", { className: "tree-img", src: url("images/pine.webp"), alt: "" }, adventWrap);
+    Advent.mountTree(adventWrap);
+  }
+
   function render() {
-    const want =
-      isActiveHere() &&
-      !document.fullscreenElement &&
-      (settings.santaDecor.lights || settings.santaDecor.trees || settings.santaDecor.garland);
+    const active = isActiveHere() && !document.fullscreenElement;
+    const withAdvent = active && typeof Advent !== "undefined" && Advent.wantsTree();
+    const want = active && (settings.santaDecor.lights || settings.santaDecor.trees || settings.santaDecor.garland);
     clear();
-    if (!want) return;
+    if (!withAdvent) adventTree(false);
+    if (!want && !withAdvent) return;
     ensureStage();
+    if (withAdvent) adventTree(true);
+    if (!want) return;
     box = el("div", { className: "decor" });
     layer.prepend(box);
     if (settings.santaDecor.trees) box.append(snowBase(window.innerWidth));
@@ -259,7 +277,7 @@ const Decor = (() => {
         drifts.push(el("div", { className: `drift ${side}` }, box));
         el("img", { className: "tree-img", src: url("images/pine.webp"), alt: "" }, back);
       }
-      trees = [createTree("l"), createTree("r")];
+      trees = adventWrap ? [createTree("l")] : [createTree("l"), createTree("r")];
     }
   }
 
@@ -292,8 +310,8 @@ const Decor = (() => {
     hoverRaf = 0;
     // Pointer over either pine on a side: that whole corner (front tree, far tree, drift) steps back.
     for (const side of ["l", "r"]) {
-      const group = [...trees, ...fars].filter((t) => t.classList.contains(side));
-      const over = mx >= 0 && group.some(overTree);
+      const group = [...trees, ...fars, ...(adventWrap ? [adventWrap] : [])].filter((t) => t.classList.contains(side));
+      const over = mx >= 0 && group.some(overTree) && !(side === "r" && adventWrap && Advent.covers(mx, my));
       for (const t of group) t.classList.toggle("back", over);
       drifts.find((d) => d.classList.contains(side))?.classList.toggle("back", over);
     }
@@ -305,7 +323,7 @@ const Decor = (() => {
     }
     Snow.setHover(mx, my);
   }
-  function queueHover() { if ((trees.length || wreathing || Snow.hasPile()) && !hoverRaf) hoverRaf = requestAnimationFrame(checkHover); }
+  function queueHover() { if ((trees.length || adventWrap || wreathing || Snow.hasPile()) && !hoverRaf) hoverRaf = requestAnimationFrame(checkHover); }
   document.addEventListener("mousemove", (e) => { mx = e.clientX; my = e.clientY; queueHover(); }, { passive: true, capture: true });
   document.addEventListener("mouseleave", () => { mx = my = -1; queueHover(); });
   window.addEventListener("blur", () => { mx = my = -1; queueHover(); });

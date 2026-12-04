@@ -225,6 +225,33 @@ const CSS = `
   .tree-wrap.l.back { transform: translateX(-50%) scale(.9); }
   .tree-wrap.r.back { transform: translateX(50%) scale(.9); }
   .tree-img { height: 100%; width: auto; display: block; }
+  /* Advent: the bottom-right front tree holds the present and the hung ornaments. It sits a little
+     further in so the tree-top star shows, and it stays put when the Trees decoration is toggled. */
+  .tree-wrap.r.advent-tree { height: min(270px, 36vh); transform: translateX(24%); z-index: 0; }
+  .tree-wrap.r.advent-tree.back { transform: translateX(24%) scale(.9); }
+  svg.advent-orns { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none;
+                    filter: drop-shadow(0 1px 1.5px rgba(20,30,40,.35)); }
+  .advent-present { position: fixed; z-index: 1; pointer-events: none; }
+  .advent-present svg.advent-box { pointer-events: auto; cursor: pointer; outline: none;
+                                   filter: drop-shadow(0 3px 5px rgba(20,30,50,.22)); }
+  .advent-present svg.advent-box:hover { filter: drop-shadow(0 0 7px rgba(255,214,90,.85)) drop-shadow(0 3px 5px rgba(20,30,50,.22)); }
+  .advent-present svg.advent-box:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
+  .advent-orn { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: auto; cursor: grab; touch-action: none;
+                filter: drop-shadow(0 3px 5px rgba(20,30,50,.3)); }
+  .advent-orn:active { cursor: grabbing; }
+  .advent-orn.waiting .advent-bob { animation: advBob 1.8s ease-in-out infinite; transform-origin: 0 0; }
+  .advent-orn.waiting:hover { filter: drop-shadow(0 0 8px rgba(255,214,90,.95)) drop-shadow(0 3px 5px rgba(20,30,50,.3)); }
+  @keyframes advBob { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+  .advent-card { position: fixed; z-index: 4; pointer-events: none; box-sizing: border-box;
+                 font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1e293b; text-align: left;
+                 background: linear-gradient(#fffdf8, #fef6e4); border: 2px solid #e5c76b;
+                 box-shadow: 0 8px 22px rgba(15,23,42,.2), inset 0 0 0 3px #fff; }
+  .advent-card .ac-day { font-weight: 800; color: #17703f; letter-spacing: .02em; margin-bottom: 4px; }
+  .advent-card .ac-setup { font-weight: 700; line-height: 1.3; }
+  .advent-card .ac-punch { font-weight: 800; color: #b91c1c; line-height: 1.3; margin-top: 6px;
+                           opacity: 0; transform: translateY(4px); transition: opacity .4s ease, transform .4s ease; }
+  .advent-card .ac-punch.shown { opacity: 1; transform: none; }
+  .advent-card .ac-hint { color: #64748b; font-weight: 600; margin-top: 7px; line-height: 1.25; }
   .tree-far { position: fixed; bottom: 24px; height: min(140px, 18vh); opacity: .5;
               filter: blur(.5px) saturate(.6) brightness(1.1); pointer-events: none;
               transition: opacity .3s ease, filter .3s ease; }
@@ -255,7 +282,7 @@ const CSS = `
     48%      { opacity: .45; transform: scale(.96); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .blink .bulb, .chase .bulb, .orn, .rig-part { animation: none !important; }
+    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob { animation: none !important; }
   }
 `;
 
