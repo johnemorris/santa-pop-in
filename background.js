@@ -79,12 +79,21 @@ async function claimReview(now) {
 }
 
 // The day's advent delivery (or the Christmas wave) rides on an approved appearance too (never with the review ask).
+// Every advent write also stamps the presents still waiting under the tree (state.unopened).
+async function saveAdvent(state, now) {
+  try {
+    const { [SANTA_INSTALLED_KEY]: inst = 0 } = await chrome.storage.local.get({ [SANTA_INSTALLED_KEY]: 0 });
+    state.unopened = santaAdventPile(state, new Date(now), inst);
+  } catch {}
+  await chrome.storage.local.set({ [SANTA_ADVENT_KEY]: state });
+}
+
 async function claimAdvent(now) {
   try {
     const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
     const { state, day, deliver, wave } = santaAdventClaim(old, now);
     if (!day) return null;
-    await chrome.storage.local.set({ [SANTA_ADVENT_KEY]: state });
+    await saveAdvent(state, now);
     return { day, deliver, wave };
   } catch {
     return null;
@@ -96,8 +105,21 @@ async function openAdvent(now, day) {
     const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
     const res = santaAdventOpen(old, now, day);
     if (!res) return null;
-    await chrome.storage.local.set({ [SANTA_ADVENT_KEY]: res.state });
-    return res.slot;
+    await saveAdvent(res.state, now);
+    return { slot: res.slot, pos: res.pos };
+  } catch {
+    return null;
+  }
+}
+
+// The user dropped an ornament on the tree (or moved one): store where, snapped onto the cone.
+async function placeAdvent(now, day, x, y) {
+  try {
+    const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+    const res = santaAdventPlace(old, now, day, x, y);
+    if (!res) return null;
+    await saveAdvent(res.state, now);
+    return { pos: res.pos, locked: res.locked };
   } catch {
     return null;
   }
@@ -131,8 +153,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === "santa-advent-open") {
     if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
     appearanceQueue = appearanceQueue.then(async () => {
-      const slot = await openAdvent(Date.now(), msg.day);
-      reply(slot == null ? { ok: false } : { ok: true, slot });
+      const r = await openAdvent(Date.now(), msg.day);
+      reply(r == null ? { ok: false } : { ok: true, slot: r.slot, pos: r.pos });
+    });
+    return true;
+  }
+  if (msg?.type === "santa-advent-place") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      const r = await placeAdvent(Date.now(), msg.day, msg.x, msg.y);
+      reply(r == null ? { ok: false } : { ok: true, pos: r.pos, locked: r.locked });
     });
     return true;
   }

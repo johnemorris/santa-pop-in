@@ -1,9 +1,12 @@
-// Santa Pop-In content script: the Advent calendar. Once a day from Dec 1 to Dec 24 Santa walks
-// out and sets a wrapped present down under the bottom-right tree. Unopened presents stay there,
-// piling up for missed days, until they are clicked. Opening one shows a joke on a card and lifts
-// out that day's ornament, which the user hangs on the tree. Dec 24 holds the star: it only ever
-// goes on top, and the tree's own string of lights comes on when it lands. Dec 25: no present,
-// Santa comes out once to wish a Merry Christmas.
+// Santa Pop-In content script: the Advent calendar. The advent tree is its own pine at the right
+// edge of the window (1/3 of the window tall, 25% of its widest boughs off screen), in front of
+// everything else Santa draws. Once a day from Dec 1 to Dec 24 Santa walks out and sets a wrapped
+// present down under it. Unopened presents stay there, piling up for missed days, until they are
+// clicked. Opening one shows a joke on a card and lifts out that day's ornament, which the user
+// drags onto the tree, anywhere on its visible cone, and can move again later; then an elf carries
+// the empty box away. Dec 24 holds the star: it only ever goes on top, is locked there, and the
+// tree's own string of lights comes on when it lands. Dec 25: no present, Santa comes out once to
+// wish a Merry Christmas.
 // Content scripts share one isolated world, so top-level names here are
 // visible to the other content/*.js files (see manifest.json for load order).
 
@@ -38,15 +41,11 @@ const ADVENT_ITEMS = {
   24: { ornament: { kind: "star" }, joke: ["Why is Christmas Eve a busy night for reindeer?", "They have a sleigh-ful of places to go!"] },
 };
 
-// Where each slot hangs on the pine art (281 x 420 image pixels; the hook point). Slots 0-22 are
-// spread evenly over the cone and ordered so each new ornament lands in the most open spot; slot 23
-// is the treetop, the star's alone (the star is drawn centered on that point).
-const ADVENT_SLOTS = [
-  [142, 153], [36, 294], [238, 295], [147, 252], [161, 62], [213, 207], [76, 218], [119, 295],
-  [186, 134], [101, 131], [115, 68], [148, 106], [232, 250], [115, 196], [47, 249], [189, 250],
-  [105, 251], [155, 208], [184, 177], [78, 295], [80, 175], [159, 295], [199, 295],
-  [138, -4], // slot 23: the treetop, for the Dec 24 star alone (its center; its sleeve slips over the tip)
-];
+// Default spot of each slot on the pine art (281 x 420 image pixels; the hook point), from
+// settings.js. Slot 23 is the treetop (the cone's apex), the star's alone; the star is drawn
+// centered ADVENT_STAR_LIFT image px above it, so its sleeve slips over the tip.
+const ADVENT_SLOTS = SANTA_ADVENT_SLOT_XY;
+const ADVENT_STAR_LIFT = 38;
 const ADVENT_ORN_SCALE = 1.18; // image px per ornament unit (~25px tall on a 300px tree)
 const ADVENT_STAR_SCALE = 1.75; // ~1.25px per star unit on a 300px tree: the star is ~52px across
 const ADVENT_SLOT_SCALE = (slot) => (slot === SANTA_ADVENT_STAR_SLOT ? ADVENT_STAR_SCALE : ADVENT_ORN_SCALE);
@@ -359,7 +358,9 @@ const ADVENT_PILE_LIP = 3.5; // how far a box's top face rises behind its lid (u
 // present sits front and center (0: none). Pure, so the same pile always lands the same way.
 // A present keeps its home spot when another one is added or opened; with 3 or more shown, one
 // rides on top of another (the smallest, on the lowest box that is wide enough).
-function adventPileLayout(days, today) {
+// span: the width (units) the pile may use from the tree's left edge, 200 for the whole tree.
+function adventPileLayout(days, today, span = 200) {
+  const sx = span / 200; // home spots spread over the span
   const all = [...new Set(days)].sort((a, b) => a - b);
   const shown = all.slice(-ADVENT_PILE_MAX);
   const hidden = all.length - shown.length;
@@ -367,7 +368,7 @@ function adventPileLayout(days, today) {
   const look = new Map(shown.map((d) => [d, adventLook(d)]));
   const spot = new Map();
   const center = shown.includes(today) ? today : 0;
-  if (center) spot.set(center, { ...ADVENT_PILE_CENTER, home: -1 });
+  if (center) spot.set(center, { ...ADVENT_PILE_CENTER, cx: ADVENT_PILE_CENTER.cx * sx, home: -1 });
   const older = shown.filter((d) => d !== center); // oldest first: older presents keep their spots
   // Front and center is kept for today's present (also while Santa is still carrying it in), so
   // the back-middle spot, which it would hide, is only used once today's present is opened.
@@ -376,13 +377,13 @@ function adventPileLayout(days, today) {
   let rider = null; // { day, on }
   for (const d of older) {
     const want = d % ADVENT_PILE_HOMES.length;
-    if (!taken.has(want) && !blocked(want)) { taken.set(want, d); spot.set(d, { ...ADVENT_PILE_HOMES[want], home: want }); continue; }
+    if (!taken.has(want) && !blocked(want)) { taken.set(want, d); spot.set(d, { ...ADVENT_PILE_HOMES[want], cx: ADVENT_PILE_HOMES[want].cx * sx, home: want }); continue; }
     if (!rider && taken.has(want)) { rider = { day: d, on: taken.get(want) }; continue; }
     const free = ADVENT_PILE_HOMES.map((_, i) => i).filter((i) => !taken.has(i) && !blocked(i))
       .sort((a, b) => Math.abs(ADVENT_PILE_HOMES[a].cx - ADVENT_PILE_HOMES[want].cx) - Math.abs(ADVENT_PILE_HOMES[b].cx - ADVENT_PILE_HOMES[want].cx) || a - b)[0];
     const h = free ?? want;
     taken.set(h, d);
-    spot.set(d, { ...ADVENT_PILE_HOMES[h], home: h });
+    spot.set(d, { ...ADVENT_PILE_HOMES[h], cx: ADVENT_PILE_HOMES[h].cx * sx, home: h });
   }
   if (!rider && shown.length >= 3 && older.length >= 2) {
     const area = (d) => look.get(d).w * look.get(d).h;
@@ -415,7 +416,7 @@ function adventPileLayout(days, today) {
   const rad = (deg) => (deg * Math.PI) / 180;
   // Half the width of a present's tilted outline (units), to keep it inside the tree's footprint.
   const halfW = (L, s, tilt) => ((L.w / 2 + 2) * Math.cos(rad(tilt)) + (L.h + ADVENT_PILE_LIP) * Math.abs(Math.sin(rad(tilt)))) * s;
-  const fit = (cx, hw) => Math.max(3 + hw, Math.min(197 - hw, cx));
+  const fit = (cx, hw) => Math.max(3 + hw, Math.min(span - 3 - hw, cx));
   for (const d of shown) {
     if (rider && d === rider.day) continue;
     const L = look.get(d), sp = spot.get(d);
@@ -606,7 +607,7 @@ const ADVENT_LIGHTS = (() => {
   const cxAt = 140;
   // Keep-clear zones: a disc around each ornament's body (and a larger one around the star).
   const zones = ADVENT_SLOTS.map(([x, y], i) => (i === SANTA_ADVENT_STAR_SLOT
-    ? [x, y, 30]
+    ? [x, y - ADVENT_STAR_LIFT, 30]
     : [x, y + 12.5 * ADVENT_ORN_SCALE, 14 * ADVENT_ORN_SCALE + 4]));
   const clear = (x, y) => zones.every(([zx, zy, r]) => Math.hypot(x - zx, y - zy) > r) &&
     ADVENT_SLOTS.every(([zx, zy], i) => i === SANTA_ADVENT_STAR_SLOT || Math.abs(x - zx) > 4 || y < zy - 8 || y > zy + 2); // the hook
@@ -663,6 +664,10 @@ function adventReveal(day, ctx) {
 }
 
 // ------------------------------------------------------------------- module
+const ADVENT_TREE_MIN = 180; // px: the tree's least height, so tiny windows still have a usable tree
+const ADVENT_TREE_MAX_SHARE = 0.6; // ...but never more than this share of a very short window
+const ADVENT_PRESENT_MIN_F = 0.8; // px per unit: presents never get smaller (their numerals stay >= 14px and fit)
+
 const Advent = (() => {
   let raw = null; // chrome.storage.local santaAdvent, as last read
   let installedAt = 0; // chrome.storage.local santaInstalledAt
@@ -671,21 +676,33 @@ const Advent = (() => {
   let forced = null; // Try-it: { day, deliver, preview } or { wave }
   let hold = 0; // today's present is on its way with Santa: not under the tree yet
   let preview = 0; // Try-it present (not in storage), shown with the pile
-  let flying = 0; // day whose ornament is on its way to the tree (not drawn there yet)
+  let flying = 0; // day whose ornament is in the user's hand (just opened): not drawn on the tree yet
+  let lifting = 0; // day of a placed ornament the user picked up to move: not drawn on the tree
+  let dragging = false; // an ornament is being dragged: the tree never fades meanwhile
   let cascadeNext = false; // light the tree's string with the cascade on the next paint
   let opening = null; // the present being opened
   let treeWrap = null;
   let treeSvg = null, lightsSvg = null;
   let reveal = null; // AbortController for a running reveal
+  let moveCtl = null; // AbortController for a placed ornament being moved
   let resizeT = null;
-  const pile = new Map(); // day -> { node, day, art, k }
+  let mx = -1, my = -1, hoverRaf = 0;
+  const pile = new Map(); // day -> { node, day, art, item }
   const revealNodes = new Set(); // the waiting ornament and the joke card, while they are up
+  const reduced = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
 
   const now = () => new Date(fakeNow || Date.now());
   const state = () => santaAdventState(raw, now());
   const on = () => Boolean(settings.santaActs?.advent);
   const hungCount = () => Object.keys(state()?.hung || {}).length;
   const starHung = () => state()?.hung?.[SANTA_ADVENT_STAR_DAY] != null && flying !== SANTA_ADVENT_STAR_DAY;
+  const activeHere = () => isActiveHere() && !document.fullscreenElement;
+  // Sparkles over the advent tree (the default spark sits under it).
+  const glint = (x, y, gold) => {
+    sparkle(x, y, gold);
+    const n = layer?.lastElementChild;
+    if (n?.classList?.contains("spark")) n.style.zIndex = "43";
+  };
 
   // The presents waiting under the tree, oldest first.
   function pileDays() {
@@ -709,35 +726,96 @@ const Advent = (() => {
     return Boolean(day) && !s.opened[day] && !s.shown[day];
   }
 
-  // ------- the tree: its string of lights (once the star is up) and the hung ornaments,
-  // drawn inside the tree so they fade with it on hover. Lights are behind the ornaments.
-  function mountTree(wrap) {
-    treeWrap = wrap;
+  // ------- where the tree stands: 1/3 of the window tall (at least ADVENT_TREE_MIN), at the right
+  // edge with 25% of its widest boughs off screen (screen edge = image x SANTA_ADVENT_EDGE_X).
+  function treeBox() {
+    const vh = window.innerHeight;
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const th = Math.round(Math.min(vh * ADVENT_TREE_MAX_SHARE, Math.max(ADVENT_TREE_MIN, vh / 3)));
+    const ki = th / SANTA_ADVENT_ART.h; // px per image px
+    const width = SANTA_ADVENT_ART.w * ki;
+    const left = vw - SANTA_ADVENT_EDGE_X * ki;
+    const u = width / 200; // px per present unit (a tree is 200 units wide)
+    // The presents: a pile as wide as the tree, all on screen, so with the tree's right part off
+    // screen it spills a little to the left of the tree's foot.
+    const span = Math.min(200, (vw - 8) / u);
+    const pileLeft = Math.max(4, Math.min(left, vw - 4 - span * u));
+    return { left, width, height: th, ki, k: u, u, vw, vh, span, pileLeft, top: vh + 6 - th };
+  }
+  function layoutTree() {
+    if (!treeWrap) return;
+    const t = treeBox();
+    treeWrap.style.left = `${t.left.toFixed(1)}px`;
+    treeWrap.style.width = `${t.width.toFixed(1)}px`;
+    treeWrap.style.height = `${t.height}px`;
+  }
+
+  // ------- the tree: its own pine, in front of everything, never catching a click itself. Its
+  // string of lights (once the star is up) and the placed ornaments are drawn inside it, so they
+  // fade with it on hover and scale with it. Lights are behind the ornaments.
+  function mountTree() {
+    ensureStage();
+    treeWrap?.remove();
+    treeWrap = el("div", { className: "advent-tree" }, layer);
+    el("img", { className: "tree-img", src: url("images/pine.webp"), alt: "" }, treeWrap);
     const svgNode = (cls) => {
       const n = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       n.setAttribute("class", cls);
-      n.setAttribute("viewBox", "0 0 281 420");
+      n.setAttribute("viewBox", `0 0 ${SANTA_ADVENT_ART.w} ${SANTA_ADVENT_ART.h}`);
       n.setAttribute("overflow", "visible");
-      n.setAttribute("aria-hidden", "true");
-      wrap.appendChild(n);
+      treeWrap.appendChild(n);
       return n;
     };
     lightsSvg = svgNode("advent-lights");
+    lightsSvg.setAttribute("aria-hidden", "true");
     treeSvg = svgNode("advent-orns");
+    treeSvg.addEventListener("pointerdown", (e) => {
+      const g = e.target?.closest?.(".adv-o");
+      if (g) startMove(Number(g.getAttribute("data-day")), e);
+    });
+    lightsOn = false;
+    layoutTree();
     paintTree();
     renderPile();
   }
+  function unmountTree() {
+    reveal?.abort();
+    reveal = null;
+    moveCtl?.abort();
+    moveCtl = null;
+    opening = null;
+    clearPile();
+    for (const n of revealNodes) n.remove();
+    revealNodes.clear();
+    treeWrap?.remove();
+    treeWrap = treeSvg = lightsSvg = null;
+    flying = lifting = 0;
+    dragging = false;
+  }
+  // Show the tree when the calendar wants it here, take it down when not. Called by Decor.render.
+  function sync(active = activeHere()) {
+    if (!active || !wantsTree()) { if (treeWrap) unmountTree(); return; }
+    if (treeWrap?.isConnected && treeWrap.parentNode === layer) { layoutTree(); return; }
+    mountTree();
+  }
+
   let lightsOn = false;
   function paintTree() {
     if (!treeWrap?.isConnected || !treeSvg) return;
-    const hung = Object.entries(state()?.hung || {})
-      .map(([d, s]) => [Number(d), Number(s)])
-      .filter(([d, s]) => d !== flying && ADVENT_SLOTS[s] && (s === SANTA_ADVENT_STAR_SLOT) === (d === SANTA_ADVENT_STAR_DAY))
-      .sort((a, b) => ADVENT_SLOTS[a[1]][1] - ADVENT_SLOTS[b[1]][1]);
-    treeSvg.innerHTML = adventDefs("at") + hung.map(([d, s]) => {
-      const [x, y] = ADVENT_SLOTS[s];
-      const star = s === SANTA_ADVENT_STAR_SLOT;
-      return `<g class="${star ? "adv-star" : "adv-o"}" transform="translate(${x} ${y}) scale(${ADVENT_SLOT_SCALE(s)})">${adventOrnament(d, "at")}</g>`;
+    const st = state();
+    const hung = Object.keys(st?.hung || {}).map(Number)
+      .filter((d) => d !== flying && d !== lifting && d >= 1 && d <= SANTA_ADVENT_DAYS)
+      .map((d) => [d, santaAdventPos(st, d)])
+      .filter(([, p]) => p)
+      .sort((a, b) => a[1][1] - b[1][1]);
+    const W = SANTA_ADVENT_ART.w, H = SANTA_ADVENT_ART.h;
+    treeSvg.innerHTML = adventDefs("at") + hung.map(([d, [nx, ny]]) => {
+      const star = d === SANTA_ADVENT_STAR_DAY;
+      const x = (nx * W).toFixed(1), y = (ny * H - (star ? ADVENT_STAR_LIFT : 0)).toFixed(1);
+      return star
+        ? `<g class="adv-star" transform="translate(${x} ${y}) scale(${ADVENT_STAR_SCALE})">${adventOrnament(d, "at")}</g>`
+        : `<g class="adv-o" data-day="${d}" transform="translate(${x} ${y}) scale(${ADVENT_ORN_SCALE})"><title>${ADVENT_NAMES[d] || "Ornament"}: drag to move</title>` +
+          `<circle class="adv-grab" cx="0" cy="13" r="15" fill="#000" fill-opacity="0"/>${adventOrnament(d, "at")}</g>`;
     }).join("");
     const want = starHung();
     if (want && (!lightsOn || cascadeNext)) {
@@ -746,25 +824,58 @@ const Advent = (() => {
     } else if (!want) lightsSvg.innerHTML = "";
     lightsOn = want;
   }
-  // Screen point (and px per ornament unit) of a slot on the tree, or null with no tree.
-  function slotPoint(slot) {
-    if (!treeWrap?.isConnected || !ADVENT_SLOTS[slot]) return null;
+  // Screen point of a normalized tree position (and px per ornament unit there), or null.
+  function treePoint([nx, ny], star = false) {
+    if (!treeWrap?.isConnected) return null;
     const r = treeWrap.getBoundingClientRect();
     if (!r.height) return null;
-    const k = r.height / 420;
-    return { x: r.left + ADVENT_SLOTS[slot][0] * k, y: r.top + ADVENT_SLOTS[slot][1] * k, unit: k * ADVENT_SLOT_SCALE(slot) };
+    const ki = r.height / SANTA_ADVENT_ART.h;
+    return { x: r.left + nx * r.width, y: r.top + ny * r.height, unit: ki * (star ? ADVENT_STAR_SCALE : ADVENT_ORN_SCALE), ki };
+  }
+  // A screen point as a normalized tree position.
+  function toTree(x, y) {
+    const r = treeWrap?.getBoundingClientRect();
+    if (!r?.height) return null;
+    return [(x - r.left) / r.width, (y - r.top) / r.height];
   }
 
-  // ------- where the tree stands (unscaled by hover): matches .advent-tree in stage.js
-  function treeBox() {
-    const th = Math.min(300, window.innerHeight * 0.42);
-    const tw = th * (281 / 420);
-    const vw = document.documentElement.clientWidth || window.innerWidth;
-    return { left: vw - 4 - tw, width: tw, height: th, k: th / 300 };
+  // ------- hover: with the pointer over the tree's cone, the tree (ornaments, star, lights and
+  // all) steps back, like the decor trees. Never while an ornament is being dragged, and never
+  // over a present, the waiting ornament or the joke card.
+  function overCone(x, y) {
+    if (!treeWrap?.isConnected || x < 0) return false;
+    const r = treeWrap.getBoundingClientRect();
+    if (!r.height) return false;
+    const ki = r.height / SANTA_ADVENT_ART.h;
+    const ix = (x - r.left) / ki, iy = (y - r.top) / ki;
+    if (iy < 6 || iy > 378) return false;
+    const half = Math.min(140, (iy - 6) * 0.39) + 6 / ki;
+    return Math.abs(ix - 138) <= half;
+  }
+  function checkHover() {
+    hoverRaf = 0;
+    if (!treeWrap) return;
+    const fade = !dragging && overCone(mx, my) && !covers(mx, my);
+    treeWrap.classList.toggle("faded", fade);
+  }
+  const queueHover = () => { if (treeWrap && !hoverRaf) hoverRaf = requestAnimationFrame(checkHover); };
+  if (typeof document !== "undefined") {
+    // Pointer events (not mouse events, which a drag suppresses); hover is for mice and pens only.
+    document.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
+      mx = e.clientX; my = e.clientY; queueHover();
+    }, { passive: true, capture: true });
+    document.addEventListener("mouseleave", () => { mx = my = -1; queueHover(); });
+    window.addEventListener("blur", () => { mx = my = -1; queueHover(); });
+  }
+  function setDragging(v) {
+    dragging = v;
+    if (v) treeWrap?.classList.remove("faded");
+    else queueHover();
   }
 
   // ------- the pile: every unopened present, tossed under the tree (see adventPileLayout), today's
-  // front and center, at most 5 shown; each carries its day's number in gold on its wrap.
+  // front and center, at most 5 shown, all on screen; each carries its day's number in gold.
   function renderPile(dropDay = 0) {
     const days = treeWrap?.isConnected ? pileDays() : [];
     for (const [d, p] of pile) if (!days.includes(d) && p !== opening) { removeP(p); pile.delete(d); }
@@ -772,18 +883,19 @@ const Advent = (() => {
     clearPile();
     if (!days.length) return;
     const today = santaAdventDay(now());
-    const { items } = adventPileLayout(days, today && (days.includes(today) || hold === today) ? today : 0);
     const t = treeBox();
-    const ground = 2 + Snow.heightAt(t.left + 100 * t.k) * 0.3;
+    const { items } = adventPileLayout(days, today && (days.includes(today) || hold === today) ? today : 0, t.span);
+    const ground = 2 + Snow.heightAt(t.pileLeft + 100 * t.u) * 0.3;
     for (const it of items) placePresent(it, t, ground, it.day === dropDay);
   }
 
   function placePresent(it, t, ground, drop) {
     const day = it.day;
-    const art = adventPresentSVG(day, { f: t.k * it.s, tilt: it.tilt, bow: it.bow, look: it.look, nx: it.nx || 0 });
+    const f = Math.max(ADVENT_PRESENT_MIN_F, t.u * it.s);
+    const art = adventPresentSVG(day, { f, tilt: it.tilt, bow: it.bow, look: it.look, nx: it.nx || 0 });
     const node = el("div", { className: "advent-present" });
     node.innerHTML = art.svg;
-    node.style.zIndex = String(it.z);
+    node.style.zIndex = String(31 + it.z);
     const svg = node.firstElementChild;
     if (!svg) { node.remove(); return null; } // no SVG parser (a bare test DOM)
     svg.setAttribute("tabindex", "0");
@@ -792,8 +904,12 @@ const Advent = (() => {
     const tip = document.createElementNS("http://www.w3.org/2000/svg", "title");
     tip.textContent = `Open your Dec ${day} present!`;
     svg.prepend(tip);
-    const left = Math.round(t.left + it.cx * t.k - art.ox);
-    const bottom = Math.round(ground + it.y * t.k - (art.height - art.oy));
+    // Fully on screen: the tilted box's half width (px), kept inside the window.
+    const rad = (it.tilt * Math.PI) / 180;
+    const hw = ((it.look.w / 2 + 3) * Math.cos(rad) + (it.look.h + ADVENT_PILE_LIP) * Math.abs(Math.sin(rad))) * f;
+    const cx = Math.max(4 + hw, Math.min(t.vw - 4 - hw, t.pileLeft + it.cx * t.u));
+    const left = Math.round(cx - art.ox);
+    const bottom = Math.round(ground + it.y * t.u - (art.height - art.oy));
     node.style.left = `${left}px`;
     node.style.bottom = `${bottom}px`;
     const p = { node, day, art, item: it };
@@ -818,6 +934,7 @@ const Advent = (() => {
     p.node.remove();
   }
   function positionAll() {
+    layoutTree();
     if (!opening) renderPile();
   }
   function clearPile() {
@@ -827,7 +944,7 @@ const Advent = (() => {
   // Screen point of the front-center spot (where Santa sets a new present down).
   function frontSpot() {
     const t = treeBox();
-    return { cx: t.left + ADVENT_PILE_CENTER.cx * t.k };
+    return { cx: Math.min(t.vw - 40, t.pileLeft + ADVENT_PILE_CENTER.cx * (t.span / 200) * t.u) };
   }
 
   // ------- the act: Santa walks out and sets the present down under the tree
@@ -897,12 +1014,11 @@ const Advent = (() => {
     const sc = sizeScale();
     const W = window.innerWidth;
     const width = Math.round(120 * sc);
-    const { cx } = frontSpot();
-    const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(cx) * 0.5}px;` });
+    const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(W * 0.6) * 0.5}px;` });
     addShadow(actor);
     const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
     const from = W + 10;
-    const stopX = Math.max(8, Math.min(W - width * 0.55, treeBox().left - width * 0.8)); // beside the tree, so it shows
+    const stopX = Math.max(8, Math.min(W - width * 0.55, treeBox().left - width * 0.6)); // beside the tree, so it shows
     const stopBells = Sound.walk(signal);
     const ms = (d) => (Math.abs(d) / 85) * 1000;
     try {
@@ -914,7 +1030,7 @@ const Advent = (() => {
       body.classList.remove("waddle");
       spawnSpeechBubble(body, "Merry Christmas!");
       const r = treeWrap?.getBoundingClientRect();
-      if (r?.height) for (let i = 0; i < 12; i++) setTimeout(() => { if (!signal.aborted) sparkle(r.left + rand(0.2, 0.8) * r.width, r.top + rand(0.05, 0.85) * r.height, i % 2 === 0); }, i * 110);
+      if (r?.height) for (let i = 0; i < 12; i++) setTimeout(() => { if (!signal.aborted) glint(r.left + rand(0.2, 0.7) * r.width, r.top + rand(0.05, 0.85) * r.height, i % 2 === 0); }, i * 110);
       await played(body.animate(
         [{ transform: "none" }, { transform: "translateY(-14px)", offset: 0.25 }, { transform: "none", offset: 0.5 }, { transform: "translateY(-10px)", offset: 0.75 }, { transform: "none" }],
         { duration: 1300, easing: "ease-in-out" }
@@ -932,7 +1048,7 @@ const Advent = (() => {
     }
   }
 
-  // ------- opening: the lid pops, the reveal runs, then the box fades away
+  // ------- opening: the lid pops, the reveal runs, then an elf carries the empty box away
   async function openPresent(day) {
     const p = pile.get(day);
     if (!p || opening || reveal) return;
@@ -942,18 +1058,19 @@ const Advent = (() => {
     const svg = p.node.firstElementChild;
     svg.removeAttribute("tabindex");
     svg.style.cursor = "default";
-    p.node.style.zIndex = "8";
-    // Record it with the worker now, so the ornament is kept even if the page is left mid-reveal.
-    const slot = await new Promise((res) => {
+    p.node.classList.add("opened");
+    // Record it with the worker now, so the ornament is kept (at a default spot) even if the page
+    // is left before the user places it.
+    const res = await new Promise((resolve) => {
       try {
         chrome.runtime.sendMessage({ type: "santa-advent-open", day }, (r) => {
-          if (chrome.runtime.lastError || !r?.ok) return res(null);
-          res(Number(r.slot));
+          if (chrome.runtime.lastError || !r?.ok) return resolve(null);
+          resolve(r);
         });
-      } catch { res(null); }
+      } catch { resolve(null); }
     });
     if (preview === day) preview = 0;
-    flying = slot == null ? 0 : day;
+    flying = res ? day : 0;
     paintTree();
     const lid = svg.querySelector(".lid"), numeral = svg.querySelector(".numeral");
     lid.style.transformBox = "fill-box";
@@ -966,14 +1083,14 @@ const Advent = (() => {
     const r = svg.getBoundingClientRect();
     const k = r.width / p.art.width;
     const boxTop = { x: r.left + p.art.boxCx * k, y: r.top + p.art.bodyTop * k };
-    for (let i = 0; i < 8; i++) setTimeout(() => { if (!ctl.signal.aborted) sparkle(boxTop.x + rand(-20, 20) * k, boxTop.y - rand(0, 24) * k, true); }, i * 70);
-    const target = slot ?? santaAdventSlot(state()?.hung, day);
+    for (let i = 0; i < 8; i++) setTimeout(() => { if (!ctl.signal.aborted) glint(boxTop.x + rand(-20, 20) * k, boxTop.y - rand(0, 24) * k, true); }, i * 70);
+    const pos = res?.pos || (day === SANTA_ADVENT_STAR_DAY ? SANTA_ADVENT_STAR_POS : santaAdventSlotPos(santaAdventSlot(state()?.hung, day)));
+    let carry = null;
     try {
-      await adventReveal(day, { signal: ctl.signal, from: boxTop, unit: k, slot: target });
+      await adventReveal(day, { signal: ctl.signal, from: boxTop, unit: k, pos, onPlaced: () => { carry = carryAway(p, ctl.signal); } });
     } catch {}
-    if (pile.get(day) === p && !ctl.signal.aborted) {
-      await played(p.node.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(6px)" }], { duration: 600, fill: "forwards" }), ctl.signal);
-    }
+    if (!carry && pile.get(day) === p && !ctl.signal.aborted) carry = fadeBox(p, ctl.signal);
+    try { await carry; } catch {}
     removeP(p);
     if (pile.get(day) === p) pile.delete(day);
     if (opening === p) opening = null;
@@ -982,27 +1099,192 @@ const Advent = (() => {
     renderPile();
   }
 
+  function fadeBox(p, signal) {
+    return played(p.node.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(6px)" }], { duration: 600, fill: "forwards" }), signal);
+  }
+
+  // The empty box goes: an elf runs out from the right edge, lifts it overhead and carries it off
+  // screen. With the elves off (or reduced motion) the box just fades away.
+  async function carryAway(p, signal) {
+    if (signal.aborted || !p.node.isConnected) return;
+    if (!settings.santaActs?.elves || reduced() || typeof Ledges === "undefined") return fadeBox(p, signal);
+    const svg = p.node.firstElementChild;
+    const r = svg.getBoundingClientRect();
+    const k = r.width / p.art.width;
+    const groundY = r.top + p.art.oy * k;
+    const boxCx = r.left + p.art.ox * k;
+    const t = treeBox();
+    const borrowed = Ledges.borrowElf();
+    const hgt = Math.round(Math.max(58, Math.min(112, t.height * 0.32)) * borrowed.who.size);
+    const sprite = Ledges.carrierSprite(borrowed.who, hgt);
+    const { box, face, wid } = sprite;
+    const W = window.innerWidth;
+    box.style.left = "0px";
+    box.style.top = `${Math.round(groundY - hgt + 2)}px`;
+    p.node.style.zIndex = "40";
+    // The body is at 24% of the sprite's width facing right (76% facing left: the rest is broom room).
+    const standLeft = boxCx - wid * 0.76; // facing left, body centered on the box
+    const from = W + 12;
+    const speed = 300; // px/s
+    const ms = (d) => Math.max(250, (Math.abs(d) / speed) * 1000);
+    try {
+      face.style.transform = "scaleX(-1)";
+      await played(box.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${standLeft}px)` }],
+        { duration: ms(from - standLeft), easing: "linear", fill: "forwards" }), signal);
+      if (signal.aborted) return;
+      // Pick it up: the box rises over the elf's head, into its raised hands.
+      box.classList.add("still");
+      const lift = { x: 0, y: -(hgt * 1.02) };
+      await played(p.node.animate([{ transform: "none" }, { transform: `translate(${lift.x}px,${lift.y}px) rotate(-4deg)` }],
+        { duration: 380, easing: "ease-out", fill: "forwards" }), signal);
+      if (signal.aborted) return;
+      await sleep(120, signal);
+      // Turn round and run off the right edge with it.
+      box.classList.remove("still");
+      face.style.transform = "";
+      const runLeft = standLeft + wid * 0.52; // facing right now: keep the body under the box
+      const to = W + wid + 20;
+      const dur = ms(to - runLeft);
+      const run = box.animate([{ transform: `translateX(${runLeft}px)` }, { transform: `translateX(${to}px)` }],
+        { duration: dur, easing: "linear", fill: "forwards" });
+      p.node.animate([{ transform: `translate(${lift.x}px,${lift.y}px) rotate(-4deg)` }, { transform: `translate(${lift.x + (to - runLeft)}px,${lift.y}px) rotate(-4deg)` }],
+        { duration: dur, easing: "linear", fill: "forwards" });
+      await played(run, signal);
+    } finally {
+      box.remove();
+      Ledges.returnElf(borrowed);
+    }
+  }
+
+  // ------- dragging an ornament: the opened one, or a placed one picked up again. It attaches
+  // where it is let go when that is on the tree's visible cone, else it snaps to the nearest point
+  // on it. The star only ever goes on the treetop, wherever it is dropped.
+  // Floating ornament element: hook point at (hx, hy) inside it, `unit` px per ornament unit.
+  function ornNode(day, unit, cls) {
+    const star = day === SANTA_ADVENT_STAR_DAY;
+    const view = star ? { x: -36, y: -36, w: 72, h: 72 } : { x: -16, y: -8, w: 32, h: 42 };
+    const orn = el("div", { className: `advent-orn ${cls || ""}` });
+    orn.innerHTML = `<svg width="${view.w * unit}" height="${view.h * unit}" viewBox="${view.x} ${view.y} ${view.w} ${view.h}" overflow="visible">` +
+      `${adventDefs("af" + day)}<g class="advent-bob${star ? " adv-star" : ""}">${adventOrnament(day, "af" + day)}</g></svg>`;
+    const hx = -view.x * unit, hy = -view.y * unit;
+    orn.style.transformOrigin = `${hx}px ${hy}px`;
+    return { orn, hx, hy, view, unit };
+  }
+  // Where a drop lands: [nx, ny] on the tree (null with no tree).
+  function landing(day, hookX, hookY) {
+    if (day === SANTA_ADVENT_STAR_DAY) return [...SANTA_ADVENT_STAR_POS];
+    const p = toTree(hookX, hookY);
+    return p ? santaAdventSnap(p[0], p[1]) : null;
+  }
+  // Glide the floating ornament onto its spot on the tree (shrinking to the tree's scale), then
+  // draw it there and store it. Returns the spot, or null with no tree.
+  async function attach(day, f, at, s0, signal) {
+    const star = day === SANTA_ADVENT_STAR_DAY;
+    // The hook point on screen (the element scales about it, so it is where the user sees it).
+    const pos = landing(day, at.x + f.hx, at.y + f.hy);
+    const target = pos && treePoint(pos, star);
+    if (!target) return null;
+    const s = target.unit / f.unit;
+    const ty = target.y - (star ? ADVENT_STAR_LIFT * target.ki : 0);
+    const tx = target.x - f.hx, tyy = ty - f.hy;
+    const far = Math.hypot(tx - at.x, tyy - at.y);
+    const ms = reduced() ? 1 : Math.max(160, Math.min(520, 160 + far * 1.2));
+    await played(f.orn.animate(
+      [{ transform: `translate(${at.x}px,${at.y}px) scale(${s0})` }, { transform: `translate(${tx}px,${tyy}px) scale(${s})` }],
+      { duration: ms, easing: "cubic-bezier(.3,.8,.4,1.1)", fill: "forwards" }
+    ), signal);
+    if (signal.aborted) return null;
+    // Draw it on the tree right away (the worker's write follows), then store it.
+    const cur = raw && typeof raw === "object" ? raw : { v: 1, year: now().getFullYear() };
+    raw = { ...cur, pos: { ...(cur.pos || {}), [day]: pos }, hung: { ...(cur.hung || {}) } };
+    if (raw.hung[day] == null) raw.hung[day] = star ? SANTA_ADVENT_STAR_SLOT : santaAdventSlot(raw.hung, day);
+    if (star && flying === day) cascadeNext = true; // the star is up: the tree's lights come on, bottom to top
+    if (flying === day) flying = 0;
+    if (lifting === day) lifting = 0;
+    paintTree();
+    try { chrome.runtime.sendMessage({ type: "santa-advent-place", day, x: pos[0], y: pos[1] }, () => void chrome.runtime.lastError); } catch {}
+    return { pos, target };
+  }
+  // Follow the pointer from a pointerdown until it is released. Resolves with the element's last
+  // top-left, or null if cut short.
+  function follow(f, e, at, signal) {
+    return new Promise((resolve) => {
+      const id = e.pointerId;
+      const grab = { x: e.clientX - at.x, y: e.clientY - at.y };
+      try { f.orn.setPointerCapture(id); } catch {}
+      f.orn.classList.add("dragging");
+      setDragging(true);
+      const move = (ev) => {
+        if (ev.pointerId !== id) return;
+        at.x = ev.clientX - grab.x;
+        at.y = ev.clientY - grab.y;
+        f.orn.style.transform = `translate(${at.x}px,${at.y}px) scale(${at.s || 1})`;
+      };
+      const done = (ev) => {
+        if (ev && ev.pointerId !== id) return;
+        ev?.stopPropagation?.();
+        if (ev && ev.pointerType !== "touch") { mx = ev.clientX; my = ev.clientY; }
+        f.orn.removeEventListener("pointermove", move);
+        f.orn.removeEventListener("pointerup", done);
+        f.orn.removeEventListener("pointercancel", done);
+        signal.removeEventListener("abort", cut);
+        f.orn.classList.remove("dragging");
+        setDragging(false);
+        resolve(signal.aborted ? null : at);
+      };
+      const cut = () => done(null);
+      f.orn.addEventListener("pointermove", move);
+      f.orn.addEventListener("pointerup", done);
+      f.orn.addEventListener("pointercancel", done);
+      signal.addEventListener("abort", cut, { once: true });
+    });
+  }
+
+  // A placed ornament (days 1-23) picked up again: it follows the pointer and is put back where it
+  // is let go (snapped onto the cone). The star is locked on the treetop and can't be picked up.
+  async function startMove(day, e) {
+    if (!day || day === SANTA_ADVENT_STAR_DAY || moveCtl || dragging || e.button > 0) return;
+    const pos = santaAdventPos(state(), day);
+    const pt = pos && treePoint(pos);
+    if (!pt) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const ctl = new AbortController();
+    moveCtl = ctl;
+    const f = ornNode(day, pt.unit, "moving");
+    const at = { x: pt.x - f.hx, y: pt.y - f.hy, s: 1.12 };
+    f.orn.style.transform = `translate(${at.x}px,${at.y}px) scale(1.12)`;
+    lifting = day;
+    paintTree();
+    try {
+      const end = await follow(f, e, at, ctl.signal);
+      if (end) await attach(day, f, end, 1.12, ctl.signal);
+    } finally {
+      f.orn.remove();
+      if (lifting === day) { lifting = 0; paintTree(); }
+      if (moveCtl === ctl) moveCtl = null;
+    }
+  }
+
   // The default reveal: the joke on a card from the lid, the ornament rising out of the box.
-  // The user clicks (or drags) the ornament and it flies up to its spot on the tree. The star
-  // always flies to the treetop, wherever it is dropped.
-  async function revealOrnamentAndJoke(day, item, { signal, from, slot }) {
+  // The user drags the ornament onto the tree and lets go (keyboard: Enter puts it on its own
+  // spot). onPlaced runs as it lands; the card says goodbye a moment later.
+  async function revealOrnamentAndJoke(day, item, { signal, from, pos, onPlaced }) {
     const sc = sizeScale();
     const star = day === SANTA_ADVENT_STAR_DAY;
     const cleanup = [];
     try {
       // --- the ornament, big, bobbing above the open box
       const big = 2.3 * sc; // px per ornament unit while waiting
-      const view = star ? { x: -36, y: -36, w: 72, h: 72 } : { x: -16, y: -8, w: 32, h: 42 };
-      const orn = el("div", { className: "advent-orn", title: star ? "Put me on top of the tree!" : "Hang me on the tree!" });
-      orn.innerHTML = `<svg width="${view.w * big}" height="${view.h * big}" viewBox="${view.x} ${view.y} ${view.w} ${view.h}" overflow="visible">` +
-        `${adventDefs("af")}<g class="advent-bob${star ? " adv-star" : ""}">${adventOrnament(day, "af")}</g></svg>`;
+      const f = ornNode(day, big, "");
+      const orn = f.orn;
+      orn.title = star ? "Drag me to the top of the tree!" : "Drag me onto the tree!";
       orn.setAttribute("role", "button");
-      orn.setAttribute("aria-label", star ? "Put the star on top of the tree" : "Hang the ornament on the tree");
+      orn.setAttribute("aria-label", star ? "Drag the star to the top of the tree (or press Enter)" : "Drag the ornament onto the tree (or press Enter)");
       orn.tabIndex = 0;
       revealNodes.add(orn);
       cleanup.push(() => { orn.remove(); revealNodes.delete(orn); });
-      const hx = -view.x * big, hy = -view.y * big; // hook point inside the element
-      orn.style.transformOrigin = `${hx}px ${hy}px`;
+      const { hx, hy } = f;
       const rest = { x: from.x - hx, y: Math.max(8, from.y - 96 * sc) - hy + (star ? 24 * sc : 0) };
       const rise = orn.animate(
         [{ transform: `translate(${from.x - hx}px,${from.y - hy}px) scale(.35)`, opacity: 0 },
@@ -1020,11 +1302,11 @@ const Advent = (() => {
       card.querySelector(".ac-day").textContent = `Dec ${day} \u00B7 ${ADVENT_NAMES[day] || "Ornament"}`;
       card.querySelector(".ac-setup").textContent = setup;
       card.querySelector(".ac-punch").textContent = punch;
-      card.querySelector(".ac-hint").textContent = star ? "Click the star to put it on top of the tree" : "Click the ornament to hang it on the tree";
+      card.querySelector(".ac-hint").textContent = star ? "Drag the star to the top of the tree" : "Drag the ornament onto the tree";
       revealNodes.add(card);
       cleanup.push(() => { card.remove(); revealNodes.delete(card); });
       const cw = card.offsetWidth || 228 * sc, ch = card.offsetHeight || 150 * sc;
-      // Left of the tree, so the spot the ornament flies to stays in view.
+      // Left of the tree, so the tree stays in view.
       const cardX = Math.max(8, Math.min(treeBox().left - 10 - cw, rest.x + hx - 40 * sc - cw, window.innerWidth - cw - 8));
       const cardY = Math.max(8, from.y - 24 * sc - ch);
       card.style.left = `${Math.round(cardX)}px`;
@@ -1035,68 +1317,53 @@ const Advent = (() => {
       const punchEl = card.querySelector(".ac-punch");
       sleep(1500, signal).then(() => { if (!signal.aborted) punchEl.classList.add("shown"); });
 
-      // --- wait for a click, a drag, or (after a while) hang it ourselves
-      await played(rise, signal);
+      // --- wait for the user to drag it onto the tree (no auto-hang, no click-to-hang)
       orn.classList.add("waiting");
-      const at = { x: rest.x, y: rest.y };
-      await new Promise((resolve) => {
-        let drag = null;
-        const finish = () => { clearTimeout(t); signal.removeEventListener("abort", finish); resolve(); };
-        const t = setTimeout(finish, 30000);
-        signal.addEventListener("abort", finish, { once: true });
-        orn.addEventListener("pointerdown", (e) => {
+      const at = { x: rest.x, y: rest.y, s: 1 };
+      const end = await new Promise((resolve) => {
+        const quit = () => { signal.removeEventListener("abort", quit); resolve(null); };
+        signal.addEventListener("abort", quit, { once: true });
+        orn.addEventListener("pointerdown", async (e) => {
+          if (dragging || e.button > 0) return;
           e.preventDefault();
           e.stopPropagation();
           rise.cancel();
+          orn.classList.remove("waiting");
           orn.style.transform = `translate(${at.x}px,${at.y}px)`;
-          drag = { x: e.clientX, y: e.clientY, ox: at.x, oy: at.y, moved: false };
-          try { orn.setPointerCapture(e.pointerId); } catch {}
+          const got = await follow(f, e, at, signal);
+          if (got) { signal.removeEventListener("abort", quit); resolve({ at: got }); }
         });
-        orn.addEventListener("pointermove", (e) => {
-          if (!drag) return;
-          const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-          if (Math.hypot(dx, dy) > 5) drag.moved = true;
-          at.x = drag.ox + dx;
-          at.y = drag.oy + dy;
-          orn.style.transform = `translate(${at.x}px,${at.y}px)`;
+        orn.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); });
+        // Keyboard: Enter or Space puts it on its own spot on the tree.
+        orn.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          rise.cancel();
+          signal.removeEventListener("abort", quit);
+          const pt = treePoint(pos, star);
+          if (!pt) { resolve({ at: { ...at } }); return; }
+          resolve({ at: { x: pt.x - hx, y: pt.y - hy } });
         });
-        const up = (e) => { if (!drag) return; e.stopPropagation(); drag = null; finish(); };
-        orn.addEventListener("pointerup", up);
-        orn.addEventListener("pointercancel", up);
-        orn.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); finish(); });
-        orn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); finish(); } });
       });
       orn.classList.remove("waiting");
+      if (!end || signal.aborted) return;
       orn.style.pointerEvents = "none";
-      if (signal.aborted) return;
 
-      // --- fly up to its spot on the tree (the star: always the treetop)
-      rise.cancel();
-      const target = slotPoint(star ? SANTA_ADVENT_STAR_SLOT : slot);
-      if (target) {
-        const s = target.unit / big;
-        const tx = target.x - hx, ty = target.y - hy;
-        const mid = { x: (at.x + tx) / 2, y: Math.min(at.y, ty) - 60 * sc };
-        const fly = orn.animate(
-          [{ transform: `translate(${at.x}px,${at.y}px) scale(1)` },
-           { transform: `translate(${mid.x}px,${mid.y}px) scale(${(1 + s) / 2}) rotate(-12deg)`, offset: 0.5 },
-           { transform: `translate(${tx}px,${ty}px) scale(${s})` }],
-          { duration: 1100, easing: "ease-in-out", fill: "forwards" }
-        );
-        await played(fly, signal);
-        if (signal.aborted) return;
-        if (star) cascadeNext = true; // the star is up: the tree's lights come on, bottom to top
-        if (flying === day) flying = 0;
-        paintTree();
-        const glowAt = star ? { x: target.x, y: target.y } : { x: target.x, y: target.y + 14 * target.unit };
+      // --- it attaches where it was let go (snapped onto the cone; the star: the treetop)
+      const got = await attach(day, f, end.at, 1, signal);
+      if (signal.aborted) return;
+      if (got) {
+        const { target } = got;
+        const glowAt = star ? { x: target.x, y: target.y - ADVENT_STAR_LIFT * target.ki } : { x: target.x, y: target.y + 14 * target.unit };
         const spread = star ? 26 : 14;
-        for (let i = 0; i < (star ? 16 : 9); i++) setTimeout(() => sparkle(glowAt.x + rand(-spread, spread), glowAt.y + rand(-spread, spread * 0.7), i % 2 === 0), i * 60);
+        for (let i = 0; i < (star ? 16 : 9); i++) setTimeout(() => glint(glowAt.x + rand(-spread, spread), glowAt.y + rand(-spread, spread * 0.7), i % 2 === 0), i * 60);
       } else {
         // No tree to hang it on (a Try-it outside December): it floats away with a twinkle.
-        await played(orn.animate([{ transform: `translate(${at.x}px,${at.y}px)`, opacity: 1 },
-          { transform: `translate(${at.x}px,${at.y - 80}px) scale(.6)`, opacity: 0 }], { duration: 900, fill: "forwards" }), signal);
+        await played(orn.animate([{ transform: `translate(${end.at.x}px,${end.at.y}px)`, opacity: 1 },
+          { transform: `translate(${end.at.x}px,${end.at.y - 80}px) scale(.6)`, opacity: 0 }], { duration: 900, fill: "forwards" }), signal);
       }
       orn.remove();
+      try { onPlaced?.(); } catch {}
       punchEl.classList.add("shown");
       card.querySelector(".ac-hint").textContent = star ? "Merry Christmas!" : day >= (santaAdventDay(now()) || SANTA_ADVENT_DAYS) ? "See you tomorrow!" : "What a find!";
       await sleep(2600, signal);
@@ -1119,7 +1386,7 @@ const Advent = (() => {
       preview = 0;
       hold = day;
     }
-    if (wantsTree() && !treeWrap?.isConnected) Decor.render();
+    if (wantsTree() && !treeWrap?.isConnected) sync();
     else renderPile();
   }
   function setNext(job) {
@@ -1132,32 +1399,29 @@ const Advent = (() => {
     const day = santaAdventDay(now());
     if (day && hold !== day) { hold = day; renderPile(); }
   }
-  // Santa left the page view (tab hidden, blur, disabled): drop the DOM. The pile lives in storage.
+  // Santa left the page view (tab hidden, blur, disabled): drop the DOM. Everything lives in storage.
   function hide() {
-    reveal?.abort();
-    reveal = null;
-    opening = null;
-    clearPile();
-    flying = 0;
+    unmountTree();
     hold = 0;
-    treeWrap = null;
   }
   // Unopened presents draw on every page load (and when the page comes back), without Santa.
   function restore() {
-    if (!on() || !isActiveHere() || document.fullscreenElement) return;
-    if (wantsTree() && !treeWrap?.isConnected) Decor.render();
+    if (!on() || !activeHere()) return;
+    if (wantsTree() && !treeWrap?.isConnected) sync();
     else renderPile();
   }
+  // The advent toggle: off hides the tree, the presents and the ornaments and keeps every bit of
+  // state; on brings them back exactly as they were (Decor.render calls sync()).
   function settingsChanged() {
     if (!on()) { preview = 0; hide(); }
   }
   function forget() { preview = 0; fakeNow = 0; hide(); }
 
-  // Hung ornaments and the pile are shared by every tab: read them, and follow changes live.
+  // Placed ornaments and the pile are shared by every tab: read them, and follow changes live.
   function applyState(value) {
     const hadTree = wantsTree();
     raw = value || null;
-    if (wantsTree() !== hadTree) Decor.render();
+    if (wantsTree() !== hadTree || (wantsTree() && host?.isConnected && !treeWrap?.isConnected)) sync();
     else { paintTree(); renderPile(); }
   }
   try {
@@ -1174,6 +1438,7 @@ const Advent = (() => {
     });
   } catch {}
   window.addEventListener("resize", () => {
+    layoutTree();
     clearTimeout(resizeT);
     resizeT = setTimeout(positionAll, 220);
   });
@@ -1183,17 +1448,17 @@ const Advent = (() => {
     if (x < 0) return false;
     for (const n of [...[...pile.values()].map((p) => p.node), ...revealNodes]) {
       if (!n?.isConnected) continue;
-      const r = n.getBoundingClientRect();
+      const r = (n.firstElementChild || n).getBoundingClientRect();
       if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return true;
     }
     return false;
   }
 
   return {
-    covers,
-    wantsTree, wantsPresent, mountTree, paintTree, act, summon, setNext, holdToday, hide, restore,
+    covers, sync, treeBox,
+    wantsTree, wantsPresent, paintTree, act, summon, setNext, holdToday, hide, restore,
     settingsChanged, forget, revealOrnamentAndJoke, isShowing: () => pile.size > 0,
-    pileDays,
+    pileDays, overCone, isDragging: () => dragging,
   };
 })();
 

@@ -225,12 +225,17 @@ const CSS = `
   .tree-wrap.l.back { transform: translateX(-50%) scale(.9); }
   .tree-wrap.r.back { transform: translateX(50%) scale(.9); }
   .tree-img { height: 100%; width: auto; display: block; }
-  /* Advent: the bottom-right front tree holds the presents and the hung ornaments. It stands fully
-     on screen (every ornament and the star show), and it stays put when Trees is toggled. */
-  .tree-wrap.r.advent-tree { height: min(300px, 42vh); right: 4px; transform: none; z-index: 0; }
-  .tree-wrap.r.advent-tree.back { transform: scale(.9); }
+  /* Advent: its own tree at the right edge, in front of everything else on the stage (decor,
+     snow, Santa, elves). It never catches a click; only the presents, the opened ornament and the
+     placed ornaments do. Size and position are set from advent.js (1/3 of the window tall). */
+  .advent-tree { position: fixed; bottom: -6px; z-index: 30; pointer-events: none; opacity: 1;
+                 filter: drop-shadow(0 2px 4px rgba(30,50,70,.18)); transition: opacity .3s ease, filter .3s ease; }
+  .advent-tree .tree-img { width: 100%; height: 100%; }
+  .advent-tree.faded { opacity: .16; filter: blur(1.5px) saturate(.6); }
   svg.advent-lights, svg.advent-orns { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-  svg.advent-orns { filter: drop-shadow(0 1px 1.5px rgba(20,30,40,.35)); }
+  svg.advent-orns { filter: drop-shadow(0 1px 1.5px rgba(20,30,40,.35)); touch-action: none; }
+  svg.advent-orns .adv-o { pointer-events: visiblePainted; cursor: grab; }
+  svg.advent-orns .adv-star { pointer-events: none; }
   svg.advent-lights { filter: drop-shadow(0 0 1.5px rgba(255,236,170,.7)); }
   .adv-bulb { opacity: 1; }
   @keyframes advLightOn { 0% { opacity: 0; } 60% { opacity: 1; filter: brightness(1.6); } 100% { opacity: 1; } }
@@ -242,19 +247,25 @@ const CSS = `
   @keyframes advRays { 0%, 100% { opacity: .5; transform: rotate(0deg) scale(.96); } 50% { opacity: .85; transform: rotate(6deg) scale(1.04); } }
   @keyframes advGlow { 0%, 100% { opacity: .8; transform: scale(.94); } 50% { opacity: 1; transform: scale(1.08); } }
   @keyframes advGlint { 0%, 100% { opacity: .15; transform: scale(.5); } 50% { opacity: 1; transform: scale(1.15); } }
-  .advent-present { position: fixed; z-index: 1; pointer-events: none; }
+  .advent-present { position: fixed; z-index: 31; pointer-events: none; }
+  .advent-present.opened svg.advent-box .body, .advent-present.opened svg.advent-box .lid { pointer-events: none; }
   .advent-present svg.advent-box { pointer-events: none; outline: none;
                                    filter: drop-shadow(0 3px 5px rgba(20,30,50,.22)); }
   .advent-present svg.advent-box .body, .advent-present svg.advent-box .lid { pointer-events: visiblePainted; cursor: pointer; }
   .advent-present svg.advent-box:hover { filter: drop-shadow(0 0 7px rgba(255,214,90,.85)) drop-shadow(0 3px 5px rgba(20,30,50,.22)); }
   .advent-present svg.advent-box:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
-  .advent-orn { position: fixed; left: 0; top: 0; z-index: 12; pointer-events: auto; cursor: grab; touch-action: none;
+  .advent-orn { position: fixed; left: 0; top: 0; z-index: 42; pointer-events: auto; cursor: grab; touch-action: none;
                 filter: drop-shadow(0 3px 5px rgba(20,30,50,.3)); }
-  .advent-orn:active { cursor: grabbing; }
+  .advent-orn:active, .advent-orn.dragging { cursor: grabbing; }
+  /* In the hand: a soft drop shadow below and a warm glow around it. */
+  .advent-orn.dragging { filter: drop-shadow(0 0 6px rgba(255,214,90,.9)) drop-shadow(0 10px 8px rgba(20,30,50,.35)); }
+  .elfbox.advent-carrier { overflow: visible; z-index: 39; }
+  .elfbox.advent-carrier .elf.trick img.leg { animation: elfStride var(--beat, .36s) ease-in-out infinite !important; }
+  .elfbox.advent-carrier.still .elf.trick img.leg { animation: none !important; }
   .advent-orn.waiting .advent-bob { animation: advBob 1.8s ease-in-out infinite; transform-origin: 0 0; }
   .advent-orn.waiting:hover { filter: drop-shadow(0 0 8px rgba(255,214,90,.95)) drop-shadow(0 3px 5px rgba(20,30,50,.3)); }
   @keyframes advBob { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
-  .advent-card { position: fixed; z-index: 11; pointer-events: none; box-sizing: border-box;
+  .advent-card { position: fixed; z-index: 41; pointer-events: none; box-sizing: border-box;
                  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1e293b; text-align: left;
                  background: linear-gradient(#fffdf8, #fef6e4); border: 2px solid #e5c76b;
                  box-shadow: 0 8px 22px rgba(15,23,42,.2), inset 0 0 0 3px #fff; }

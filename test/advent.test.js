@@ -168,9 +168,21 @@ test("worker hands out the advent present with an approved appearance, records o
   assert.equal(r.advent, null);
   assert.equal((await send({ type: "santa-advent-open", day: 4 }, { frameId: 0 })).ok, false, "only page tabs");
   r = await send({ type: "santa-advent-open", day: 4 });
-  assert.deepEqual({ ...r }, { ok: true, slot: 0 });
+  assert.equal(r.ok, true);
+  assert.equal(r.slot, 0);
+  assert.deepEqual([...r.pos], [...ctx.santaAdventSlotPos(0)], "a fresh ornament starts on its slot's spot");
   assert.equal(local.santaAdvent.hung[4], 0);
   assert.ok(local.santaAdvent.opened[4]);
+  assert.deepEqual(local.santaAdvent.unopened, [1, 2, 3], "the waiting presents are stamped with every write");
+  // Dropping it on the tree stores where (snapped onto the visible cone), relative to the tree.
+  r = await send({ type: "santa-advent-place", day: 4, x: 0.4, y: 0.5 });
+  assert.equal(r.ok, true);
+  assert.deepEqual([...r.pos], [0.4, 0.5]);
+  assert.deepEqual([...local.santaAdvent.pos[4]], [0.4, 0.5]);
+  r = await send({ type: "santa-advent-place", day: 4, x: 0.98, y: 0.5 });
+  assert.ok(r.pos[0] < 0.7, "a drop off the visible cone snaps back onto it");
+  assert.equal((await send({ type: "santa-advent-place", day: 3, x: 0.4, y: 0.5 })).ok, false, "an unopened day can't be placed");
+  assert.equal((await send({ type: "santa-advent-place", day: 4, x: 0.4, y: 0.5 }, { frameId: 0 })).ok, false, "only page tabs");
 
   // The review ask wins an appearance; the present waits for the next one.
   fakeNow = at(12, 5);
@@ -333,5 +345,123 @@ test("advent presents: each day's look and spot are seeded, tossed (tilted, vari
       const hw = (it.look.w / 2 + 2) * it.s;
       assert.ok(it.cx - hw >= 0 && it.cx + hw <= 200, `Dec ${it.day} inside the tree (${it.cx})`);
     }
+  }
+});
+
+test("advent snapping: drops on the visible cone stay put, anything else snaps to the nearest point on it", () => {
+  const ctx = settingsCtx();
+  const W = 281, H = 420;
+  const cone = vm.runInContext("SANTA_ADVENT_CONE", ctx).map((p) => [...p]);
+  const edgeX = vm.runInContext("SANTA_ADVENT_EDGE_X", ctx);
+  assert.equal(edgeX, 209, "the screen's right edge cuts the widest boughs 25% in from their right end");
+  assert.ok(cone.every(([x]) => x <= edgeX - 14), "the whole cone (and a whole ornament on it) is on screen");
+  const snap = (x, y) => [...ctx.santaAdventSnap(x / W, y / H)].map((v, i) => +(v * [W, H][i]).toFixed(1));
+  // Inside: unchanged.
+  assert.deepEqual(snap(138, 200), [138, 200]);
+  assert.deepEqual(snap(60, 320), [60, 320]);
+  // Below the cone: straight up to its base.
+  assert.deepEqual(snap(120, 400), [120, 330]);
+  // Off the right (the part of the tree that is off screen): back in at the cut.
+  const r = snap(270, 280);
+  assert.ok(Math.abs(r[0] - cone[2][0]) < 0.2 && Math.abs(r[1] - 280) < 0.2, `cut at ${r}`);
+  // Off the left: onto the left edge, nearest point (perpendicular foot).
+  const [A, , , B] = cone;
+  const l = snap(10, 150);
+  const onAB = Math.abs((B[0] - A[0]) * (l[1] - A[1]) - (B[1] - A[1]) * (l[0] - A[0])) / Math.hypot(B[0] - A[0], B[1] - A[1]);
+  assert.ok(onAB < 0.3, "lands on the left edge");
+  const d = Math.hypot(l[0] - 10, l[1] - 150);
+  for (let t = 0; t <= 1; t += 0.01) {
+    const q = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
+    assert.ok(Math.hypot(q[0] - 10, q[1] - 150) >= d - 0.3, "nearest point");
+  }
+  // Above the tip: onto the apex.
+  assert.deepEqual(snap(138, 0), [138, 34]);
+  // Every snapped point is on the cone; snapping twice changes nothing.
+  for (let i = 0; i < 400; i++) {
+    const x = (i * 37) % 320 - 20, y = (i * 53) % 460 - 20;
+    const p = ctx.santaAdventSnap(x / W, y / H);
+    assert.ok(ctx.santaAdventOnCone(p[0], p[1], 0.05), `${x},${y} -> ${p}`);
+    assert.deepEqual([...ctx.santaAdventSnap(p[0], p[1])], [...p]);
+  }
+  assert.equal(ctx.santaAdventSnap("x", 1), null);
+  // Default spots are all on the cone, all different, none on the treetop.
+  const seen = new Set();
+  for (let sl = 0; sl < 23; sl++) {
+    const p = ctx.santaAdventSlotPos(sl);
+    assert.ok(ctx.santaAdventOnCone(p[0], p[1]), `slot ${sl}`);
+    seen.add(p.join());
+  }
+  assert.equal(seen.size, 23);
+});
+
+test("advent positions: placed ornaments are stored relative to the tree and restored exactly; the star is locked on top", () => {
+  const ctx = settingsCtx();
+  const STAR_POS = [...vm.runInContext("SANTA_ADVENT_STAR_POS", ctx)];
+  let s = null;
+  for (const d of [1, 2, 3, 24]) s = ctx.santaAdventOpen(s, at(12, 24), d).state;
+  // Opened: each ornament has a default spot until the user puts it somewhere.
+  assert.deepEqual([...ctx.santaAdventPos(s, 2)], [...ctx.santaAdventSlotPos(1)]);
+  assert.deepEqual([...ctx.santaAdventPos(s, 24)], STAR_POS, "the star starts (and stays) on the treetop");
+  // Placing and moving.
+  let r = ctx.santaAdventPlace(s, at(12, 24), 1, 0.45, 0.6);
+  assert.deepEqual([...r.pos], [0.45, 0.6]);
+  r = ctx.santaAdventPlace(r.state, at(12, 24, 12), 2, 0.3, 0.7);
+  r = ctx.santaAdventPlace(r.state, at(12, 24, 13), 1, 0.55, 0.4); // moved again later
+  assert.deepEqual([...ctx.santaAdventPos(r.state, 1)], [0.55, 0.4]);
+  // The star: any drop lands on the treetop, and it never moves again.
+  for (const [x, y] of [[0.1, 0.9], [0.5, 0.5], [2, -1]]) {
+    const st = ctx.santaAdventPlace(r.state, at(12, 24), 24, x, y);
+    assert.equal(st.locked, true);
+    assert.deepEqual([...st.pos], STAR_POS);
+    assert.deepEqual([...st.state.pos[24]], STAR_POS);
+  }
+  assert.equal(ctx.santaAdventPlace(r.state, at(12, 24), 5, 0.5, 0.5), null, "unopened days can't be placed");
+  assert.equal(ctx.santaAdventPlace(r.state, at(12, 24), 1, "a", 0.5), null);
+  // Restore: a save/load round trip (JSON, like chrome.storage) gives back exactly the same spots,
+  // whatever the tree's size on screen (positions are fractions of the tree's box).
+  const saved = JSON.parse(JSON.stringify(r.state));
+  const back = ctx.santaAdventState(saved, new Date(at(12, 26)));
+  for (const d of [1, 2, 3, 24]) assert.deepEqual([...ctx.santaAdventPos(back, d)], [...ctx.santaAdventPos(r.state, d)], `Dec ${d}`);
+  assert.deepEqual(Object.keys(back.opened).map(Number).sort((a, b) => a - b), [1, 2, 3, 24]);
+  // Opening again (another tab) keeps the placed spot.
+  assert.deepEqual([...ctx.santaAdventOpen(back, at(12, 26), 1).pos], [0.55, 0.4]);
+  // A spot stored off the cone (an older build, a hand edit) is drawn snapped onto it.
+  const odd = ctx.santaAdventState({ v: 1, year: 2026, opened: { 1: 1 }, hung: { 1: 0 }, pos: { 1: [0.99, 0.5] } }, new Date(at(12, 5)));
+  assert.ok(ctx.santaAdventOnCone(...ctx.santaAdventPos(odd, 1)));
+  // An ornament from before positions existed sits on its slot's spot.
+  const legacy = ctx.santaAdventState({ v: 1, year: 2026, opened: { 1: 1 }, hung: { 1: 5 } }, new Date(at(12, 5)));
+  assert.deepEqual([...ctx.santaAdventPos(legacy, 1)], [...ctx.santaAdventSlotPos(5)]);
+});
+
+test("advent tree is its own element in front of everything, never the decor tree, and the presents stay on screen", () => {
+  const stage = read("content/stage.js"), decor = read("content/decor.js"), advent = read("content/advent.js");
+  assert.doesNotMatch(decor, /adventWrap|advent-tree/, "the decor right tree is no longer the advent tree");
+  assert.match(decor, /trees = \[createTree\("l"\), createTree\("r"\)\]/, "both decor trees always draw with Trees on");
+  const z = (sel) => Number(new RegExp(`${sel.replace(/[.]/g, "\\.")} \\{[^}]*z-index: (\\d+)`).exec(stage)?.[1]);
+  const tree = z(".advent-tree");
+  for (const other of [".actor", ".decor", "canvas.snow", ".elfbox", ".speech", ".glitter", ".cane-actor", ".note"]) {
+    assert.ok(tree > z(other), `advent tree (${tree}) in front of ${other} (${z(other)})`);
+  }
+  assert.match(stage, /\.advent-tree \{[^}]*pointer-events: none/, "the tree never catches a click");
+  assert.match(stage, /\.advent-tree\.faded \{ opacity: \.16/, "hover fade matches the decor trees");
+  assert.doesNotMatch(advent, /setTimeout\(finish, 30000\)/, "no auto-hang");
+  // Presents: laid out over the on-screen part of the tree only.
+  const ctx = vm.createContext({ chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
+  vm.runInContext(read("settings.js"), ctx);
+  vm.runInContext(read("content/advent.js"), ctx);
+  for (let n = 1; n <= 8; n++) {
+    const L = JSON.parse(JSON.stringify(vm.runInContext(`adventPileLayout(${JSON.stringify(Array.from({ length: n }, (_, i) => i + 1))}, ${n}, 145)`, ctx)));
+    for (const it of L.items) {
+      const hw = (it.look.w / 2 + 2) * it.s;
+      assert.ok(it.cx - hw >= 0 && it.cx + hw <= 145, `Dec ${it.day} inside the on-screen span (${it.cx})`);
+    }
+  }
+  // The smallest presents (a tiny window) still carry a numeral of at least 14px inside its panel.
+  const minF = vm.runInContext("ADVENT_PRESENT_MIN_F", ctx);
+  for (let d = 1; d <= 24; d++) {
+    const { box, panel, height } = vm.runInContext(`adventPresentSVG(${d}, { f: ${minF} })`, ctx).numeral;
+    assert.ok(height >= 14);
+    assert.ok(box.x >= panel.x - 0.5 && box.x + box.w <= panel.x + panel.w + 0.5 && box.y >= panel.y - 0.5 && box.y + box.h <= panel.y + panel.h + 0.5,
+      `Dec ${d} numeral fits at f=${minF}: ${JSON.stringify({ box, panel })}`);
   }
 });
