@@ -1403,10 +1403,11 @@ const Advent = (() => {
     }
   }
 
-  // ------- the magic sign: with more than 5 presents waiting, an elf drags a small wooden sign out
-  // beside the pile (to its left, all on screen, never over a present): "Push to magically open
-  // all gifts". It comes once per page load after a short delay (later re-mounts just show it),
-  // and goes (dragged away again) once it is used or 5 or fewer are left. Elves off: it fades.
+  // ------- the magic sign: a one-time offer. The first time more than 5 presents wait, an elf
+  // drags a small wooden sign out beside the pile (to its left, all on screen, never over a
+  // present): "Push to magically open all gifts". That first display stamps state.signShown and
+  // the sign never comes out again, pushed or ignored. It goes (dragged away) once it is used or
+  // 5 or fewer are left. Elves off: it fades. A Try-it preview shows it without stamping.
   function signBox() {
     const t = treeBox();
     const W = Math.round(Math.max(124, Math.min(180, t.height * 0.6))), H = Math.round(W * 0.8);
@@ -1502,7 +1503,7 @@ const Advent = (() => {
   const signByElf = () => Boolean(settings.santaActs?.elves) && !reduced() && typeof Ledges !== "undefined";
   async function showSign() {
     signT = null;
-    if (sign || !treeWrap?.isConnected || !santaAdventSignWanted(pileDays().length)) return;
+    if (sign || !treeWrap?.isConnected || !santaAdventSignWanted(pileDays().length, state()?.signShown)) return;
     const sg = makeSign();
     sign = sg;
     const drag = !signDragged && signByElf();
@@ -1510,7 +1511,12 @@ const Advent = (() => {
     if (drag) await elfDragSign(sg, false);
     else if (!reduced()) sg.node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500 });
     sg.ready = true;
-    if (sign === sg && !santaAdventSignWanted(pileDays().length) && !bulk) dropSign(true);
+    // The offer's one display: stamp it (the real date only; a Try-it preview leaves it unspent).
+    if (!fakeNow && !state()?.signShown) {
+      if (raw && typeof raw === "object") raw = { ...raw, signShown: Date.now() };
+      try { chrome.runtime.sendMessage({ type: "santa-advent-sign-shown" }, () => void chrome.runtime.lastError); } catch {}
+    }
+    if (sign === sg && !santaAdventSignWanted(pileDays().length, 0) && !bulk) dropSign(true);
   }
   // Take the sign down: animated (an elf drags it off, or it fades) or at once.
   async function dropSign(animated) {
@@ -1530,7 +1536,8 @@ const Advent = (() => {
     if (sign === sg) sign = null;
   }
   function updateSign(count) {
-    const want = on() && treeWrap?.isConnected && santaAdventSignWanted(count);
+    // A sign already out stays out for its one display; a stamped one never comes back.
+    const want = on() && treeWrap?.isConnected && (sign ? santaAdventSignWanted(count, 0) : santaAdventSignWanted(count, state()?.signShown));
     if (want) {
       if (sign?.ready && !sign.going) { // keep it beside the pile (a resize, a box gone)
         const b = signBox();

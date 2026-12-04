@@ -221,11 +221,11 @@ function santaAdventState(state, now = new Date()) {
     for (const [d, p] of Object.entries(state.pos || {})) {
       if (Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(Number(n)))) pos[d] = [Number(p[0]), Number(p[1])];
     }
-    const out = { v: 1, year, opened: { ...(state.opened || {}) }, hung: { ...(state.hung || {}) }, pos, shown: { ...(state.shown || {}) }, waved: Number(state.waved) || 0 };
+    const out = { v: 1, year, opened: { ...(state.opened || {}) }, hung: { ...(state.hung || {}) }, pos, shown: { ...(state.shown || {}) }, waved: Number(state.waved) || 0, signShown: Number(state.signShown) || 0 };
     if (Array.isArray(state.unopened)) out.unopened = state.unopened.map(Number).filter(Number.isInteger);
     return out;
   }
-  return { v: 1, year, opened: {}, hung: {}, pos: {}, shown: {}, waved: 0 };
+  return { v: 1, year, opened: {}, hung: {}, pos: {}, shown: {}, waved: 0, signShown: 0 };
 }
 
 // First advent day this install can have: always Dec 1. A new install catches up on every missed
@@ -244,11 +244,21 @@ function santaAdventShowsJoke(day, now = new Date()) {
   return Boolean(today) && Number(day) === today;
 }
 
-// The magic sign ("Push to magically open all gifts") is out while more presents wait than the
-// pile shows (5): from 6 unopened presents up.
+// The magic sign ("Push to magically open all gifts") is a one-time offer: it comes out the
+// first time more presents wait than the pile shows (5), and never again after that first
+// display (state.signShown stamps it), whether it was pushed or ignored.
 const SANTA_ADVENT_SHOWN_MAX = 5;
-function santaAdventSignWanted(unopened) {
-  return Number(unopened) > SANTA_ADVENT_SHOWN_MAX;
+function santaAdventSignWanted(unopened, signShown = 0) {
+  return Number(unopened) > SANTA_ADVENT_SHOWN_MAX && !Number(signShown);
+}
+
+// Stamp the sign's one display. Returns the state to save, or null outside the season; a second
+// stamp keeps the first one's time.
+function santaAdventSignStamp(state, now = Date.now()) {
+  const s = santaAdventState(state, new Date(now));
+  if (!s) return null;
+  if (!s.signShown) s.signShown = now;
+  return s;
 }
 
 // The unopened presents under the tree, oldest first. Missed days (before today, back to Dec 1,

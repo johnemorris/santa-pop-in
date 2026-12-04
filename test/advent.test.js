@@ -504,11 +504,23 @@ test("v5 jokes: only the current day's present shows the joke card; older (misse
   assert.match(advent, /const speed = quick \? 640 : 300/, "the quick elf runs about twice as fast");
 });
 
-test("v5 sign: the magic sign is out only with more than 5 unopened presents; its button is its only click target", () => {
+test("v5 sign: the magic sign is a one-time offer, out only with more than 5 unopened presents and only before its first display", () => {
   const ctx = settingsCtx();
   for (const [n, want] of [[0, false], [1, false], [5, false], [6, true], [14, true], [24, true]]) {
-    assert.equal(ctx.santaAdventSignWanted(n), want, `${n} unopened`);
+    assert.equal(ctx.santaAdventSignWanted(n), want, `${n} unopened, never shown`);
+    assert.equal(ctx.santaAdventSignWanted(n, 0), want, `${n} unopened, signShown 0`);
+    assert.equal(ctx.santaAdventSignWanted(n, at(12, 10, 12)), false, `${n} unopened, already shown once`);
   }
+  // The stamp: first display sticks, a second keeps the first time, and it survives sanitize.
+  const s1 = ctx.santaAdventSignStamp(null, at(12, 10, 12));
+  assert.equal(s1.signShown, at(12, 10, 12));
+  const s2 = ctx.santaAdventSignStamp(s1, at(12, 12, 12));
+  assert.equal(s2.signShown, at(12, 10, 12), "second stamp keeps the first");
+  assert.equal(ctx.santaAdventState(s2, new Date(at(12, 20, 12))).signShown, at(12, 10, 12), "sanitize keeps the stamp");
+  assert.equal(ctx.santaAdventSignStamp(null, at(1, 5, 12, 2027)), null, "no stamp outside December");
+  const adventSrc = read("content/advent.js");
+  assert.match(adventSrc, /santa-advent-sign-shown/, "the content script reports the first display");
+  assert.match(adventSrc, /!fakeNow && !state\(\)\?\.signShown/, "a Try-it preview does not spend the offer");
   assert.equal(vm.runInContext("SANTA_ADVENT_SHOWN_MAX", ctx), 5, "the pile still shows at most 5");
   const stage = read("content/stage.js"), advent = read("content/advent.js");
   assert.match(stage, /\.advent-sign \{[^}]*pointer-events: none/, "the sign itself never blocks a click");
@@ -578,5 +590,37 @@ test("v5 worker: the sign's button opens everything in one write and stamps noth
   assert.deepEqual([...local.santaAdvent.unopened], []);
   assert.equal(Object.keys(local.santaAdvent.opened).length, 14);
   const bad = await new Promise((resolve) => listener({ type: "santa-advent-open-all" }, { frameId: 0 }, resolve));
+  assert.equal(bad.ok, false, "only from a tab");
+});
+
+test("v6 worker: the sign-shown report stamps the one-time offer once and keeps the first time", async () => {
+  const local = { santaInstalledAt: at(12, 15, 9) };
+  let listener;
+  const fakeNow = at(12, 15, 12);
+  const ctx = {
+    Date: class extends Date { static now() { return fakeNow; } },
+    importScripts: (p) => vm.runInContext(read(p), ctx),
+    chrome: {
+      action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+      alarms: { clear() {}, create() {}, onAlarm: { addListener() {} } },
+      storage: {
+        sync: { get: (d, cb) => (cb ? cb(d) : Promise.resolve(d)) },
+        session: { get: () => Promise.resolve({}), set: () => Promise.resolve() },
+        local: { get(d, cb) { const out = { ...d }; for (const k of Object.keys(d)) if (k in local) out[k] = local[k]; return cb ? cb(out) : Promise.resolve(out); }, set(o) { Object.assign(local, o); return Promise.resolve(); }, remove() {} },
+        onChanged: { addListener() {} },
+      },
+      runtime: { onInstalled: { addListener() {} }, onStartup: { addListener() {} }, onMessage: { addListener: (fn) => { listener = fn; } } },
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(read("background.js"), ctx);
+  const r1 = await new Promise((resolve) => listener({ type: "santa-advent-sign-shown" }, { tab: { id: 1 }, frameId: 0 }, resolve));
+  assert.equal(r1.ok, true);
+  assert.equal(local.santaAdvent.signShown, fakeNow);
+  local.santaAdvent.signShown = at(12, 14, 9); // an earlier first display
+  const r2 = await new Promise((resolve) => listener({ type: "santa-advent-sign-shown" }, { tab: { id: 1 }, frameId: 0 }, resolve));
+  assert.equal(r2.ok, true);
+  assert.equal(local.santaAdvent.signShown, at(12, 14, 9), "the first display's time is kept");
+  const bad = await new Promise((resolve) => listener({ type: "santa-advent-sign-shown" }, { frameId: 0 }, resolve));
   assert.equal(bad.ok, false, "only from a tab");
 });

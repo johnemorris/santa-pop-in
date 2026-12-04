@@ -179,6 +179,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     });
     return true;
   }
+  if (msg?.type === "santa-advent-sign-shown") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      try {
+        const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+        const s = santaAdventSignStamp(old, Date.now());
+        if (s) await saveAdvent(s, Date.now());
+        reply({ ok: Boolean(s) });
+      } catch { reply({ ok: false }); }
+    });
+    return true;
+  }
   if (msg?.type === "santa-advent-place") {
     if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
     appearanceQueue = appearanceQueue.then(async () => {
