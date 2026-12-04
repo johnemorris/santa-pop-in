@@ -158,3 +158,56 @@ test("aborted blower cleanup cannot clear the replacement blower's ownership", a
   assert.equal(nozzle, null);
   assert.equal(fades, 0, "Abort never starts a new melting timer");
 });
+
+test("blizzard companion clouds fit the window and new flake shapes mix in", () => {
+  const ctx = vm.createContext({ setTimeout, clearTimeout, chrome: { runtime: { getURL: (s) => s } },
+    window: { addEventListener() {}, innerWidth: 1000, innerHeight: 800 }, Float32Array });
+  vm.runInContext(["settings.js", "content/core.js", "content/stage.js", "content/acts.js", "content/snow.js"].map(read).join("\n"), ctx);
+  const get = (n) => vm.runInContext(n, ctx);
+  const layout = get("companionLayout"), offset = get("companionOffset"), pick = get("pickFlakeKind");
+  const CLOUD_RATES = get("CLOUD_RATES"), BLIZZARD_LEVEL = get("BLIZZARD_LEVEL");
+
+  // Only real blizzards: never a light flurry from a double or triple click.
+  assert.ok(BLIZZARD_LEVEL > 3 && BLIZZARD_LEVEL < CLOUD_RATES.length);
+  // Narrow windows get fewer, closer companions; wide ones two.
+  assert.equal(layout(1280).count, 2);
+  assert.equal(layout(500).count, 1);
+  assert.equal(layout(360).count, 0);
+  assert.ok(layout(500).spread <= layout(1280).spread);
+  // Companions stay on screen, and tuck in behind (never in front of) a cloud at the edge.
+  const W = 1000, cw = 120, comp = cw * get("COMPANION_SCALE");
+  for (const left of [-200, -60, 0, 40, 300, 820, 900, 1100]) {
+    for (const side of [-1, 1]) {
+      const dx = offset(side, 110, left, W);
+      assert.ok(side < 0 ? dx <= 0 && dx >= -110 : dx >= 0 && dx <= 110, `offset stays on its own side (${left}, ${side})`);
+      const x = left + (cw - comp) / 2 + dx;
+      if (left >= 0 && left + cw <= W) assert.ok(x >= 0 && x + comp <= W, `on screen at ${left}, side ${side}`);
+    }
+  }
+  assert.equal(offset(-1, 110, 400, W), -110);
+  assert.equal(offset(1, 110, 400, W), 110);
+
+  // Flake mix: all five kinds appear, and blizzards carry more plates and clumps.
+  const share = (heavy) => {
+    const n = [0, 0, 0, 0, 0];
+    for (let i = 0; i < 1000; i++) n[pick(heavy, i / 1000)]++;
+    return n;
+  };
+  const light = share(false), heavy = share(true);
+  assert.ok(light.every((k) => k > 0) && heavy.every((k) => k > 0));
+  assert.ok(heavy[3] + heavy[4] > light[3] + light[4]);
+  assert.ok(light[0] + light[1] + light[2] > 700, "the classic crystals still lead in light snow");
+  assert.equal(get("FLAKE_KINDS"), 5);
+  assert.ok(get("MAX_FLAKES") <= 700, "flake cap holds across every cloud");
+});
+
+test("wind gust through the pines is rare and follows the frequency slider", () => {
+  const ctx = vm.createContext({ setTimeout, clearTimeout, chrome: { runtime: { getURL: (s) => s } },
+    document: { addEventListener() {} }, window: { addEventListener() {}, innerWidth: 1000, innerHeight: 800 } });
+  vm.runInContext(["settings.js", "content/core.js", "content/decor.js"].map(read).join("\n"), ctx);
+  const delay = vm.runInContext("gustDelay", ctx), MIN = vm.runInContext("GUST_MIN_MS", ctx);
+  assert.ok(MIN >= 3 * 60 * 1000, "never more often than every few minutes");
+  for (const f of [1, 2, 3, 4, 5]) for (const r of [0, 0.5, 1]) assert.ok(delay(f, r) >= MIN);
+  assert.ok(delay(1, 0.5) > delay(3, 0.5) && delay(3, 0.5) > delay(5, 0.5), "busier slider, more frequent gusts");
+  assert.ok(delay(5, 0) <= 6 * 60 * 1000);
+});
