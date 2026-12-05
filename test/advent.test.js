@@ -180,7 +180,7 @@ test("worker hands out the advent present with an approved appearance, records o
   assert.deepEqual([...r.pos], [0.4, 0.5]);
   assert.deepEqual([...local.santaAdvent.pos[4]], [0.4, 0.5]);
   r = await send({ type: "santa-advent-place", day: 4, x: 0.98, y: 0.5 });
-  assert.ok(r.pos[0] < 0.7, "a drop off the visible cone snaps back onto it");
+  assert.ok(r.pos[0] < 0.8 && ctx.santaAdventOnCone(r.pos[0], r.pos[1], 0.05), "a drop off the visible cone snaps back onto it");
   assert.equal((await send({ type: "santa-advent-place", day: 3, x: 0.4, y: 0.5 })).ok, false, "an unopened day can't be placed");
   assert.equal((await send({ type: "santa-advent-place", day: 4, x: 0.4, y: 0.5 }, { frameId: 0 })).ok, false, "only page tabs");
 
@@ -353,7 +353,7 @@ test("advent snapping: drops on the visible cone stay put, anything else snaps t
   const W = 281, H = 420;
   const cone = vm.runInContext("SANTA_ADVENT_CONE", ctx).map((p) => [...p]);
   const edgeX = vm.runInContext("SANTA_ADVENT_EDGE_X", ctx);
-  assert.equal(edgeX, 209, "the screen's right edge cuts the widest boughs 25% in from their right end");
+  assert.equal(edgeX, 268.84, "the screen's right edge leaves the widest boughs almost wholly on screen (3% past the edge)");
   assert.ok(cone.every(([x]) => x <= edgeX - 14), "the whole cone (and a whole ornament on it) is on screen");
   const snap = (x, y) => [...ctx.santaAdventSnap(x / W, y / H)].map((v, i) => +(v * [W, H][i]).toFixed(1));
   // Inside: unchanged.
@@ -361,11 +361,17 @@ test("advent snapping: drops on the visible cone stay put, anything else snaps t
   assert.deepEqual(snap(60, 320), [60, 320]);
   // Below the cone: straight up to its base.
   assert.deepEqual(snap(120, 400), [120, 330]);
-  // Off the right (the part of the tree that is off screen): back in at the cut.
+  // Off the right: onto the right edge, nearest point (perpendicular foot).
+  const [A, B, C] = cone;
   const r = snap(270, 280);
-  assert.ok(Math.abs(r[0] - cone[2][0]) < 0.2 && Math.abs(r[1] - 280) < 0.2, `cut at ${r}`);
+  const onAC = Math.abs((C[0] - A[0]) * (r[1] - A[1]) - (C[1] - A[1]) * (r[0] - A[0])) / Math.hypot(C[0] - A[0], C[1] - A[1]);
+  assert.ok(onAC < 0.3, "lands on the right edge");
+  const rd = Math.hypot(r[0] - 270, r[1] - 280);
+  for (let t = 0; t <= 1; t += 0.01) {
+    const q = [A[0] + (C[0] - A[0]) * t, A[1] + (C[1] - A[1]) * t];
+    assert.ok(Math.hypot(q[0] - 270, q[1] - 280) >= rd - 0.3, "nearest point");
+  }
   // Off the left: onto the left edge, nearest point (perpendicular foot).
-  const [A, , , B] = cone;
   const l = snap(10, 150);
   const onAB = Math.abs((B[0] - A[0]) * (l[1] - A[1]) - (B[1] - A[1]) * (l[0] - A[0])) / Math.hypot(B[0] - A[0], B[1] - A[1]);
   assert.ok(onAB < 0.3, "lands on the left edge");
@@ -501,7 +507,12 @@ test("v5 jokes: only the current day's present shows the joke card; older (misse
   assert.match(advent, /const older = !santaAdventShowsJoke\(day, now\(\)\)/, "openPresent asks the rule");
   assert.match(advent, /joke: !older/, "the reveal gets no card for an older box");
   assert.match(advent, /carryAway\(p, ctl\.signal, older\)/, "and a quick elf");
-  assert.match(advent, /const speed = quick \? 640 : 300/, "the quick elf runs about twice as fast");
+  assert.match(advent, /const speed = quick \? 340 : 175/, "the quick elf hurries about twice as fast, both at a stroll");
+  assert.match(advent, /Math\.abs\(d\) \/ 220/, "the sign elf drags slowly too");
+  assert.match(advent, /ADVENT_TREE_SHARE = 0\.5/, "the tree stands half the window tall");
+  assert.match(advent, /ADVENT_TREE_MIN = 220/, "with a 220px floor for short windows");
+  assert.match(advent, /advent-bank/, "the tree is planted in a snow bank");
+  assert.match(read("content/stage.js"), /\.advent-bank \{[^}]*width: 152%/, "the bank is wider than the tree");
 });
 
 test("v5 sign: the magic sign is a one-time offer, out only with more than 5 unopened presents and only before its first display", () => {
@@ -526,6 +537,7 @@ test("v5 sign: the magic sign is a one-time offer, out only with more than 5 uno
   assert.match(stage, /\.advent-sign \{[^}]*pointer-events: none/, "the sign itself never blocks a click");
   assert.match(stage, /\.advent-sign \.as-btn \{[^}]*pointer-events: auto/, "only its button does");
   assert.match(advent, /Push to magically open all gifts/);
+  assert.match(advent, /minLeft - 24/, "the sign is never wider than the room left of the pile");
   assert.match(advent, /const ADVENT_PILE_MAX = SANTA_ADVENT_SHOWN_MAX/);
   assert.doesNotMatch(advent, /new Audio|fetch\(|XMLHttpRequest/, "no sounds, no network");
 });

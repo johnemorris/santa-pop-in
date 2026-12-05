@@ -1,6 +1,6 @@
 // Santa Pop-In content script: the Advent calendar. The advent tree is its own pine at the right
-// edge of the window (1/3 of the window tall, 25% of its widest boughs off screen), in front of
-// everything else Santa draws. Once a day from Dec 1 to Dec 24 Santa walks out and sets a wrapped
+// edge of the window (1/2 of the window tall, almost wholly on screen, planted in a snow bank),
+// in front of everything else Santa draws. Once a day from Dec 1 to Dec 24 Santa walks out and sets a wrapped
 // present down under it. Unopened presents stay there, piling up for missed days, until they are
 // clicked. Opening one shows a joke on a card and lifts out that day's ornament, which the user
 // drags onto the tree, anywhere on its visible cone, and can move again later; then an elf carries
@@ -666,7 +666,8 @@ function adventReveal(day, ctx) {
 }
 
 // ------------------------------------------------------------------- module
-const ADVENT_TREE_MIN = 180; // px: the tree's least height, so tiny windows still have a usable tree
+const ADVENT_TREE_MIN = 220; // px: the tree's least height, so tiny windows still have a usable tree
+const ADVENT_TREE_SHARE = 0.5; // the tree stands this share of the window tall
 const ADVENT_TREE_MAX_SHARE = 0.6; // ...but never more than this share of a very short window
 const ADVENT_PRESENT_MIN_F = 0.8; // px per unit: presents never get smaller (their numerals stay >= 14px and fit)
 
@@ -733,18 +734,19 @@ const Advent = (() => {
     return Boolean(day) && !s.opened[day] && !s.shown[day];
   }
 
-  // ------- where the tree stands: 1/3 of the window tall (at least ADVENT_TREE_MIN), at the right
-  // edge with 25% of its widest boughs off screen (screen edge = image x SANTA_ADVENT_EDGE_X).
+  // ------- where the tree stands: 1/2 of the window tall (at least ADVENT_TREE_MIN), at the right
+  // edge almost wholly on screen (screen edge = image x SANTA_ADVENT_EDGE_X), planted in its
+  // snow bank.
   function treeBox() {
     const vh = window.innerHeight;
     const vw = document.documentElement.clientWidth || window.innerWidth;
-    const th = Math.round(Math.min(vh * ADVENT_TREE_MAX_SHARE, Math.max(ADVENT_TREE_MIN, vh / 3)));
+    const th = Math.round(Math.min(vh * ADVENT_TREE_MAX_SHARE, Math.max(ADVENT_TREE_MIN, vh * ADVENT_TREE_SHARE)));
     const ki = th / SANTA_ADVENT_ART.h; // px per image px
     const width = SANTA_ADVENT_ART.w * ki;
     const left = vw - SANTA_ADVENT_EDGE_X * ki;
     const u = width / 200; // px per present unit (a tree is 200 units wide)
-    // The presents: a pile as wide as the tree, all on screen, so with the tree's right part off
-    // screen it spills a little to the left of the tree's foot.
+    // The presents: a pile as wide as the tree, all on screen, gathered at the tree's foot on
+    // the snow bank.
     const span = Math.min(200, (vw - 8) / u);
     const pileLeft = Math.max(4, Math.min(left, vw - 4 - span * u));
     return { left, width, height: th, ki, k: u, u, vw, vh, span, pileLeft, top: vh + 6 - th };
@@ -765,6 +767,17 @@ const Advent = (() => {
     treeWrap?.remove();
     treeWrap = el("div", { className: "advent-tree" }, layer);
     el("img", { className: "tree-img", src: url("images/pine.webp"), alt: "" }, treeWrap);
+    // The snow bank the tree stands in: a soft mound over the trunk's foot, wider than the tree
+    // so the presents gather on it. It fades with the tree; the presents (drawn later, in front)
+    // never do.
+    const bank = el("div", { className: "advent-bank", "aria-hidden": "true" }, treeWrap);
+    bank.innerHTML = `<svg viewBox="0 0 300 64" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="advbank" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef6fd"/><stop offset="1" stop-color="#d7e8f6"/></linearGradient></defs>
+      <ellipse cx="150" cy="60" rx="146" ry="7" fill="rgba(70,110,160,.16)"/>
+      <path d="M2 64 C26 40 62 27 102 29 C124 20 176 20 198 29 C238 27 274 40 298 64 Z" fill="url(#advbank)"/>
+      <path d="M30 48 C70 32 110 27 150 27 C190 27 230 32 270 48" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity=".9"/>
+      <circle cx="74" cy="42" r="1.8" fill="#ffffff"/><circle cx="128" cy="34" r="1.4" fill="#ffffff"/><circle cx="188" cy="36" r="1.8" fill="#ffffff"/><circle cx="232" cy="46" r="1.3" fill="#ffffff"/>
+    </svg>`;
     const svgNode = (cls) => {
       const n = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       n.setAttribute("class", cls);
@@ -1138,7 +1151,7 @@ const Advent = (() => {
     const boxCx = r.left + p.art.ox * k;
     const t = treeBox();
     const borrowed = Ledges.borrowElf();
-    const hgt = Math.round(Math.max(58, Math.min(112, t.height * 0.32)) * borrowed.who.size);
+    const hgt = Math.round(Math.max(58, Math.min(150, t.height * 0.32)) * borrowed.who.size);
     const sprite = Ledges.carrierSprite(borrowed.who, hgt);
     const { box, face, wid } = sprite;
     const W = window.innerWidth;
@@ -1148,9 +1161,9 @@ const Advent = (() => {
     // The body is at 24% of the sprite's width facing right (76% facing left: the rest is broom room).
     const standLeft = boxCx - wid * 0.76; // facing left, body centered on the box
     const from = W + 12;
-    const speed = quick ? 640 : 300; // px/s (an older box: the elf dashes in and out)
-    const ms = (d) => Math.max(quick ? 160 : 250, (Math.abs(d) / speed) * 1000);
-    if (quick) sprite.face.style.setProperty("--beat", "0.22s");
+    const speed = quick ? 340 : 175; // px/s (an older box: the elf still hurries, but at a stroll)
+    const ms = (d) => Math.max(quick ? 260 : 400, (Math.abs(d) / speed) * 1000);
+    sprite.face.style.setProperty("--beat", `${(borrowed.who.beat * (quick ? 0.62 : 0.88)).toFixed(2)}s`);
     try {
       face.style.transform = "scaleX(-1)";
       await played(box.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${standLeft}px)` }],
@@ -1160,9 +1173,9 @@ const Advent = (() => {
       box.classList.add("still");
       const lift = { x: 0, y: -(hgt * 1.02) };
       await played(p.node.animate([{ transform: "none" }, { transform: `translate(${lift.x}px,${lift.y}px) rotate(-4deg)` }],
-        { duration: quick ? 200 : 380, easing: "ease-out", fill: "forwards" }), signal);
+        { duration: quick ? 300 : 520, easing: "ease-out", fill: "forwards" }), signal);
       if (signal.aborted) return;
-      await sleep(quick ? 40 : 120, signal);
+      await sleep(quick ? 80 : 180, signal);
       // Turn round and run off the right edge with it.
       box.classList.remove("still");
       face.style.transform = "";
@@ -1410,13 +1423,14 @@ const Advent = (() => {
   // 5 or fewer are left. Elves off: it fades. A Try-it preview shows it without stamping.
   function signBox() {
     const t = treeBox();
-    const W = Math.round(Math.max(124, Math.min(180, t.height * 0.6))), H = Math.round(W * 0.8);
     let minLeft = Infinity;
     for (const p of pile.values()) {
       const r = p.node.firstElementChild?.getBoundingClientRect();
       if (r?.width) minLeft = Math.min(minLeft, r.left);
     }
     if (!Number.isFinite(minLeft)) minLeft = t.pileLeft;
+    // Never wider than the room left of the pile, so the sign never covers a present.
+    const W = Math.round(Math.max(104, Math.min(180, t.height * 0.6, minLeft - 24))), H = Math.round(W * 0.8);
     const left = Math.max(6, Math.round(minLeft - 16 - W));
     return { W, H, left, bottom: 2, t };
   }
@@ -1452,15 +1466,16 @@ const Advent = (() => {
   async function elfDragSign(sg, away) {
     const b = sg.box, t = b.t;
     const borrowed = Ledges.borrowElf();
-    const hgt = Math.round(Math.max(58, Math.min(112, t.height * 0.32)) * borrowed.who.size);
+    const hgt = Math.round(Math.max(58, Math.min(150, t.height * 0.32)) * borrowed.who.size);
     const sprite = Ledges.carrierSprite(borrowed.who, hgt);
+    sprite.face.style.setProperty("--beat", `${(borrowed.who.beat * 0.88).toFixed(2)}s`);
     const { box, face, wid, nearArm, farArm } = sprite;
     nearArm.style.transform = "rotate(150deg)";
     farArm.style.transform = "rotate(165deg)";
     box.style.left = "0px";
     box.style.top = `${Math.round(window.innerHeight - b.bottom - hgt + 2)}px`;
     const off = -wid - b.W - 30; // fully off the left edge
-    const ms = (d) => Math.max(300, (Math.abs(d) / 380) * 1000);
+    const ms = (d) => Math.max(450, (Math.abs(d) / 220) * 1000); // a slow drag, not a dash
     try {
       if (!away) {
         // Facing right, body (24% of the sprite) just past the sign's right edge, arms back on it.

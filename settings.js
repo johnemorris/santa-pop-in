@@ -106,28 +106,36 @@ const SANTA_ADVENT_SLOTS = 23; // ordinary ornament slots 0..22; slot 23 is the 
 const SANTA_ADVENT_STAR_DAY = 24;
 const SANTA_ADVENT_STAR_SLOT = SANTA_ADVENT_SLOTS;
 
-// The advent tree is the pine art (281 x 420 image px), 1/3 of the window tall, standing at the
-// right edge with 25% of its widest part (the bottom boughs, image x 5..277) off screen: the
-// screen's right edge is at image x 209 whatever the size. Ornament hooks go on the visible part of
-// the cone: a triangle a little inside the needle tips (apex just under the tip, base above the
-// lowest boughs), cut off far enough inside the screen edge that a whole ornament shows.
+// The advent tree is the pine art (281 x 420 image px), 1/2 of the window tall, standing at the
+// right edge almost wholly on screen: only 3% of its widest part (the bottom boughs, image
+// x 5..277) passes the screen's right edge, which sits at image x 268.84 whatever the size.
+// Ornament hooks go on the visible part of the cone: a triangle a little inside the needle tips
+// (apex just under the tip, base above the lowest boughs), clipped far enough inside the screen
+// edge that a whole ornament shows.
 const SANTA_ADVENT_ART = { w: 281, h: 420 };
 const SANTA_ADVENT_WIDEST = [5, 277]; // image x of the widest boughs
-const SANTA_ADVENT_OFF = 0.25; // share of the widest part past the right edge of the screen
-const SANTA_ADVENT_EDGE_X = SANTA_ADVENT_WIDEST[0] + (1 - SANTA_ADVENT_OFF) * (SANTA_ADVENT_WIDEST[1] - SANTA_ADVENT_WIDEST[0]); // 209
+const SANTA_ADVENT_OFF = 0.03; // share of the widest part past the right edge of the screen
+const SANTA_ADVENT_EDGE_X = SANTA_ADVENT_WIDEST[0] + (1 - SANTA_ADVENT_OFF) * (SANTA_ADVENT_WIDEST[1] - SANTA_ADVENT_WIDEST[0]); // 268.84
 const SANTA_ADVENT_FULL_CONE = [[138, 34], [30, 330], [246, 330]]; // image px: apex, base left, base right
-const SANTA_ADVENT_CONE = (() => { // the visible cone, a convex polygon (clockwise on screen)
+const SANTA_ADVENT_CONE = (() => { // the visible cone: the full cone clipped to x <= EDGE_X - 15
   const xr = SANTA_ADVENT_EDGE_X - 15; // an ornament is ~28 image px wide: keep it all in view
-  const [A, B, C] = SANTA_ADVENT_FULL_CONE;
-  const y = A[1] + ((xr - A[0]) / (C[0] - A[0])) * (C[1] - A[1]);
-  return [A, [xr, +y.toFixed(2)], [xr, C[1]], B];
+  const poly = SANTA_ADVENT_FULL_CONE, out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    if (a[0] <= xr) out.push(a);
+    if ((a[0] <= xr) !== (b[0] <= xr)) {
+      const t = (xr - a[0]) / (b[0] - a[0]);
+      out.push([xr, a[1] + (b[1] - a[1]) * t]);
+    }
+  }
+  return out.map(([x, y]) => [+x.toFixed(2), +y.toFixed(2)]);
 })();
 // Default spot for each slot (image px, the hook point), spread over the visible cone and ordered so each
 // new ornament lands in the most open spot. Slot 23 is the treetop: the star's alone.
 const SANTA_ADVENT_SLOT_XY = [
-  [138, 146], [45, 306], [194, 306], [104, 226], [138, 66], [194, 226], [134, 306], [160, 266],
-  [118, 106], [122, 186], [59, 266], [187, 186], [158, 106], [103, 146], [173, 146], [93, 266],
-  [194, 266], [89, 186], [127, 266], [154, 186], [74, 226], [134, 226], [164, 226],
+  [138, 146], [47, 306], [229, 306], [107, 226], [138, 66], [200, 226], [138, 306], [177, 266],
+  [120, 106], [122, 186], [61, 266], [185, 186], [156, 106], [105, 146], [171, 146], [99, 266],
+  [215, 266], [91, 186], [138, 266], [154, 186], [76, 226], [138, 226], [169, 226],
   [138, 34], // slot 23: the treetop (the cone's apex), for the Dec 24 star alone
 ];
 const santaAdventRound = (n) => Math.round(n * 10000) / 10000;

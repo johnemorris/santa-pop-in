@@ -227,10 +227,14 @@ const CSS = `
   .tree-img { height: 100%; width: auto; display: block; }
   /* Advent: its own tree at the right edge, in front of everything else on the stage (decor,
      snow, Santa, elves). It never catches a click; only the presents, the opened ornament and the
-     placed ornaments do. Size and position are set from advent.js (1/3 of the window tall). */
+     placed ornaments do. Size and position are set from advent.js (1/2 of the window tall,
+     almost wholly on screen, standing in its snow bank). */
   .advent-tree { position: fixed; bottom: -6px; z-index: 30; pointer-events: none; opacity: 1;
                  filter: drop-shadow(0 2px 4px rgba(30,50,70,.18)); transition: opacity .3s ease, filter .3s ease; }
   .advent-tree .tree-img { width: 100%; height: 100%; }
+  .advent-bank { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+                 width: 152%; height: 13%; pointer-events: none; }
+  .advent-bank svg { width: 100%; height: 100%; display: block; overflow: visible; }
   .advent-tree.faded { opacity: .16; filter: blur(1.5px) saturate(.6); }
   svg.advent-lights, svg.advent-orns { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
   svg.advent-orns { filter: drop-shadow(0 1px 1.5px rgba(20,30,40,.35)); touch-action: none; }
