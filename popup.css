@@ -67,3 +67,6 @@ footer a { text-decoration: none; }
 [hidden] { display: none !important; }
 .acts label.sub { padding-left: 22px; }
 .acts label.dim { opacity: .5; }
+
+
+.advent-toggle { font-size: 14px; }
