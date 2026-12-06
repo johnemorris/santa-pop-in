@@ -193,15 +193,28 @@ const CSS = `
   .elfbox .elf-face img { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
   .elfbox .elf-face img.body { position: relative; display: block; }
   .elfbox .elf-face img.arms { transform-origin: 24% 50%; animation: elfBroom var(--beat, .56s) ease-in-out infinite; }
-  .elfbox .elf-face img.leg { left: -8%; transform-origin: 37% 75%; animation: elfStride var(--beat, .56s) ease-in-out infinite; }
+  .elfbox .elf-face { animation: elfBob calc(var(--beat, .56s) / 2) ease-in-out infinite; }
+  .elfbox .elf.trick .elf-face { animation: none; }
+  .elfbox .elf-face img.leg { left: -8%; transform-origin: 37% 75%; animation: elfStride var(--beat, .56s) linear infinite; }
   .elfbox .elf-face img.leg.far { left: -17%; filter: brightness(.78); animation-delay: calc(var(--beat, .56s) / -2); }
   @keyframes elfBroom {
     0%, 100% { transform: translate(-7%, 1%) rotate(-6deg); }
     50%      { transform: translate(7%, -1%) rotate(6deg); }
   }
+  /* One leg's gait: planted and sweeping back at ground speed (0-50%), then lifting and
+     swinging through (50-100%). The far leg runs half a cycle behind. --beat is matched to
+     the elf's ground speed (Ledges.beatFor) so the planted foot travels with the ground
+     instead of sliding under the body. */
   @keyframes elfStride {
-    0%, 100% { transform: rotate(-4deg); }
-    50%      { transform: rotate(26deg); }
+    0%   { transform: rotate(24deg) translateY(0); }
+    50%  { transform: rotate(-24deg) translateY(0); }
+    62%  { transform: rotate(-14deg) translateY(-5%); }
+    82%  { transform: rotate(12deg) translateY(-6%); }
+    100% { transform: rotate(24deg) translateY(0); }
+  }
+  @keyframes elfBob {
+    0%, 100% { translate: 0 0; }
+    50%      { translate: 0 -2.2%; }
   }
   .pilehit { position: fixed; bottom: 0; pointer-events: auto; cursor: pointer; z-index: 1; }
   .decor { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
@@ -265,7 +278,9 @@ const CSS = `
   /* In the hand: a soft drop shadow below and a warm glow around it. */
   .advent-orn.dragging { filter: drop-shadow(0 0 6px rgba(255,214,90,.9)) drop-shadow(0 10px 8px rgba(20,30,50,.35)); }
   .elfbox.advent-carrier { overflow: visible; z-index: 39; }
-  .elfbox.advent-carrier .elf.trick img.leg { animation: elfStride var(--beat, .36s) ease-in-out infinite !important; }
+  .elfbox.advent-carrier .elf.trick .elf-face { animation: elfBob calc(var(--beat, .5s) / 2) ease-in-out infinite; }
+  .elfbox.advent-carrier .elf.trick img.leg { animation: elfStride var(--beat, .5s) linear infinite !important; }
+  .elfbox.advent-carrier.still .elf.trick .elf-face { animation: none; }
   .elfbox.advent-carrier.still .elf.trick img.leg { animation: none !important; }
   .advent-orn.waiting .advent-bob { animation: advBob 1.8s ease-in-out infinite; transform-origin: 0 0; }
   .advent-orn.waiting:hover { filter: drop-shadow(0 0 8px rgba(255,214,90,.95)) drop-shadow(0 3px 5px rgba(20,30,50,.3)); }

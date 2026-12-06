@@ -729,6 +729,7 @@ const Ledges = (() => {
       }
       // One elf does the whole card in about 4-5 seconds; each has its own pace.
       const speed = Math.max(95, Math.abs(x1 - x0) / 4.6) * who.speed * (0.9 + Math.random() * 0.2);
+      face.style.setProperty("--beat", `${beatFor(speed, hgt, who)}s`);
       let last = performance.now();
       await new Promise((resolve) => {
         const step = (now) => {
@@ -790,6 +791,14 @@ const Ledges = (() => {
 
   // Lend an elf from the pool to another act (the Advent box carrier), so no more than three
   // elves are ever out; when all three are busy sweeping, a look-alike of one of them runs anyway.
+  // The stride beat that plants the feet: one full leg cycle covers two steps of about a
+  // quarter of the elf's height each, so the beat follows from the ground speed. Every
+  // walking elf (sweep, box carrier, sign drag) takes its beat from here.
+  function beatFor(speed, hgt, who) {
+    const base = (0.5 * hgt) / Math.max(20, Math.abs(speed));
+    const mine = who?.beat ? base * (who.beat / 0.56) : base;
+    return +Math.max(0.28, Math.min(0.95, mine)).toFixed(2);
+  }
   function borrowElf() {
     const ids = [...free];
     if (!ids.length) return { id: -1, who: ELVES[Math.floor(Math.random() * ELVES.length)], g: gen };
@@ -808,14 +817,15 @@ const Ledges = (() => {
     const wid = Math.round(hgt * ELF_RATIO);
     const box = el("div", { className: "elfbox advent-carrier", style: `width:${wid}px;height:${hgt}px;` });
     const elf = el("div", { className: "elf trick", style: `width:${wid}px;` }, box);
-    const face = el("div", { className: "elf-face", style: `--beat:${(who.beat * 0.62).toFixed(2)}s;` }, elf);
+    const face = el("div", { className: "elf-face", style: `--beat:${beatFor(110, hgt, who)}s;` }, elf);
     for (const [part, cls] of [["leg", "leg far"], ["leg", "leg"], ["body", "body"]]) {
       el("img", { src: url(`images/${who.kid}-${part}.webp`), alt: "", className: cls }, face);
     }
     const nearArm = trickArm(face, who, true);
     const farArm = trickArm(face, who, false);
-    nearArm.style.transform = "rotate(-70deg)";
-    farArm.style.transform = "rotate(-110deg)";
+    // Arms start low and reaching; the carrier raises them onto the box as it lifts it.
+    nearArm.style.transform = "rotate(-15deg)";
+    farArm.style.transform = "rotate(-35deg)";
     return { box, elf, face, wid, hgt, nearArm, farArm };
   }
 
@@ -831,5 +841,5 @@ const Ledges = (() => {
     list = [];
   }
 
-  return { frame, catchFlake, draw, any, busy, sweepAll, clear, borrowElf, returnElf, carrierSprite };
+  return { frame, catchFlake, draw, any, busy, sweepAll, clear, borrowElf, returnElf, carrierSprite, beatFor };
 })();

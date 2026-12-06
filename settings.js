@@ -82,6 +82,11 @@ const SANTA_TIP_URL = "https://ko-fi.com/jem6com";
 const SANTA_REVIEW_URL = "https://chromewebstore.google.com/detail/santa-pop-in/gakhblepkjfbehjcmddijolcmhhjdaoh/reviews";
 // One-time review ask: 5 days after install, 2 days after an update for people who already had Santa.
 const SANTA_REVIEW_DAYS = { install: 5, update: 2 };
+// One-time sign announcing the sister extension Jingle Jinx (cross-promotion, same store and
+// developer): 3 days after install or update, December only, never on the same appearance as
+// the review ask or an advent delivery, and never while the advent magic sign is out.
+const SANTA_JINGLE_URL = "https://chromewebstore.google.com/detail/leebbhclncnnphdampckcfmhpkhdekkp";
+const SANTA_JINGLE_DAYS = 3;
 const SANTA_BRAND_URL = "https://jem6.com/extensions/santa-pop-in";
 
 // ------------------------------------------------------------ advent calendar
@@ -96,9 +101,9 @@ const SANTA_BRAND_URL = "https://jem6.com/extensions/santa-pop-in";
 // (0..1 across, 0..1 down the 281 x 420 pine art); the user drags ornaments wherever they like on
 // the cone. The Dec 24 star is always at the treetop and locked there. "hung" is the default slot
 // an ornament got when it was opened (its position until the user drops it somewhere).
-// "pile" is where each waiting present sits under the tree ({h: home}, {c: 1} front and center,
-// or {on: day} stacked on another present), assigned once when the present is first placed and
-// kept until it is opened, so opening one present never moves another.
+// "pile" is where each waiting present sits under the tree ({h: home} or {c: 1} front and
+// center — five definite spots), assigned once when the present is first placed (the closest
+// spot free) and kept until it is opened, so opening one present never moves another.
 // "unopened" is a snapshot of the presents still waiting, written with every change.
 // "shown" marks the day Santa delivered a present; "santaInstalledAt" (also local) is when the
 // extension was installed (a new install still gets every missed present back to Dec 1).
@@ -273,9 +278,9 @@ function santaAdventSignStamp(state, now = Date.now()) {
   return s;
 }
 
-// A pile-spot map worth keeping: days 1-24, each spot a home (0-3), front and center, or stacked
-// on another day. One present per home and per center; anything else is dropped, and the layout
-// simply places that present afresh.
+// A pile-spot map worth keeping: days 1-24, each spot one of the five definite spots (a home
+// 0-3, or front and center). One present per spot; anything else is dropped, and the layout
+// simply places that present afresh in the closest spot free.
 function santaAdventPileSpotsClean(spots) {
   const out = {};
   if (!spots || typeof spots !== "object") return out;
@@ -287,7 +292,6 @@ function santaAdventPileSpotsClean(spots) {
     if (!s || typeof s !== "object") continue;
     if (s.c === 1 && !center) { out[d] = { c: 1 }; center = true; }
     else if (Number.isInteger(s.h) && s.h >= 0 && s.h <= 3 && !homes.has(s.h)) { out[d] = { h: s.h }; homes.add(s.h); }
-    else if (Number.isInteger(s.on) && s.on >= 1 && s.on <= SANTA_ADVENT_DAYS && s.on !== d) out[d] = { on: s.on };
   }
   return out;
 }
