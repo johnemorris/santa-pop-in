@@ -1,5 +1,7 @@
 # SANTA-20261206-CODEX-01 — Comprehensive Independent Code Audit and Final Production Release Acceptance
 
+**Current candidate: v1.6.4**, containing the authorized Blizzard integration. See [BLIZZARD-INTEGRATION.md](BLIZZARD-INTEGRATION.md) for current validation, package identity, readiness and owner gates. The remaining sections below preserve the historical **v1.6.3** audit; their unmerged-Blizzard and publication-status statements describe that earlier checkpoint. Its source/report remain recoverable at `codex-validated-v1.6.3` / `codex/final-release-20261206`, its ZIP is preserved, and copied acceptance evidence is in `dist/audit-v1.6.3/`.
+
 Audit date: December 6, 2026, America/New_York. Repository: `/Users/mojo/repos/Extensions/santa-walker`. Remote: `https://github.com/johnemorris/santa-pop-in.git`.
 
 ## 1. Executive summary

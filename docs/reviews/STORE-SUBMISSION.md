@@ -1,6 +1,6 @@
-# Chrome Web Store owner handoff — 1.6.3
+# Chrome Web Store owner handoff — 1.6.4
 
-Prepared December 6, 2026. This document is ready for review; **nothing was uploaded, submitted, pushed or deployed**. Publish the privacy amendments before submitting the ZIP.
+Prepared December 6, 2026. This document is ready for review; **nothing was uploaded, submitted, pushed or deployed**. Muse is independently publishing the previously prepared privacy amendments. Verify that publication before submitting the ZIP. Blizzard adds no storage, permissions, network requests or developer data collection, so it requires no additional privacy wording.
 
 ## Listing fields
 
@@ -14,9 +14,9 @@ Santa Pop-In brings a tiny animated Santa and a Christmas scene to your browser.
 
 During December, an Advent tree keeps your presents and ornaments together. Santa delivers a present each day from December 1–24, and missed days wait under the tree. Open today's present for a joke and an ornament, drag ornaments onto the tree, and keep decorating through December. The December 24 star belongs at the top and lights the tree. When more than five presents are waiting, a one-time magic sign offers to open them together. Santa has a Christmas greeting on December 25.
 
-A passing cloud brings snow. Click once to dismiss it, or several times for a heavier storm. Snow can settle on page cards, and elves sweep it away with an occasional cartwheel, flip or hop. Santa's leaf blower clears the snow at the bottom. His sleigh visits include lounging, a handstand, an elf passenger and a playful role swap with the reindeer.
+A passing cloud brings snow in five shapes, including broad plate stars and soft clumps. Click the main cloud once to dismiss it, or click several times for a heavier storm. At blizzard intensity, smaller companion clouds emerge a few seconds apart, with darker, bluer shading and their own snowfall. Narrow windows use fewer companions. One click on the main cloud sends the whole bank away. Snow can settle on page cards, and elves sweep it away with an occasional cartwheel, flip or hop. Santa's leaf blower clears the snow at the bottom. His sleigh visits include lounging, a handstand, an elf passenger and a playful role swap with the reindeer.
 
-Optional decorations include window lights in four palettes with twinkle, chase or steady modes, garland, wreaths and snowy pines. Soft sounds are optional and off by default.
+Optional decorations include window lights in four palettes with twinkle, chase or steady modes, garland, wreaths and snowy pines. With the corner pines enabled, an occasional silent wind gust gently sways their branches and lifts loose powder. Gusts follow the frequency setting, remain at least four minutes apart, and respect reduced-motion preferences. The separate Advent tree keeps its ornaments in place. Soft sounds are optional and off by default.
 
 You choose the frequency and size, turn acts and decorations on or off, hide Advent while keeping its progress, pause Santa on a site or snooze him for an hour. Automatic moving appearances pause in hidden tabs, outside the focused window and during fullscreen content, and respect reduced-motion preferences. Decorative parts let page clicks through; presents, signs, candy canes and snow have their own small interaction areas.
 
@@ -28,7 +28,7 @@ Made by jem6: https://jem6.com/extensions/santa-pop-in
 
 ## What's new
 
-Celebrate December with an Advent tree, daily presents, jokes and ornaments you can arrange. Catch up on missed gifts, place the Christmas Eve star to light the tree, and keep your progress across tabs and restarts. Enjoy smoother elf walks and an optional one-time introduction to Jingle Jinx. This update also improves review-link behavior, animation cancellation, settings recovery and cleanup when Santa is paused or disabled.
+Celebrate December with an Advent tree, daily presents, jokes and ornaments you can arrange. Catch up on missed gifts, place the Christmas Eve star to light the tree, and keep your progress across tabs and restarts. Enjoy richer blizzards with staggered companion clouds, five snowflake shapes and blue-grey cloud shading. Optional corner pines catch rare, silent wind gusts. Smoother elf walks, the optional one-time Jingle Jinx introduction and the validated review-link, cancellation, settings and cleanup improvements are retained.
 
 ## Privacy Practices and permissions
 
@@ -45,7 +45,7 @@ No developer dashboard session was available or inspected. Owner actions:
 
 ## Screenshots and artwork
 
-Keep accurate existing Santa/elf images and replace/add a final Advent screenshot. Evidence PNGs in `dist/audit/` show the actual extension at 1280×800; review the chosen screenshot for cropping and readability before upload. The automated-popup screenshot uses the real popup HTML in a tab, so use an owner toolbar capture if the store screenshot needs the toolbar frame. Keep the existing correctly sized 440×280 promotional artwork only if it accurately represents the release. `images/icon128.png` is 128×128. The misleadingly named `images/icon512.png` is 128×128 and is not a 512-pixel store asset.
+Keep accurate existing Santa/elf images, add a final Advent screenshot and consider a new companion-cloud blizzard screenshot. New acceptance evidence is in `dist/blizzard-audit/`; historical 1.6.3 evidence remains in `dist/audit-v1.6.3/`. Evidence PNGs in `dist/audit/` show the actual extension at 1280×800; review the chosen screenshot for cropping and readability before upload. The automated-popup screenshot uses the real popup HTML in a tab, so use an owner toolbar capture if the store screenshot needs the toolbar frame. Keep the existing correctly sized 440×280 promotional artwork only if it accurately represents the release. `images/icon128.png` is 128×128. The misleadingly named `images/icon512.png` is 128×128 and is not a 512-pixel store asset.
 
 Store requirements and policy references, accessed December 6, 2026: [Listing requirements](https://developer.chrome.com/docs/webstore/program-policies/listing-requirements), [Supplying images](https://developer.chrome.com/docs/webstore/images), [Privacy](https://developer.chrome.com/docs/webstore/program-policies/privacy), [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use), [Ads](https://developer.chrome.com/docs/webstore/program-policies/ads).
 
