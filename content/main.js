@@ -64,13 +64,17 @@ const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 
 let waitingForFocus = false;
 let reviewNext = false; // the worker hands out the one-time review ask with an approval
-function mayShow() {
+let adventNext = null; // ...and the day's advent present
+// The Advent module (content/advent.js); absent in some unit-test sandboxes.
+const advent = () => (typeof Advent === "undefined" ? null : Advent);
+function mayShow(wantAdvent = false) {
   const [lo] = FREQ_MINUTES[settings.santaFreq] || FREQ_MINUTES[3];
   return new Promise((res) => {
     try {
-      chrome.runtime.sendMessage({ type: "santa-may-show", gapMs: lo * 60 * 1000 * 0.8 }, (r) => {
+      chrome.runtime.sendMessage({ type: "santa-may-show", gapMs: lo * 60 * 1000 * 0.8, advent: wantAdvent }, (r) => {
         if (chrome.runtime.lastError) return res(false);
         reviewNext = Boolean(r?.review);
+        adventNext = r?.advent?.day ? r.advent : null;
         res(Boolean(r?.ok));
       });
     } catch (e) {
@@ -90,15 +94,24 @@ async function fire() {
   }
   waitingForFocus = false;
   const quiet = document.fullscreenElement || reducedMotion?.matches || current;
-  const act = quiet ? null : pickAct();
-  if (act && (await mayShow())) {
+  const wantAdvent = !quiet && Boolean(advent()?.wantsPresent());
+  const act = quiet ? null : pickAct() || (wantAdvent ? "advent" : null);
+  // Today's present travels with Santa: keep it out of the pile until he has set it down.
+  if (act && wantAdvent) advent()?.holdToday();
+  const ok = act && (await mayShow(wantAdvent));
+  if (ok) {
     // The worker can reply after a disable, pause, focus change, or summon.
     if (epoch !== scheduleEpoch || !isActiveHere() || current ||
         document.visibilityState !== "visible" || !document.hasFocus() ||
-        document.fullscreenElement || reducedMotion?.matches) return;
-    await run(reviewNext ? "review" : act);
+        document.fullscreenElement || reducedMotion?.matches) {
+      if (wantAdvent) advent()?.setNext(null);
+      return;
+    }
+    if (wantAdvent) advent()?.setNext(adventNext);
+    await run(reviewNext ? "review" : adventNext ? "advent" : act);
     return;
   }
+  if (act && wantAdvent) advent()?.setNext(null);
   if (epoch === scheduleEpoch && isActiveHere()) schedule();
 }
 
@@ -112,6 +125,7 @@ function resume() {
     remaining = rand(2, 5) * 1000;
   }
   Decor.render();
+  advent()?.restore();
   if (!timerId && !current) armTimer();
 }
 
@@ -156,6 +170,7 @@ function stopAll() {
   for (const rec of [...activeCanes]) rec.cleanup();
   Sound.stop();
   Snow.clear();
+  advent()?.hide();
   Decor.clear();
   host?.remove();
   host = root = layer = null;
@@ -170,7 +185,7 @@ document.addEventListener("fullscreenchange", () => {
   if (document.fullscreenElement) { pauseTimer(); stopAll(); }
   else resume();
 });
-window.addEventListener("pagehide", () => { pauseTimer(); stopAll(); });
+window.addEventListener("pagehide", () => { pauseTimer(); advent()?.forget(); stopAll(); });
 window.addEventListener("pageshow", resume);
 
 // ---------------------------------------------------------------- settings
@@ -202,9 +217,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
   load(() => {
     armSnoozeWake();
     if (!settings.santaSound) Sound.stop();
+    advent()?.settingsChanged();
     const nowActive = isActiveHere();
     if (!nowActive) return stopAll();
     Decor.render();
+    advent()?.restore();
     if (!wasActive || oldFreq !== settings.santaFreq) schedule();
   });
 });
@@ -219,6 +236,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   } else if (msg.act === "cane") {
     ensureStage();
     dropCane(rand(window.innerWidth * 0.25, window.innerWidth * 0.75), rand(60, 140));
+  } else if (msg.act === "advent" && advent()) {
+    advent().summon(msg.now); // msg.now: an optional date to preview (tests, screenshots)
+    run("advent");
   } else if (Object.hasOwn(ACTS, msg.act)) {
     run(msg.act);
   }

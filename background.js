@@ -32,6 +32,8 @@ function refreshBadge() {
 
 chrome.runtime.onInstalled.addListener((details) => {
   refreshBadge();
+  tidyAdvent();
+  stampInstall(details?.reason);
   // Start the clock for the one-time review ask (never restarted once set).
   const days = SANTA_REVIEW_DAYS[details?.reason];
   if (!days) return;
@@ -40,7 +42,17 @@ chrome.runtime.onInstalled.addListener((details) => {
     chrome.storage.local.set({ santaReview: { after: Date.now() + days * 864e5, done: false } });
   });
 });
-chrome.runtime.onStartup?.addListener(refreshBadge);
+chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); stampInstall("startup"); });
+
+// When Santa was installed (kept for reference: a new install still gets every missed advent
+// present back to Dec 1). Set once. A fresh install stamps now; an older install (updated, or already
+// running) has no known date, so it is stamped 1 ("before this season") and gets the whole advent.
+function stampInstall(reason) {
+  chrome.storage.local.get({ [SANTA_INSTALLED_KEY]: 0 }, (d) => {
+    if (chrome.runtime.lastError || Number(d?.[SANTA_INSTALLED_KEY])) return;
+    chrome.storage.local.set({ [SANTA_INSTALLED_KEY]: reason === "install" ? Date.now() : 1 });
+  });
+}
 chrome.alarms?.onAlarm.addListener((alarm) => {
   if (alarm.name === SNOOZE_ALARM) refreshBadge();
 });
@@ -66,6 +78,76 @@ async function claimReview(now) {
   }
 }
 
+// The day's advent delivery (or the Christmas wave) rides on an approved appearance too (never with the review ask).
+// Every advent write also stamps the presents still waiting under the tree (state.unopened).
+async function saveAdvent(state, now) {
+  try {
+    const { [SANTA_INSTALLED_KEY]: inst = 0 } = await chrome.storage.local.get({ [SANTA_INSTALLED_KEY]: 0 });
+    state.unopened = santaAdventPile(state, new Date(now), inst);
+  } catch {}
+  await chrome.storage.local.set({ [SANTA_ADVENT_KEY]: state });
+}
+
+async function claimAdvent(now) {
+  try {
+    const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+    const { state, day, deliver, wave } = santaAdventClaim(old, now);
+    if (!day) return null;
+    await saveAdvent(state, now);
+    return { day, deliver, wave };
+  } catch {
+    return null;
+  }
+}
+
+async function openAdvent(now, day) {
+  try {
+    const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+    const res = santaAdventOpen(old, now, day);
+    if (!res) return null;
+    await saveAdvent(res.state, now);
+    return { slot: res.slot, pos: res.pos };
+  } catch {
+    return null;
+  }
+}
+
+// The user dropped an ornament on the tree (or moved one): store where, snapped onto the cone.
+async function placeAdvent(now, day, x, y) {
+  try {
+    const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+    const res = santaAdventPlace(old, now, day, x, y);
+    if (!res) return null;
+    await saveAdvent(res.state, now);
+    return { pos: res.pos, locked: res.locked };
+  } catch {
+    return null;
+  }
+}
+
+// The magic sign was pressed: open every waiting present, each ornament to its default spot.
+async function openAllAdvent(now) {
+  try {
+    const { [SANTA_ADVENT_KEY]: old = null, [SANTA_INSTALLED_KEY]: inst = 0 } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null, [SANTA_INSTALLED_KEY]: 0 });
+    const res = santaAdventOpenAll(old, now, inst);
+    if (!res) return null;
+    await saveAdvent(res.state, now);
+    return { days: res.days, pos: res.pos };
+  } catch {
+    return null;
+  }
+}
+
+// After December the ornaments come down: drop last season's state.
+function tidyAdvent() {
+  chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null }, (d) => {
+    if (chrome.runtime.lastError || !d[SANTA_ADVENT_KEY]) return;
+    const now = new Date();
+    const s = d[SANTA_ADVENT_KEY];
+    if (!santaAdventSeason(now) || s.year !== now.getFullYear()) chrome.storage.local.remove(SANTA_ADVENT_KEY);
+  });
+}
+
 let appearanceQueue = Promise.resolve();
 let caneQueue = Promise.resolve();
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -78,6 +160,42 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         await chrome.storage.sync.set({ santaCanesCaught: count });
         reply({ ok: true, count });
       } catch { reply({ ok: false }); }
+    });
+    return true;
+  }
+  if (msg?.type === "santa-advent-open") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      const r = await openAdvent(Date.now(), msg.day);
+      reply(r == null ? { ok: false } : { ok: true, slot: r.slot, pos: r.pos });
+    });
+    return true;
+  }
+  if (msg?.type === "santa-advent-open-all") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      const r = await openAllAdvent(Date.now());
+      reply(r == null ? { ok: false } : { ok: true, days: r.days, pos: r.pos });
+    });
+    return true;
+  }
+  if (msg?.type === "santa-advent-sign-shown") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      try {
+        const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+        const s = santaAdventSignStamp(old, Date.now());
+        if (s) await saveAdvent(s, Date.now());
+        reply({ ok: Boolean(s) });
+      } catch { reply({ ok: false }); }
+    });
+    return true;
+  }
+  if (msg?.type === "santa-advent-place") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      const r = await placeAdvent(Date.now(), msg.day, msg.x, msg.y);
+      reply(r == null ? { ok: false } : { ok: true, pos: r.pos, locked: r.locked });
     });
     return true;
   }
@@ -95,7 +213,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const now = Date.now();
       if (now - santaLastShown < (msg.gapMs || 0)) return reply({ ok: false });
       await chrome.storage.session.set({ santaLastShown: now });
-      reply({ ok: true, review: await claimReview(now) });
+      const review = await claimReview(now);
+      const advent = !review && msg.advent ? await claimAdvent(now) : null;
+      reply({ ok: true, review, advent });
     } catch {
       reply({ ok: false });
     }

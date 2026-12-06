@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Santa Pop-In: Christmas Santa Animation",
   "description": "A tiny Santa animation for Chrome: Santa pops in, snow falls, Christmas countdown, lights & garland. Free, no ads, no tracking.",
-  "version": "1.5.6",
+  "version": "1.6.0",
   "minimum_chrome_version": "102",
   "permissions": [
     "storage",
@@ -32,6 +32,7 @@
         "content/snow.js",
         "content/ledges.js",
         "content/decor.js",
+        "content/advent.js",
         "content/main.js"
       ],
       "css": [

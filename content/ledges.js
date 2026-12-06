@@ -788,6 +788,37 @@ const Ledges = (() => {
     }
   }
 
+  // Lend an elf from the pool to another act (the Advent box carrier), so no more than three
+  // elves are ever out; when all three are busy sweeping, a look-alike of one of them runs anyway.
+  function borrowElf() {
+    const ids = [...free];
+    if (!ids.length) return { id: -1, who: ELVES[Math.floor(Math.random() * ELVES.length)], g: gen };
+    const id = ids[Math.floor(Math.random() * ids.length)];
+    free.delete(id);
+    return { id, who: ELVES[id], g: gen };
+  }
+  function returnElf(b) {
+    if (!b || b.id < 0 || b.g !== gen) return;
+    free.add(b.id);
+    pump();
+  }
+  // The elf sprite (legs, body) with its broom arm clipped off and two free arms, inside an
+  // .elfbox of the given height. Faces right; arms point straight up to carry something overhead.
+  function carrierSprite(who, hgt) {
+    const wid = Math.round(hgt * ELF_RATIO);
+    const box = el("div", { className: "elfbox advent-carrier", style: `width:${wid}px;height:${hgt}px;` });
+    const elf = el("div", { className: "elf trick", style: `width:${wid}px;` }, box);
+    const face = el("div", { className: "elf-face", style: `--beat:${(who.beat * 0.62).toFixed(2)}s;` }, elf);
+    for (const [part, cls] of [["leg", "leg far"], ["leg", "leg"], ["body", "body"]]) {
+      el("img", { src: url(`images/${who.kid}-${part}.webp`), alt: "", className: cls }, face);
+    }
+    const nearArm = trickArm(face, who, true);
+    const farArm = trickArm(face, who, false);
+    nearArm.style.transform = "rotate(-70deg)";
+    farArm.style.transform = "rotate(-110deg)";
+    return { box, elf, face, wid, hgt, nearArm, farArm };
+  }
+
   function clear() {
     gen++;
     sweeps = 0;
@@ -800,5 +831,5 @@ const Ledges = (() => {
     list = [];
   }
 
-  return { frame, catchFlake, draw, any, busy, sweepAll, clear };
+  return { frame, catchFlake, draw, any, busy, sweepAll, clear, borrowElf, returnElf, carrierSprite };
 })();

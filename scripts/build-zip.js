@@ -9,7 +9,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json")));
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json")));
 if (pkg.version !== manifest.version) throw new Error("Package and manifest versions must match");
 const files = [...new Set([
-  "manifest.json", "settings.js", "popup.js", "popup.css", "sounds/CREDITS.md",
+  "manifest.json", "settings.js", "popup.js", "popup.css", "sounds/CREDITS.md", "fonts/PlayfairDisplay-BoldItalic-subset.woff", "fonts/OFL.txt",
   manifest.background.service_worker, manifest.action.default_popup,
   ...Object.values(manifest.icons), "images/jem6-mark.svg",
   ...manifest.content_scripts.flatMap(({ js, css }) => [...js, ...css]),

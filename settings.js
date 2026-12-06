@@ -20,6 +20,7 @@ const SANTA_DEFAULTS = {
     blower: true,
     cardSnow: true,
     elves: true,
+    advent: true, // Advent calendar: a present a day, Dec 1–24
   },
   santaDecor: {
     lights: false,
@@ -60,6 +61,14 @@ function mergeSantaSettings(data = {}) {
   };
 }
 
+// The popup header's countdown: "21 days until Christmas", "Christmas Eve!", "Merry Christmas!".
+function santaCountdownText(now = new Date()) {
+  const days = santaDaysUntilChristmas(now);
+  if (days === 0) return "Merry Christmas!";
+  if (days === 1) return "Christmas Eve!";
+  return `${days} days until Christmas`;
+}
+
 // Accurate local calendar days until Dec 25 based on the browser's clock.
 function santaDaysUntilChristmas(now = new Date()) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -74,3 +83,295 @@ const SANTA_REVIEW_URL = "https://chromewebstore.google.com/detail/santa-pop-in/
 // One-time review ask: 5 days after install, 2 days after an update for people who already had Santa.
 const SANTA_REVIEW_DAYS = { install: 5, update: 2 };
 const SANTA_BRAND_URL = "https://jem6.com/extensions/santa-pop-in";
+
+// ------------------------------------------------------------ advent calendar
+// One present a day from Dec 1 to Dec 24 (local time): 24 presents. Days 1-23 each hold an
+// ornament; Dec 24 holds the star, which only ever goes on top of the tree. Dec 25 brings no
+// present, just Santa's "Merry Christmas!" wave. The tree keeps its ornaments through Dec 31.
+// Unopened presents stay under the tree (and pile up for missed days) until they are clicked.
+// State (chrome.storage.local "santaAdvent"), keyed by day:
+//   { v: 1, year, opened: {day: ts}, hung: {day: slot}, pos: {day: [x, y]}, shown: {day: ts}, waved: ts,
+//     unopened: [day, ...] }
+// "pos" is where each ornament hangs, as its hook point normalized to the advent tree's box
+// (0..1 across, 0..1 down the 281 x 420 pine art); the user drags ornaments wherever they like on
+// the cone. The Dec 24 star is always at the treetop and locked there. "hung" is the default slot
+// an ornament got when it was opened (its position until the user drops it somewhere).
+// "unopened" is a snapshot of the presents still waiting, written with every change.
+// "shown" marks the day Santa delivered a present; "santaInstalledAt" (also local) is when the
+// extension was installed (a new install still gets every missed present back to Dec 1).
+const SANTA_ADVENT_KEY = "santaAdvent";
+const SANTA_INSTALLED_KEY = "santaInstalledAt";
+const SANTA_ADVENT_DAYS = 24; // presents: Dec 1..24
+const SANTA_ADVENT_SLOTS = 23; // ordinary ornament slots 0..22; slot 23 is the treetop, for the star alone
+const SANTA_ADVENT_STAR_DAY = 24;
+const SANTA_ADVENT_STAR_SLOT = SANTA_ADVENT_SLOTS;
+
+// The advent tree is the pine art (281 x 420 image px), 1/2 of the window tall, standing at the
+// right edge almost wholly on screen: only 3% of its widest part (the bottom boughs, image
+// x 5..277) passes the screen's right edge, which sits at image x 268.84 whatever the size.
+// Ornament hooks go on the visible part of the cone: a triangle a little inside the needle tips
+// (apex just under the tip, base above the lowest boughs), clipped far enough inside the screen
+// edge that a whole ornament shows.
+const SANTA_ADVENT_ART = { w: 281, h: 420 };
+const SANTA_ADVENT_WIDEST = [5, 277]; // image x of the widest boughs
+const SANTA_ADVENT_OFF = 0.03; // share of the widest part past the right edge of the screen
+const SANTA_ADVENT_EDGE_X = SANTA_ADVENT_WIDEST[0] + (1 - SANTA_ADVENT_OFF) * (SANTA_ADVENT_WIDEST[1] - SANTA_ADVENT_WIDEST[0]); // 268.84
+const SANTA_ADVENT_FULL_CONE = [[138, 34], [30, 330], [246, 330]]; // image px: apex, base left, base right
+const SANTA_ADVENT_CONE = (() => { // the visible cone: the full cone clipped to x <= EDGE_X - 15
+  const xr = SANTA_ADVENT_EDGE_X - 15; // an ornament is ~28 image px wide: keep it all in view
+  const poly = SANTA_ADVENT_FULL_CONE, out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    if (a[0] <= xr) out.push(a);
+    if ((a[0] <= xr) !== (b[0] <= xr)) {
+      const t = (xr - a[0]) / (b[0] - a[0]);
+      out.push([xr, a[1] + (b[1] - a[1]) * t]);
+    }
+  }
+  return out.map(([x, y]) => [+x.toFixed(2), +y.toFixed(2)]);
+})();
+// Default spot for each slot (image px, the hook point), spread over the visible cone and ordered so each
+// new ornament lands in the most open spot. Slot 23 is the treetop: the star's alone.
+const SANTA_ADVENT_SLOT_XY = [
+  [138, 146], [47, 306], [229, 306], [107, 226], [138, 66], [200, 226], [138, 306], [177, 266],
+  [120, 106], [122, 186], [61, 266], [185, 186], [156, 106], [105, 146], [171, 146], [99, 266],
+  [215, 266], [91, 186], [138, 266], [154, 186], [76, 226], [138, 226], [169, 226],
+  [138, 34], // slot 23: the treetop (the cone's apex), for the Dec 24 star alone
+];
+const santaAdventRound = (n) => Math.round(n * 10000) / 10000;
+// The star's place, normalized: the cone's apex. It never moves.
+const SANTA_ADVENT_STAR_POS = [santaAdventRound(138 / 281), santaAdventRound(34 / 420)];
+
+// Snap a normalized point (x, y in the tree's box) to the nearest point on the cone (itself when
+// it is already on the cone). The math is done in image px, so the tree's aspect is respected.
+function santaAdventSnap(nx, ny) {
+  const W = SANTA_ADVENT_ART.w, H = SANTA_ADVENT_ART.h;
+  const px = Number(nx) * W, py = Number(ny) * H;
+  if (!Number.isFinite(px) || !Number.isFinite(py)) return null;
+  const poly = SANTA_ADVENT_CONE, n = poly.length;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const P = [px, py];
+  let pos = false, neg = false;
+  for (let i = 0; i < n; i++) {
+    const c = cross(poly[i], poly[(i + 1) % n], P);
+    if (c > 0) pos = true;
+    if (c < 0) neg = true;
+  }
+  let best = P;
+  if (pos && neg) { // outside: the closest point on the outline
+    let bd = Infinity;
+    for (let i = 0; i < n; i++) {
+      const a = poly[i], b = poly[(i + 1) % n];
+      const vx = b[0] - a[0], vy = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / (vx * vx + vy * vy)));
+      const q = [a[0] + vx * t, a[1] + vy * t];
+      const d = Math.hypot(px - q[0], py - q[1]);
+      if (d < bd) { bd = d; best = q; }
+    }
+    if (bd < 0.1) best = P; // on the outline already (to rounding): keep it, so snapping is stable
+  }
+  return [santaAdventRound(best[0] / W), santaAdventRound(best[1] / H)];
+}
+
+// Is a normalized point on the cone (within eps image px)?
+function santaAdventOnCone(nx, ny, eps = 0.01) {
+  const s = santaAdventSnap(nx, ny);
+  return Boolean(s) && Math.hypot((s[0] - nx) * SANTA_ADVENT_ART.w, (s[1] - ny) * SANTA_ADVENT_ART.h) <= eps;
+}
+
+// The default position of a slot, normalized and on the cone (the star: the apex).
+function santaAdventSlotPos(slot) {
+  if (Number(slot) === SANTA_ADVENT_STAR_SLOT) return [...SANTA_ADVENT_STAR_POS];
+  const xy = SANTA_ADVENT_SLOT_XY[Number(slot)] || SANTA_ADVENT_SLOT_XY[0];
+  return santaAdventSnap(xy[0] / SANTA_ADVENT_ART.w, xy[1] / SANTA_ADVENT_ART.h);
+}
+
+// Where a day's ornament is on the tree, normalized: where the user put it, else its slot's spot.
+// The star is always on the apex. null: not on the tree.
+function santaAdventPos(state, day) {
+  day = Number(day);
+  if (!state || state.hung?.[day] == null) return null;
+  if (day === SANTA_ADVENT_STAR_DAY) return [...SANTA_ADVENT_STAR_POS];
+  const p = state.pos?.[day];
+  if (Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) return santaAdventSnap(p[0], p[1]);
+  return santaAdventSlotPos(state.hung[day]);
+}
+
+// Advent day 1..24 for a local date, else 0 (Dec 25 has no present).
+function santaAdventDay(now = new Date()) {
+  return now.getMonth() === 11 && now.getDate() <= SANTA_ADVENT_DAYS ? now.getDate() : 0;
+}
+
+// Christmas Day: no present, Santa waves once.
+function santaAdventChristmas(now = new Date()) {
+  return now.getMonth() === 11 && now.getDate() === 25;
+}
+
+// The tree (and its ornaments) stays up all of December.
+function santaAdventSeason(now = new Date()) {
+  return now.getMonth() === 11;
+}
+
+// Short countdown from an advent day: "21 days", "Christmas Eve!", "Merry Christmas!".
+function santaAdventTag(day) {
+  const left = 25 - day;
+  if (left <= 0) return "Merry Christmas!";
+  if (left === 1) return "Christmas Eve!";
+  return `${left} days`;
+}
+
+// This December's state, or a fresh one. Anything from another year, or outside December, is dropped.
+function santaAdventState(state, now = new Date()) {
+  if (!santaAdventSeason(now)) return null;
+  const year = now.getFullYear();
+  if (state && state.v === 1 && state.year === year) {
+    const pos = {};
+    for (const [d, p] of Object.entries(state.pos || {})) {
+      if (Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(Number(n)))) pos[d] = [Number(p[0]), Number(p[1])];
+    }
+    const out = { v: 1, year, opened: { ...(state.opened || {}) }, hung: { ...(state.hung || {}) }, pos, shown: { ...(state.shown || {}) }, waved: Number(state.waved) || 0, signShown: Number(state.signShown) || 0 };
+    if (Array.isArray(state.unopened)) out.unopened = state.unopened.map(Number).filter(Number.isInteger);
+    return out;
+  }
+  return { v: 1, year, opened: {}, hung: {}, pos: {}, shown: {}, waved: 0, signShown: 0 };
+}
+
+// First advent day this install can have: always Dec 1. A new install catches up on every missed
+// present back to Dec 1 (they stack up under the tree); only a stamp from a later year (a clock
+// that was wrong) gives nothing this season.
+function santaAdventFirstDay(installedAt, now = new Date()) {
+  const t = Number(installedAt);
+  if (t > 1 && new Date(t).getFullYear() > now.getFullYear()) return 99;
+  return 1;
+}
+
+// Only the current day's present shows the joke card; an older (missed) box goes straight to its
+// ornament. Pure: day is the present's day, now the date it is opened.
+function santaAdventShowsJoke(day, now = new Date()) {
+  const today = santaAdventDay(now instanceof Date ? now : new Date(now));
+  return Boolean(today) && Number(day) === today;
+}
+
+// The magic sign ("Push to magically open all gifts") is a one-time offer: it comes out the
+// first time more presents wait than the pile shows (5), and never again after that first
+// display (state.signShown stamps it), whether it was pushed or ignored.
+const SANTA_ADVENT_SHOWN_MAX = 5;
+function santaAdventSignWanted(unopened, signShown = 0) {
+  return Number(unopened) > SANTA_ADVENT_SHOWN_MAX && !Number(signShown);
+}
+
+// Stamp the sign's one display. Returns the state to save, or null outside the season; a second
+// stamp keeps the first one's time.
+function santaAdventSignStamp(state, now = Date.now()) {
+  const s = santaAdventState(state, new Date(now));
+  if (!s) return null;
+  if (!s.signShown) s.signShown = now;
+  return s;
+}
+
+// The unopened presents under the tree, oldest first. Missed days (before today, back to Dec 1,
+// new installs too) are there on their own; today's appears once Santa has delivered it.
+// After Dec 24 the unopened ones stay until they are opened (through Dec 31).
+function santaAdventPile(state, now = new Date(), installedAt = 0) {
+  const date = now instanceof Date ? now : new Date(now);
+  const s = santaAdventState(state, date);
+  if (!s) return [];
+  const today = date.getDate();
+  const last = Math.min(today, SANTA_ADVENT_DAYS);
+  const out = [];
+  for (let d = santaAdventFirstDay(installedAt, date); d <= last; d++) {
+    if (s.opened[d]) continue;
+    if (d === today && !s.shown[d]) continue;
+    out.push(d);
+  }
+  return out;
+}
+
+// Hand out today's delivery: the first approved appearance of a new day, Santa walks the
+// present out (deliver). On Dec 25 he comes out once to wave. Returns { state, day, deliver, wave };
+// day 0 = nothing. Unopened presents need no claim: they draw on every page from the state.
+function santaAdventClaim(state, now = Date.now()) {
+  const date = new Date(now);
+  const s = santaAdventState(state, date);
+  const none = { state: s, day: 0, deliver: false, wave: false };
+  if (!s) return none;
+  if (santaAdventChristmas(date)) {
+    if (s.waved) return none;
+    s.waved = now;
+    return { state: s, day: 25, deliver: false, wave: true };
+  }
+  const day = santaAdventDay(date);
+  if (!day || s.opened[day] || s.shown[day]) return none;
+  s.shown[day] = now;
+  return { state: s, day, deliver: true, wave: false };
+}
+
+// Where a day's ornament hangs: the Dec 24 star always on the treetop slot (and nothing else
+// ever there); every other day the first open ordinary slot (slots are ordered to spread out).
+function santaAdventSlot(hung, day) {
+  if (Number(day) === SANTA_ADVENT_STAR_DAY) return SANTA_ADVENT_STAR_SLOT;
+  const taken = new Set(Object.values(hung || {}).map(Number));
+  for (let i = 0; i < SANTA_ADVENT_SLOTS; i++) if (!taken.has(i)) return i;
+  return (day - 1) % SANTA_ADVENT_SLOTS;
+}
+
+// Open a day's present (today's, or an earlier missed one, through Dec 31): records it and gives
+// the ornament a default spot (so it is kept even if the page is left before the user places it).
+// Returns { state, slot, pos } or null when that day can't be opened. Opening twice keeps the spot.
+function santaAdventOpen(state, now, day) {
+  const date = new Date(now);
+  if (!santaAdventSeason(date)) return null;
+  const last = Math.min(date.getDate(), SANTA_ADVENT_DAYS);
+  day = Number(day);
+  if (!Number.isInteger(day) || day < 1 || day > last) return null;
+  const s = santaAdventState(state, date);
+  let slot = s.hung[day] == null ? null : Number(s.hung[day]);
+  // The treetop is the star's alone: repair anything else found there.
+  if (slot == null || (slot === SANTA_ADVENT_STAR_SLOT) !== (day === SANTA_ADVENT_STAR_DAY) || slot > SANTA_ADVENT_STAR_SLOT) {
+    delete s.hung[day];
+    slot = santaAdventSlot(s.hung, day);
+    s.hung[day] = slot;
+  }
+  if (!s.opened[day]) s.opened[day] = now;
+  if (day === SANTA_ADVENT_STAR_DAY) s.pos[day] = [...SANTA_ADVENT_STAR_POS];
+  else if (!s.pos[day]) s.pos[day] = santaAdventSlotPos(slot);
+  return { state: s, slot, pos: santaAdventPos(s, day) };
+}
+
+// Put (or move) an opened day's ornament at a normalized point on the tree: it is snapped to the
+// nearest point on the cone. The star only ever sits on the treetop and is locked there: any
+// position given for it is ignored. Returns { state, pos, locked } or null (not opened, bad input).
+function santaAdventPlace(state, now, day, nx, ny) {
+  const date = new Date(now);
+  const s = santaAdventState(state, date);
+  day = Number(day);
+  if (!s || !Number.isInteger(day) || !s.opened[day]) return null;
+  if (s.hung[day] == null) s.hung[day] = santaAdventSlot(s.hung, day);
+  if (day === SANTA_ADVENT_STAR_DAY) {
+    s.hung[day] = SANTA_ADVENT_STAR_SLOT;
+    s.pos[day] = [...SANTA_ADVENT_STAR_POS];
+    return { state: s, pos: [...SANTA_ADVENT_STAR_POS], locked: true };
+  }
+  const p = santaAdventSnap(nx, ny);
+  if (!p) return null;
+  s.pos[day] = p;
+  return { state: s, pos: p, locked: false };
+}
+
+// The magic sign: open every present waiting under the tree at once (oldest first, so the star,
+// if it is there, is last). Each ornament goes to its default spot (the star to the treetop,
+// locked); ornaments already on the tree keep theirs. Returns { state, days, pos: {day: [x, y]} }.
+function santaAdventOpenAll(state, now, installedAt = 0) {
+  const date = new Date(now);
+  let s = santaAdventState(state, date);
+  if (!s) return null;
+  const days = santaAdventPile(s, date, installedAt);
+  const pos = {};
+  for (const d of days) {
+    const r = santaAdventOpen(s, now, d);
+    if (!r) continue;
+    s = r.state;
+    pos[d] = r.pos;
+  }
+  return { state: s, days: days.filter((d) => pos[d]), pos };
+}
