@@ -348,12 +348,22 @@ async function actReview(signal) {
     signal.addEventListener("abort", done, { once: true });
     yes.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (answered) return;
       answered = true;
+      yes.disabled = no.disabled = true;
+      btns.style.pointerEvents = "none";
       window.open(SANTA_REVIEW_URL, "_blank", "noopener");
       spawnSpeechBubble(actor, "Thank you! Ho ho ho!");
       done();
     });
-    no.addEventListener("click", (e) => { e.stopPropagation(); answered = true; done(); });
+    no.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (answered) return;
+      answered = true;
+      yes.disabled = no.disabled = true;
+      btns.style.pointerEvents = "none";
+      done();
+    });
   });
   if (!signal.aborted) {
     if (answered) await sleep(900, signal).catch(() => {});
@@ -418,12 +428,22 @@ async function actJingle(signal) {
     signal.addEventListener("abort", done, { once: true });
     yes.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (answered) return;
       answered = true;
+      yes.disabled = no.disabled = true;
+      btns.style.pointerEvents = "none";
       window.open(SANTA_JINGLE_URL, "_blank", "noopener");
       spawnSpeechBubble(actor, "He's a handful! Ho ho ho!");
       done();
     });
-    no.addEventListener("click", (e) => { e.stopPropagation(); answered = true; done(); });
+    no.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (answered) return;
+      answered = true;
+      yes.disabled = no.disabled = true;
+      btns.style.pointerEvents = "none";
+      done();
+    });
   });
   if (!signal.aborted) {
     if (answered) await sleep(900, signal).catch(() => {});
