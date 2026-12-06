@@ -191,6 +191,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     });
     return true;
   }
+  if (msg?.type === "santa-advent-pile") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      try {
+        const { [SANTA_ADVENT_KEY]: old = null, [SANTA_INSTALLED_KEY]: inst = 0 } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null, [SANTA_INSTALLED_KEY]: 0 });
+        const s = santaAdventSavePile(old, msg.spots, Date.now(), inst);
+        if (s) await saveAdvent(s, Date.now());
+        reply({ ok: Boolean(s) });
+      } catch { reply({ ok: false }); }
+    });
+    return true;
+  }
   if (msg?.type === "santa-advent-place") {
     if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
     appearanceQueue = appearanceQueue.then(async () => {

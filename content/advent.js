@@ -343,97 +343,117 @@ function adventLook(day) {
 }
 
 // Spots under the tree, in tree units (x from the tree's left edge, y up from the ground; s is the
-// size, z the stacking order). Today's present sits front and center; every other present has a
-// home spot picked by its day, back ones a bit higher and smaller, so they don't move around.
+// size, z the stacking order). Today's present sits front and center; every other present keeps
+// the spot it was first placed in (see adventPileLayout), back ones a bit higher and smaller.
 const ADVENT_PILE_CENTER = { cx: 100, y: 0, s: 1.06, z: 6 };
 const ADVENT_PILE_HOMES = [
   { cx: 26, y: 0, s: 0.9, z: 4 }, // front left
   { cx: 174, y: 0, s: 0.9, z: 4 }, // front right
   { cx: 60, y: 20, s: 0.8, z: 2 }, // back left
   { cx: 140, y: 20, s: 0.8, z: 2 }, // back right
-  { cx: 100, y: 22, s: 0.8, z: 1 }, // back middle: only used when nothing sits front and center
 ];
+// The home a present takes when it is first placed, by its day: five day-residues over four
+// homes, so a residue-4 present shares the back-left home and stacks on whoever is already there.
+const ADVENT_PILE_PRIMARY = [0, 1, 2, 3, 2];
 const ADVENT_PILE_MAX = SANTA_ADVENT_SHOWN_MAX; // 5 // presents shown; older ones wait out of sight until one is opened
 const ADVENT_PILE_LIP = 3.5; // how far a box's top face rises behind its lid (units)
 
-// Where each shown present goes. days: every unopened day, any order. today: the day whose
-// present sits front and center (0: none). Pure, so the same pile always lands the same way.
-// A present keeps its home spot when another one is added or opened; with 3 or more shown, one
-// rides on top of another (the smallest, on the lowest box that is wide enough).
+// Where each shown present goes. days: every unopened day, any order. today: the calendar day
+// (its present sits front and center while it waits; 0: none). prior: the spots the shown
+// presents already hold ({day: {h} | {c: 1} | {on: day}}), kept from state. A present never
+// moves once placed: opening one frees its spot and moves nothing else; a present revealed from
+// behind takes a free home or stacks on the present holding its home. The one exception is the
+// day rollover: front and center belongs to today's present, so yesterday's unopened present
+// leaves it for a home when the new day's present arrives. A stacked present whose base is
+// opened settles into the base's home. Returns the spots to keep alongside the items.
 // span: the width (units) the pile may use from the tree's left edge, 200 for the whole tree.
-function adventPileLayout(days, today, span = 200) {
+function adventPileLayout(days, today, span = 200, prior = {}) {
   const sx = span / 200; // home spots spread over the span
   const all = [...new Set(days)].sort((a, b) => a - b);
   const shown = all.slice(-ADVENT_PILE_MAX);
   const hidden = all.length - shown.length;
   const newest = shown[shown.length - 1];
   const look = new Map(shown.map((d) => [d, adventLook(d)]));
-  const spot = new Map();
-  const center = shown.includes(today) ? today : 0;
-  if (center) spot.set(center, { ...ADVENT_PILE_CENTER, cx: ADVENT_PILE_CENTER.cx * sx, home: -1 });
-  const older = shown.filter((d) => d !== center); // oldest first: older presents keep their spots
-  // Front and center is kept for today's present (also while Santa is still carrying it in), so
-  // the back-middle spot, which it would hide, is only used once today's present is opened.
-  const blocked = (h) => h === 4 && Boolean(today);
-  const taken = new Map(); // home -> day
-  let rider = null; // { day, on }
-  for (const d of older) {
-    const want = d % ADVENT_PILE_HOMES.length;
-    if (!taken.has(want) && !blocked(want)) { taken.set(want, d); spot.set(d, { ...ADVENT_PILE_HOMES[want], cx: ADVENT_PILE_HOMES[want].cx * sx, home: want }); continue; }
-    if (!rider && taken.has(want)) { rider = { day: d, on: taken.get(want) }; continue; }
-    const free = ADVENT_PILE_HOMES.map((_, i) => i).filter((i) => !taken.has(i) && !blocked(i))
-      .sort((a, b) => Math.abs(ADVENT_PILE_HOMES[a].cx - ADVENT_PILE_HOMES[want].cx) - Math.abs(ADVENT_PILE_HOMES[b].cx - ADVENT_PILE_HOMES[want].cx) || a - b)[0];
-    const h = free ?? want;
-    taken.set(h, d);
-    spot.set(d, { ...ADVENT_PILE_HOMES[h], cx: ADVENT_PILE_HOMES[h].cx * sx, home: h });
+  const spots = {};
+  const ground = new Map(); // home -> day
+  const riderOf = new Map(); // base day -> the day stacked directly on it
+  const chainTop = (d) => { let t = d; while (riderOf.has(t)) t = riderOf.get(t); return t; };
+  const putGround = (d, h) => { spots[d] = { h }; ground.set(h, d); };
+  const putRider = (d, on) => { spots[d] = { on }; riderOf.set(on, d); };
+  const priorOf = (d) => {
+    const p = prior?.[d] ?? prior?.[String(d)];
+    return p && typeof p === "object" ? p : null;
+  };
+  // The home a prior spot resolves to, following stacking links (through opened bases too).
+  const priorHome = (d, seen = new Set()) => {
+    if (seen.has(d)) return null;
+    seen.add(d);
+    const p = priorOf(d);
+    if (!p) return null;
+    if (Number.isInteger(p.h)) return p.h;
+    if (p.on) return priorHome(Number(p.on), seen);
+    return null;
+  };
+  const place = (d) => { // a present with no spot to keep: its primary home, or stacked on its holder
+    const h = ADVENT_PILE_PRIMARY[d % ADVENT_PILE_PRIMARY.length];
+    if (!ground.has(h)) putGround(d, h);
+    else putRider(d, chainTop(ground.get(h)));
+  };
+  // 1. Keep the ground spots already held (and today's front-and-center).
+  for (const d of shown) {
+    const p = priorOf(d);
+    if (p?.c && d === today) spots[d] = { c: 1 };
+    else if (Number.isInteger(p?.h) && p.h >= 0 && p.h < ADVENT_PILE_HOMES.length && !ground.has(p.h)) putGround(d, p.h);
   }
-  if (!rider && shown.length >= 3 && older.length >= 2) {
-    const area = (d) => look.get(d).w * look.get(d).h;
-    // The rider: a back box that the presents in front would mostly hide (it rises into view on
-    // top of another), or else the smallest present.
-    const span = (d) => { const sp = spot.get(d), hw = (look.get(d).w / 2 + 2) * sp.s; return [sp.cx - hw, sp.cx + hw]; };
-    const shownFrac = (d) => {
-      if (spot.get(d).home < 2) return 1;
-      const [l, r] = span(d);
-      let free = [[l, r]];
-      for (const f of shown) {
-        if (f === d || !spot.has(f) || spot.get(f).home >= 2) continue;
-        const [a, b] = span(f);
-        free = free.flatMap(([x, y]) => (b <= x || a >= y ? [[x, y]] : [[x, Math.min(y, a)], [Math.max(x, b), y]].filter(([p, q]) => q - p > 0.5)));
+  // 2. Today's present takes front and center; presents with no spot to keep are placed.
+  if (today && shown.includes(today) && !spots[today]) spots[today] = { c: 1 };
+  for (const d of shown) if (!spots[d] && !priorOf(d)?.on) place(d);
+  // 3. Stacked presents keep their stack; one whose base was opened settles into the base's home.
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (const d of shown) {
+      if (spots[d]) continue;
+      const base = Number(priorOf(d)?.on);
+      if (!base) continue;
+      if (spots[base] && !spots[base].c) { putRider(d, chainTop(base)); progress = true; continue; }
+      if (!shown.includes(base)) {
+        const h = priorHome(d);
+        if (h != null && h >= 0 && h < ADVENT_PILE_HOMES.length) {
+          if (!ground.has(h)) putGround(d, h);
+          else putRider(d, chainTop(ground.get(h)));
+          progress = true;
+        }
       }
-      return Math.max(0, ...free.map(([x, y]) => y - x)) / (r - l);
-    };
-    const hiddenMost = [...older].sort((a, b) => shownFrac(a) - shownFrac(b) || a - b)[0];
-    const r = shownFrac(hiddenMost) < 0.45 ? hiddenMost : [...older].sort((a, b) => area(a) - area(b) || b - a)[0];
-    const bases = older.filter((d) => d !== r);
-    const wide = bases.filter((d) => look.get(d).w * spot.get(d).s >= look.get(r).w * 0.8 * 0.85);
-    // A back box first: the rider then rises above the pile instead of hiding a back box behind
-    // it, and the back box's face stays as clear as before. Then the lowest.
-    const rank = (d) => (spot.get(d).home >= 2 ? 0 : 1);
-    const on = (wide.length ? wide : bases).sort((a, b) => rank(a) - rank(b) || look.get(a).h * spot.get(a).s - look.get(b).h * spot.get(b).s || a - b)[0];
-    spot.delete(r);
-    rider = { day: r, on };
+    }
   }
+  for (const d of shown) if (!spots[d]) place(d); // a dangling stack link: place afresh
   const items = [];
   const rad = (deg) => (deg * Math.PI) / 180;
   // Half the width of a present's tilted outline (units), to keep it inside the tree's footprint.
   const halfW = (L, s, tilt) => ((L.w / 2 + 2) * Math.cos(rad(tilt)) + (L.h + ADVENT_PILE_LIP) * Math.abs(Math.sin(rad(tilt)))) * s;
   const fit = (cx, hw) => Math.max(3 + hw, Math.min(span - 3 - hw, cx));
+  const byDay = new Map();
   for (const d of shown) {
-    if (rider && d === rider.day) continue;
-    const L = look.get(d), sp = spot.get(d);
-    const carries = rider && rider.on === d;
-    items.push({ day: d, cx: fit(sp.cx, halfW(L, sp.s, L.tilt)), y: sp.y, s: sp.s, z: sp.z, tilt: L.tilt, home: sp.home,
-      bow: L.bow && !carries, carries: Boolean(carries), rider: false, look: L });
+    if (spots[d].on) continue;
+    const L = look.get(d);
+    const desc = spots[d].c ? ADVENT_PILE_CENTER : ADVENT_PILE_HOMES[spots[d].h];
+    const it = { day: d, cx: fit(desc.cx * sx, halfW(L, desc.s, L.tilt)), y: desc.y, s: desc.s, z: desc.z, tilt: L.tilt,
+      home: spots[d].c ? -1 : spots[d].h, bow: L.bow && !riderOf.has(d), carries: riderOf.has(d), rider: false, look: L };
+    byDay.set(d, it);
+    items.push(it);
   }
-  if (rider) {
-    const base = items.find((it) => it.day === rider.on), L = look.get(rider.day);
+  const depth = (d) => { let n = 0, t = d; while (spots[t]?.on) { n++; t = spots[t].on; } return n; };
+  for (const d of shown.filter((x) => spots[x].on).sort((a, b) => depth(a) - depth(b) || a - b)) {
+    const base = byDay.get(spots[d].on), L = look.get(d);
     const bh = (base.look.h + ADVENT_PILE_LIP * 0.5) * base.s;
     const t = Math.max(-ADVENT_TILT_MAX, Math.min(ADVENT_TILT_MAX, base.tilt + L.tilt * 0.4));
     const s = Math.min(base.s, 0.9);
     const cx = base.cx + bh * Math.sin(rad(base.tilt)) + L.rideDx * s;
-    items.push({ day: rider.day, cx: fit(cx, halfW(L, s, t)), y: base.y + bh * Math.cos(rad(base.tilt)) - 1, s, z: base.z + 1,
-      tilt: +t.toFixed(1), home: -2, on: base.day, bow: L.bow, carries: false, rider: true, look: L });
+    const it = { day: d, cx: fit(cx, halfW(L, s, t)), y: base.y + bh * Math.cos(rad(base.tilt)) - 1, s, z: base.z + 1,
+      tilt: +t.toFixed(1), home: -2, on: base.day, bow: L.bow, carries: riderOf.has(d), rider: true, look: L };
+    byDay.set(d, it);
+    items.push(it);
   }
   // A back box's numeral goes in the widest part of its face that the front presents leave clear.
   const fronts = items.filter((it) => !it.rider && it.home <= 1);
@@ -448,7 +468,7 @@ function adventPileLayout(days, today, span = 200) {
     const best = free.sort((p, q) => q[1] - q[0] - (p[1] - p[0]))[0];
     if (best) it.nx = +(((best[0] + best[1]) / 2 - it.cx) / it.s).toFixed(1);
   }
-  return { items, hidden, newest };
+  return { items, hidden, newest, spots };
 }
 
 // The day numerals painted on the presents: Playfair Display Bold Italic lining figures (SIL Open
@@ -691,6 +711,8 @@ const Advent = (() => {
   let resizeT = null;
   let mx = -1, my = -1, hoverRaf = 0;
   let lastShown = new Set(); // days drawn in the pile last time (to reveal one that was behind)
+  let pileSpots = {}; // where each waiting present sits (state.pile, kept until it is opened)
+  let previewSpots = null; // Try-it previews keep their own spots and never store them
   let bulk = null; // open-all in progress: Set of days whose ornaments are still flying
   let sign = null; // the magic sign: { node, btn, going }
   let signDragged = false; // the elf drags the sign out once per page load
@@ -899,6 +921,16 @@ const Advent = (() => {
 
   // ------- the pile: every unopened present, tossed under the tree (see adventPileLayout), today's
   // front and center, at most 5 shown, all on screen; each carries its day's number in gold.
+  // A present keeps its spot until it is opened: the spots live in state (worker-stored), so
+  // opening one present never moves another, on this page or the next.
+  function spotsEqual(a, b) {
+    const ka = Object.keys(a || {}), kb = Object.keys(b || {});
+    if (ka.length !== kb.length) return false;
+    return ka.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+  }
+  function persistPileSpots(spots) {
+    try { chrome.runtime.sendMessage({ type: "santa-advent-pile", spots }, () => void chrome.runtime.lastError); } catch {}
+  }
   function renderPile(dropDay = 0) {
     if (bulk) return; // open-all: the boxes go when their ornaments have flown
     const days = treeWrap?.isConnected ? pileDays() : [];
@@ -906,10 +938,17 @@ const Advent = (() => {
     if (opening) return; // re-laid out when the present being opened is gone
     clearPile();
     updateSign(days.length);
-    if (!days.length) { lastShown = new Set(); return; }
-    const today = santaAdventDay(now());
+    if (!days.length) {
+      lastShown = new Set();
+      if (!fakeNow && Object.keys(pileSpots).length) { pileSpots = {}; persistPileSpots(pileSpots); }
+      if (fakeNow) previewSpots = {};
+      return;
+    }
     const t = treeBox();
-    const { items } = adventPileLayout(days, today && (days.includes(today) || hold === today) ? today : 0, t.span);
+    const prior = fakeNow ? (previewSpots ??= { ...(state()?.pile || {}) }) : pileSpots;
+    const { items, spots } = adventPileLayout(days, santaAdventDay(now()), t.span, prior);
+    if (fakeNow) previewSpots = spots;
+    else if (!spotsEqual(spots, pileSpots)) { pileSpots = spots; persistPileSpots(spots); }
     const ground = 2 + Snow.heightAt(t.pileLeft + 100 * t.u) * 0.3;
     const before = lastShown;
     for (const it of items) {
@@ -1653,7 +1692,7 @@ const Advent = (() => {
   // ------- lifecycle
   // Try-it: preview a day (msg.now fakes the date). Dec 25 previews the wave.
   function summon(at) {
-    if (Number(at)) fakeNow = Number(at);
+    if (Number(at)) { fakeNow = Number(at); previewSpots = { ...(state()?.pile || {}) }; }
     const d = now();
     const christmas = santaAdventChristmas(d);
     const day = santaAdventDay(d) || 1;
@@ -1692,12 +1731,13 @@ const Advent = (() => {
   function settingsChanged() {
     if (!on()) { preview = 0; hide(); }
   }
-  function forget() { preview = 0; fakeNow = 0; hide(); }
+  function forget() { preview = 0; fakeNow = 0; previewSpots = null; hide(); }
 
   // Placed ornaments and the pile are shared by every tab: read them, and follow changes live.
   function applyState(value) {
     const hadTree = wantsTree();
     raw = value || null;
+    if (!fakeNow) { pileSpots = { ...(state()?.pile || {}) }; previewSpots = null; }
     if (wantsTree() !== hadTree || (wantsTree() && host?.isConnected && !treeWrap?.isConnected)) sync();
     else { paintTree(); renderPile(); }
   }
