@@ -9,6 +9,7 @@ const http = require("node:http");
 const { execFileSync } = require("node:child_process");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const ROOT = path.resolve(__dirname, "..");
+const AUDIT_DIR = path.resolve(process.env.SANTA_AUDIT_DIR || path.join(ROOT, "dist/audit"));
 const EXTENSION_ROOT = path.resolve(process.env.EXTENSION_PATH || ROOT);
 const fixture = `<!doctype html><html lang="en"><title>Santa release fixture</title>
 <style>body{margin:30px;font:16px system-ui;background:#edf4ff;color:#123}#feed{max-width:900px}.card{padding:8px;border:1px solid #aab;margin:8px}input{font:inherit}</style>
@@ -25,7 +26,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
   });
   let context;
   const errors = [];
-  fs.mkdirSync(path.join(ROOT, "dist/audit"), { recursive: true });
+  fs.mkdirSync(AUDIT_DIR, { recursive: true });
   try {
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const base = `http://127.0.0.1:${server.address().port}`;
@@ -79,6 +80,41 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
     }
     const clean = () => world("stopAll()");
     await connectWorld();
+    // Read Snow's private counters with a temporary debugger breakpoint. No
+    // diagnostics API or test switch is added to the production extension.
+    async function snowSnapshot(clear = false) {
+      const lines=fs.readFileSync(path.join(EXTENSION_ROOT,'content/snow.js'),'utf8').split('\n');
+      const tick=lines.findIndex(l=>l.includes('function tick(now)'));
+      const line=clear?lines.findIndex(l=>l.includes('Ledges.clear();')):lines.findIndex((l,i)=>i>tick&&l.includes('const dt ='));
+      await cdp.send('Debugger.enable');
+      let breakpoint, timer;
+      const shot=new Promise((resolve,reject)=>{
+        timer=setTimeout(()=>reject(Error('Snow debugger snapshot timed out')),5000);
+        cdp.once('Debugger.paused',async e=>{
+          let result, error;
+          try {
+            const r=await cdp.send('Debugger.evaluateOnCallFrame',{callFrameId:e.callFrames[0].callFrameId,expression:'({flakes:flakes.length,puffs:puffs.length,emitters:emitters.length,raf:!!raf,kinds:[...new Set(flakes.map(f=>f.kind))],rates:emitters.map(e=>e.rate)})',returnByValue:true});
+            if(r.exceptionDetails)throw Error(r.exceptionDetails.text);
+            result=r.result.value;
+          }catch(e){error=e;}finally{
+            clearTimeout(timer);
+            if(breakpoint)await cdp.send('Debugger.removeBreakpoint',{breakpointId:breakpoint.breakpointId});
+            await cdp.send('Debugger.resume');
+            if(error)reject(error);else resolve(result);
+          }
+        });
+      });
+      breakpoint=await cdp.send('Debugger.setBreakpointByUrl',{lineNumber:line,url:`chrome-extension://${extensionId}/content/snow.js`});
+      const trigger=clear?world('stopAll()'):null;
+      try {const stats=await shot;await trigger;return stats;}finally{clearTimeout(timer);await cdp.send('Debugger.disable');}
+    }
+    async function startStorm(clicks=4) {
+      await clean();
+      await summon('cloud');
+      await world(`(() => {const actor=root.querySelector('.actor.click');const a=actor.getAnimations()[0];a.currentTime=a.effect.getTiming().duration/2;for(let i=0;i<${clicks};i++)actor.click();})()`);
+      await page.waitForTimeout(450);
+    }
+
     const check = (name, fn) => t.test(name, { skip: process.env.SANTA_BROWSER_CASE && !new RegExp(process.env.SANTA_BROWSER_CASE).test(name) }, fn);
 
     await check("all eight popup summon acts, images, rig movement and click dance", async () => {
@@ -102,7 +138,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
           assert.ok(await world("root.querySelector('.speech') !== null"), `${act} speech bubble`);
         }
       }
-      await page.screenshot({ path: path.join(ROOT, "dist/audit/blower.png") });
+      await page.screenshot({ path: path.join(AUDIT_DIR, 'blower.png') });
       await clean();
     });
 
@@ -129,7 +165,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       await page.locator(".actor.click").dispatchEvent("click");
       await page.waitForTimeout(950);
       assert.equal(await page.locator(".actor.click").count(), 0);
-      await page.screenshot({ path: path.join(ROOT, "dist/audit/cloud.png") });
+      await page.screenshot({ path: path.join(AUDIT_DIR, 'cloud.png') });
       await clean();
     });
 
@@ -152,7 +188,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       assert.equal(await page.locator("#host-button").innerText(), "Clicked");
       await page.locator("#host-input").fill("Keyboard works");
       assert.equal(await page.locator("#host-input").inputValue(), "Keyboard works");
-      await page.screenshot({ path: path.join(ROOT, "dist/audit/decor.png") });
+      await page.screenshot({ path: path.join(AUDIT_DIR, 'decor.png') });
     });
 
     await check("snow pile hover and melting with the blower disabled", async () => {
@@ -180,7 +216,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       assert.equal(await popup.locator('[data-size="3"]').getAttribute("aria-pressed"), "true");
       await popup.locator("#sound").check();
       assert.equal(await popup.evaluate(async()=> (await document.fonts.load('italic 700 20px "Santa Numerals"')).length),1,'Bundled numeral font decodes');
-      await popup.screenshot({ path: path.join(ROOT, "dist/audit/popup.png"), fullPage: true });
+      await popup.screenshot({ path: path.join(AUDIT_DIR, 'popup.png'), fullPage: true });
       const sounds = await popup.evaluate(async () => {
         const files = chrome.runtime.getManifest().web_accessible_resources.flatMap((v) => v.resources).filter((p) => p.endsWith(".ogg"));
         return Promise.all(files.map(async (file) => {
@@ -262,7 +298,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       await page.mouse.wheel(0, 1200);
       await page.waitForTimeout(100);
       assert.ok(await page.evaluate(() => window.scrollY > 0));
-      await page.screenshot({ path: path.join(ROOT, "dist/audit/complex.png") });
+      await page.screenshot({ path: path.join(AUDIT_DIR, 'complex.png') });
       await page.reload();
       await connectWorld();
       await page.waitForTimeout(150);
@@ -331,7 +367,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       for (const button of await page.locator('.review-btn').all()) {
         assert.equal(await button.evaluate(e=>{const r=e.getBoundingClientRect();return e.getRootNode().elementFromPoint(r.right-5,r.top+r.height/2)===e;}),true,'Advent never covers either review button');
       }
-      await page.screenshot({ path: path.join(ROOT, "dist/audit/review-sign.png") });
+      await page.screenshot({ path: path.join(AUDIT_DIR, 'review-sign.png') });
       // Verify keyboard focusability of review buttons
       await page.locator(".review-btn.yes").focus();
       assert.equal(await world("root.activeElement?.classList.contains('yes')"), true);
@@ -468,7 +504,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       assert.equal(await page.locator('.advent-tree, .advent-present, .advent-orn').count(), 0);
       await settings({ santaActs: { advent: true, elves: false } });
       await page.locator('.adv-o[data-day="10"]').waitFor();
-      await page.screenshot({ path: path.join(ROOT, 'dist/audit/advent.png') });
+      await page.screenshot({ path: path.join(AUDIT_DIR, 'advent.png') });
       await clock(null);
       await clean();
     });
@@ -496,7 +532,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       assert.equal(await page.locator('.adv-star').count(), 1);
       assert.ok(await page.locator('.adv-bulb').count() > 20);
       assert.equal(await page.locator('.advent-present, .advent-orn').count(), 0);
-      await page.screenshot({ path: path.join(ROOT, 'dist/audit/advent-star.png') });
+      await page.screenshot({ path: path.join(AUDIT_DIR, 'advent-star.png') });
       await clock(null);
       await clean();
     });
@@ -645,6 +681,111 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       await clean();
     });
 
+    await check("blizzard progression, five rendered flake shapes, shading, deposition and Advent coexistence", async () => {
+      await page.setViewportSize({width:1280,height:600});
+      await page.goto(base);await connectWorld();await page.bringToFront();
+      await settings({santaActs:{advent:true,blower:false,elves:true},santaDecor:{trees:true,lights:false}});
+      await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,opened:{1:1},hung:{1:0},pos:{1:[0.49,0.35]},shown:{6:1},signShown:1}}));
+      await world('Advent.restore()');
+      const progress=(await worker.evaluate(()=>chrome.storage.local.get('santaAdvent'))).santaAdvent;
+      await page.evaluate(()=>{const c=document.createElement('div');c.id='storm-card';c.style.cssText='position:absolute;left:600px;top:270px;width:180px;height:100px;background:white;border:1px solid #123';document.body.append(c);});
+      await summon('cloud');
+      await world('(()=>{const a=root.querySelector(".actor.click").getAnimations()[0];a.currentTime=a.effect.getTiming().duration/2;})()');
+      await page.waitForTimeout(1100);
+      let s=await snowSnapshot();assert.equal(s.emitters,1);assert.ok(s.flakes>0);assert.equal(await page.locator('.companion').count(),0);
+      const sprites=await world('flakeSprites().map(c=>({png:c.toDataURL(),pixels:[...c.getContext("2d").getImageData(0,0,64,64).data].filter((_,i)=>i%4===3).filter(a=>a>0).length}))');
+      assert.equal(sprites.length,5);assert.equal(new Set(sprites.map(s=>s.png)).size,5);assert.ok(sprites.every(s=>s.pixels>100));
+      sprites.forEach((s,i)=>fs.writeFileSync(path.join(AUDIT_DIR,`snowflake-${i}.png`),Buffer.from(s.png.split(',')[1],'base64')));
+      await world('for(let i=0;i<2;i++)root.querySelector(".actor.click").click()');await page.waitForTimeout(450);assert.equal(await page.locator('.companion').count(),0);
+      await world('for(let i=0;i<2;i++)root.querySelector(".actor.click").click()');await page.waitForTimeout(450);assert.equal(await page.locator('.companion').count(),1);
+      await page.waitForTimeout(7200);assert.equal(await page.locator('.companion').count(),2);
+      s=await snowSnapshot();assert.equal(s.emitters,3);assert.ok(s.flakes>0&&s.flakes<=700);assert.deepEqual([...s.kinds].sort(),[0,1,2,3,4]);
+      const bright=v=>Number(v.match(/brightness\(([\d.]+)\)/)[1]);
+      const tones=await world('[...root.querySelector(".actor.click").children].map(e=>getComputedStyle(e.classList.contains("companion")?e.firstElementChild:e).filter)');
+      assert.ok(bright(tones[0])<bright(tones[1])&&bright(tones[1])<bright(tones[2]));
+      const comps=await page.locator('.companion').evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,events:getComputedStyle(e).pointerEvents};}));
+      assert.ok(comps.every(c=>c.left>=0&&c.right<=1280&&c.events==='none'));
+      assert.notEqual(comps[0].top,comps[1].top);
+      await page.waitForTimeout(4200);
+      assert.equal(await world('Snow.hasPile()'),true,'Blizzard deposits ground snow');assert.equal(await world('Ledges.any()'),true,'Blizzard deposits card snow');
+      assert.equal(await page.locator('.adv-o[data-day="1"]').count(),1);
+      const after=(await worker.evaluate(()=>chrome.storage.local.get('santaAdvent'))).santaAdvent;assert.deepEqual(after.opened,progress.opened);assert.deepEqual(after.pos,progress.pos);
+      await page.screenshot({path:path.join(AUDIT_DIR,'blizzard-advent.png')});
+      const cloudBox=await page.locator('.actor.click').boundingBox();await page.mouse.click(cloudBox.x+cloudBox.width/2,cloudBox.y+cloudBox.height/2);await page.waitForTimeout(1450);assert.equal(await page.locator('.companion').count(),0);
+      await page.waitForTimeout(1500);assert.ok(await page.locator('.elfbox').count()>0,'Elves sweep after the storm');
+      await clean();await page.setViewportSize({width:1280,height:800});
+    });
+
+    await check("blizzard responsive clouds, Chrome zoom and reduced-motion gust protection", async () => {
+      await page.goto(base);await connectWorld();await page.bringToFront();
+      await settings({santaActs:{advent:true,blower:false},santaDecor:{trees:true}});
+      await world('Decor.render()');assert.equal(await world('Decor.gust(1)'),true);await page.waitForTimeout(700);
+      assert.notEqual(await page.locator('.tree-wrap.l .tree-img').evaluate(e=>getComputedStyle(e).transform),'none','The upwind pine visibly sways');
+      assert.ok((await snowSnapshot()).puffs>0,'Wind lifts actual powder particles');await page.screenshot({path:path.join(AUDIT_DIR,'pine-gust.png')});
+      for(const [width,count] of [[500,1],[360,0]]) {
+        await page.setViewportSize({width,height:600});await startStorm();await page.waitForTimeout(3500);
+        assert.equal(await page.locator('.companion').count(),count);
+        const boxes=await page.locator('.companion').evaluateAll(es=>es.map(e=>({left:e.getBoundingClientRect().left,right:e.getBoundingClientRect().right})));
+        assert.ok(boxes.every(b=>b.left>=0&&b.right<=width));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      }
+      await page.setViewportSize({width:1280,height:800});await startStorm();
+      const id=(await worker.evaluate(()=>chrome.tabs.query({active:true,currentWindow:true})))[0].id;
+      await worker.evaluate(id=>chrome.tabs.setZoom(id,1.25),id);await page.waitForTimeout(400);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await worker.evaluate(id=>chrome.tabs.setZoom(id,1),id);
+      await page.emulateMedia({reducedMotion:'reduce'});await startStorm();await world('Decor.render()');await page.waitForTimeout(3500);
+      assert.equal(await page.locator('.companion').count(),0);assert.equal(await world('Decor.gust(1)'),false);
+      await page.emulateMedia({reducedMotion:'no-preference'});await clean();
+    });
+
+    await check("blizzard and gust cancellation under disable, pause, snooze, fullscreen, hidden and navigation", async () => {
+      await page.goto(base);await connectWorld();await page.bringToFront();
+      await settings({santaEnabled:true,santaPausedSites:[],santaSnoozeUntil:0,santaActs:{advent:true,blower:false},santaDecor:{trees:true}});
+      for(const mode of ['disable','pause','snooze','fullscreen','hidden']) {
+        await world('resume()');await startStorm();await world('Decor.render();Decor.gust(1)');
+        if(mode==='disable')await settings({santaEnabled:false});
+        if(mode==='pause')await settings({santaPausedSites:['127.0.0.1']});
+        if(mode==='snooze')await settings({santaSnoozeUntil:Date.now()+15000});
+        if(mode==='fullscreen')await page.locator('#full').click();
+        let other;if(mode==='hidden'){await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:false});other=await context.newPage();await other.goto(base);const oc=await context.newCDPSession(other);await oc.send('Emulation.setFocusEmulationEnabled',{enabled:false});await other.bringToFront();}
+        await page.waitForTimeout(mode==='disable'?3800:1200);
+        assert.equal(await page.locator('santa-pop-in').count(),0,mode+' leaves no delayed overlay or companions');
+        if(other){await other.close();await page.bringToFront();await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});}
+        if(mode==='fullscreen')await page.evaluate(()=>document.exitFullscreen());
+        await settings({santaEnabled:true,santaPausedSites:[],santaSnoozeUntil:0});await page.bringToFront();
+      }
+      await startStorm();await page.goto(base+'/complex');await connectWorld();await page.bringToFront();await page.waitForTimeout(3500);
+      assert.equal(await page.locator('.companion').count(),0,'Navigation destroys storm and delayed companions');await clean();
+    });
+
+    await check("blizzard handoff to review and Jingle keeps dismissal clear of Advent and gusts", async () => {
+      await page.goto(base);await connectWorld();await page.bringToFront();
+      await settings({santaActs:{advent:true,blower:false},santaDecor:{trees:true}});
+      for(const sign of ['review','jingle']) {
+        await startStorm();await world('Decor.render();Decor.gust(1)');await world(`void run('${sign}')`);await page.waitForTimeout(1300);
+        assert.equal(await page.locator('.companion').count(),0,'Sign handoff cancels all companion work');
+        const no=page.locator('.review-btn:not(.yes)');assert.equal(await no.evaluate(e=>{const r=e.getBoundingClientRect();return e.getRootNode().elementFromPoint(r.right-5,r.top+r.height/2)===e;}),true);
+        await no.click();await page.waitForTimeout(1950);assert.equal(await page.locator('.review-btn').count(),0);
+      }
+      await clean();
+    });
+
+    await check("repeated blizzard cycles release emitters, particles, gust timers, DOM and listeners", async () => {
+      await page.goto(base);await connectWorld();await page.bringToFront();
+      await settings({santaActs:{advent:false,blower:false},santaDecor:{trees:true}});
+      const samples=[];
+      for(let batch=0;batch<3;batch++) {
+        for(let i=0;i<8;i++){await startStorm(7);await world('Decor.render();Decor.gust(1)');await clean();}
+        const counts=await snowSnapshot(true);assert.equal(counts.flakes,0);assert.equal(counts.puffs,0);assert.equal(counts.emitters,0);assert.equal(counts.raf,false);
+        await page.waitForTimeout(100);await cdp.send('HeapProfiler.collectGarbage');samples.push(await cdp.send('Memory.getDOMCounters'));
+      }
+      await page.waitForTimeout(3600);assert.equal(await page.locator('santa-pop-in').count(),0);
+      assert.ok(samples[2].nodes<=samples[0].nodes+50,JSON.stringify(samples));assert.ok(samples[2].jsEventListeners<=samples[0].jsEventListeners+5,JSON.stringify(samples));
+      fs.writeFileSync(path.join(AUDIT_DIR,'storm-cleanup.json'),JSON.stringify(samples,null,2));console.log('STORM_CLEANUP',JSON.stringify(samples));
+      await settings({santaActs:{advent:true,blower:true}});
+    });
+
+
     await check("ordinary public websites and rendered live privacy policy", async () => {
       for (const url of ['https://example.com','https://en.wikipedia.org/wiki/Christmas']) {
         try {
@@ -659,13 +800,14 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       const policy=await context.newPage();
       await policy.goto('https://jem6.com/extensions/santa-pop-in#privacy',{waitUntil:'domcontentloaded',timeout:20000});
       await policy.locator('#privacy').waitFor();
-      fs.writeFileSync(path.join(ROOT,'dist/audit/live-primary-privacy.txt'),await policy.locator('#privacy').innerText());
-      await policy.locator('#privacy').screenshot({path:path.join(ROOT,'dist/audit/live-primary-privacy.png')});
+      fs.writeFileSync(path.join(AUDIT_DIR,'live-primary-privacy.txt'),await policy.locator('#privacy').innerText());
+      await policy.locator('#privacy').screenshot({path:path.join(AUDIT_DIR,'live-primary-privacy.png')});
       await policy.close();
       await page.goto(base); await connectWorld(); await page.bringToFront();
     });
 
     await check("extension reload preserves settings; reloaded page receives exactly one content-script stage", async () => {
+      await startStorm();await world("Decor.render();Decor.gust(1)");
       const nextWorker = context.waitForEvent("serviceworker", { timeout: 15000 });
       nextWorker.catch(() => {});
       // Reload destroys the execution context; its evaluate promise need not settle.
