@@ -65,16 +65,20 @@ const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 let waitingForFocus = false;
 let reviewNext = false; // the worker hands out the one-time review ask with an approval
 let adventNext = null; // ...and the day's advent present
+let jingleNext = false; // ...and the one-time Jingle Jinx sign
 // The Advent module (content/advent.js); absent in some unit-test sandboxes.
 const advent = () => (typeof Advent === "undefined" ? null : Advent);
 function mayShow(wantAdvent = false) {
   const [lo] = FREQ_MINUTES[settings.santaFreq] || FREQ_MINUTES[3];
+  // The Jingle sign never shares the screen with the advent magic sign.
+  const jingleOk = !advent()?.magicSignOut?.();
   return new Promise((res) => {
     try {
-      chrome.runtime.sendMessage({ type: "santa-may-show", gapMs: lo * 60 * 1000 * 0.8, advent: wantAdvent }, (r) => {
+      chrome.runtime.sendMessage({ type: "santa-may-show", gapMs: lo * 60 * 1000 * 0.8, advent: wantAdvent, jingleOk }, (r) => {
         if (chrome.runtime.lastError) return res(false);
         reviewNext = Boolean(r?.review);
         adventNext = r?.advent?.day ? r.advent : null;
+        jingleNext = Boolean(r?.jingle);
         res(Boolean(r?.ok));
       });
     } catch (e) {
@@ -108,7 +112,7 @@ async function fire() {
       return;
     }
     if (wantAdvent) advent()?.setNext(adventNext);
-    await run(reviewNext ? "review" : adventNext ? "advent" : act);
+    await run(reviewNext ? "review" : adventNext ? "advent" : jingleNext ? "jingle" : act);
     return;
   }
   if (act && wantAdvent) advent()?.setNext(null);
