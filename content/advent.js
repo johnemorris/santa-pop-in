@@ -1180,17 +1180,21 @@ const Advent = (() => {
     const from = W + 12;
     const speed = quick ? 220 : 110; // px/s (an older box: a brisker stroll, still unhurried)
     const ms = (d) => Math.max(quick ? 400 : 650, (Math.abs(d) / speed) * 1000);
-    sprite.face.style.setProperty("--beat", `${(borrowed.who.beat * (quick ? 0.85 : 1.1)).toFixed(2)}s`);
+    sprite.face.style.setProperty("--beat", `${Ledges.beatFor(speed, hgt, borrowed.who)}s`);
     try {
       face.style.transform = "scaleX(-1)";
       await played(box.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${standLeft}px)` }],
         { duration: ms(from - standLeft), easing: "linear", fill: "forwards" }), signal);
       if (signal.aborted) return;
-      // Pick it up: the box rises over the elf's head, into its raised hands.
+      // Pick it up: the box rises onto the elf's hands (shoulder pivot at half height,
+      // raised hands reach ~0.76 of the sprite), arms raising onto it as it lifts.
       box.classList.add("still");
-      const lift = { x: 0, y: -(hgt * 1.02) };
+      const lift = { x: 0, y: -(hgt * 0.74) };
+      const liftMs = quick ? 380 : 650;
+      sprite.nearArm.animate([{ transform: "rotate(-15deg)" }, { transform: "rotate(-70deg)" }], { duration: liftMs, easing: "ease-out", fill: "forwards" });
+      sprite.farArm.animate([{ transform: "rotate(-35deg)" }, { transform: "rotate(-110deg)" }], { duration: liftMs, easing: "ease-out", fill: "forwards" });
       await played(p.node.animate([{ transform: "none" }, { transform: `translate(${lift.x}px,${lift.y}px) rotate(-4deg)` }],
-        { duration: quick ? 380 : 650, easing: "ease-out", fill: "forwards" }), signal);
+        { duration: liftMs, easing: "ease-out", fill: "forwards" }), signal);
       if (signal.aborted) return;
       await sleep(quick ? 100 : 220, signal);
       // Turn round and run off the right edge with it.
@@ -1485,7 +1489,7 @@ const Advent = (() => {
     const borrowed = Ledges.borrowElf();
     const hgt = Math.round(Math.max(58, Math.min(150, t.height * 0.32)) * borrowed.who.size);
     const sprite = Ledges.carrierSprite(borrowed.who, hgt);
-    sprite.face.style.setProperty("--beat", `${(borrowed.who.beat * 1.05).toFixed(2)}s`);
+    sprite.face.style.setProperty("--beat", `${Ledges.beatFor(150, hgt, borrowed.who)}s`);
     const { box, face, wid, nearArm, farArm } = sprite;
     nearArm.style.transform = "rotate(150deg)";
     farArm.style.transform = "rotate(165deg)";

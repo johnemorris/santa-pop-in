@@ -610,6 +610,15 @@ test("v5 sign: the magic sign is a one-time offer, out only with more than 5 uno
   // The one-time Jingle Jinx sign: Santa-only cross-promo, worker-claimed, December only.
   const acts = read("content/acts.js");
   assert.match(acts, /jingle: actJingle/, "the Jingle sign is a registered act");
+  // One walking gait everywhere: planted stance, lifted swing, beat matched to ground speed.
+  assert.match(read("content/stage.js"), /@keyframes elfStride \{[\s\S]*?translateY\(-5%\)/);
+  assert.match(read("content/stage.js"), /@keyframes elfBob/);
+  assert.match(read("content/ledges.js"), /function beatFor\(speed, hgt, who\)/);
+  assert.match(advent, /Ledges\.beatFor\(speed, hgt, borrowed\.who\)/);
+  assert.match(advent, /Ledges\.beatFor\(150, hgt, borrowed\.who\)/);
+  // The carried box rests on the elf's hands, arms raising onto it during the lift.
+  assert.match(advent, /y: -\(hgt \* 0\.74\)/);
+  assert.match(advent, /sprite\.nearArm\.animate/);
   assert.match(acts, /My elf friend Jingle Jinx/, "the sign names the sister extension");
   assert.match(acts, /window\.open\(SANTA_JINGLE_URL/, "the button opens the Jingle store page");
   assert.match(read("settings.js"), /SANTA_JINGLE_URL = "https:\/\/chromewebstore\.google\.com\/detail\/leebbhclncnnphdampckcfmhpkhdekkp"/, "the Jingle store URL is the live item");
