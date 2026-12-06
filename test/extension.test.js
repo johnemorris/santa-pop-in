@@ -316,6 +316,7 @@ test("content scripts lifecycle: stopAll during blower, hover translucency, clou
       getContext() {
         return {
           setTransform() {}, clearRect() {}, createLinearGradient: () => ({ addColorStop() {} }),
+          createRadialGradient: () => ({ addColorStop() {} }),
           beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {}, stroke() {},
           save() {}, restore() {}, arc() {}, rotate() {}, drawImage() {},
         };
@@ -354,6 +355,7 @@ test("content scripts lifecycle: stopAll during blower, hover translucency, clou
     createElement: (t) => makeNode(t),
     createElementNS: (_ns, t) => makeNode(t),
     hasFocus: () => true,
+    elementFromPoint: () => null,
     addEventListener: (ev, fn) => { (docListeners[ev] ||= []).push(fn); },
   };
   doc.body.parentNode = doc.documentElement;
@@ -418,6 +420,10 @@ test("content scripts lifecycle: stopAll during blower, hover translucency, clou
   const sameDecor = layer.children.find((c) => c.className === "decor");
   assert.equal(sameDecor, initialDecor);
 
+  // Exercise the same production gust callback used by the natural scheduler.
+  assert.equal(vm.runInContext("Decor.gust()", ctx), true, "Gust runs when the trees are on");
+  await new Promise((r) => setTimeout(r, 1100)); // let the powder lift off both pines
+
   // Trigger blower via santa-summon (seeds snow + starts blower), then verify snow hover & stopAll
   onRuntimeMsg({ type: "santa-summon", act: "blower" }, {}, () => {});
   const snowCanvas = layer.children.find((c) => c.tagName === "CANVAS");
@@ -453,6 +459,29 @@ test("content scripts lifecycle: stopAll during blower, hover translucency, clou
   fadeAnim.finish();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(cloudActor.isConnected, false, "Cloud should be removed after single-click dissipation");
+
+  // A blizzard (4 quick clicks) brings out a click-through companion cloud behind
+  // the main one; one more click sends them all off together.
+  await new Promise((r) => setTimeout(r, 20));
+  onRuntimeMsg({ type: "santa-summon", act: "cloud" }, {}, () => {});
+  const stormCloud = layer2.children.find((c) => c.classList.contains("click") && c !== cloudActor);
+  assert.ok(stormCloud, "Second cloud should be mounted");
+  const companionsOf = () => stormCloud.children.filter((c) => c.className === "companion");
+  for (let i = 0; i < 2; i++) stormCloud.dispatch("click");
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(companionsOf().length, 0, "A light flurry has no companion clouds");
+  for (let i = 0; i < 2; i++) stormCloud.dispatch("click");
+  await new Promise((r) => setTimeout(r, 400));
+  const comps = companionsOf();
+  assert.equal(comps.length, 1, "Blizzard: the first companion emerges, the second waits its turn");
+  const css = String(comps[0].style.cssText ?? comps[0].style);
+  assert.match(css, /pointer-events:none/);
+  assert.match(css, /z-index:-1/);
+  stormCloud.dispatch("click");
+  await new Promise((r) => setTimeout(r, 400));
+  animations[animations.length - 1].finish();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(stormCloud.isConnected, false, "Storm cloud and its companions leave together");
 });
 
 test("content/core.js Sound.loopFor idempotent stop and crossScreen() helper", async () => {

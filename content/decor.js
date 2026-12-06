@@ -3,9 +3,20 @@
 // visible to the other content/*.js files (see manifest.json for load order).
 
 // ------------------------------------------------------------- decorations
+// A rare, silent wind gust through the corner pines: how long until the next
+// one. It follows the frequency slider (about three acts' worth of time) but
+// is never more often than every few minutes.
+const GUST_MIN_MS = 4 * 60 * 1000;
+function gustDelay(freq, r = Math.random()) {
+  const [lo, hi] = FREQ_MINUTES[freq] || FREQ_MINUTES[3];
+  return Math.max(GUST_MIN_MS, (lo + (hi - lo) * r) * 3 * 60 * 1000);
+}
+
 // Lights around the edge of the window and half a snowy pine in each bottom
 // corner. Purely decorative: never catches a click, hidden in fullscreen.
 const Decor = (() => {
+  let gustTimer = null, gustDue = 0, gustFreq = null;
+  const gustBursts = new Set(), gustAnimations = new Set();
   let box = null, resizeT = null, trees = [], fars = [], drifts = [], wreathing = null, hoverRaf = 0, mx = -1, my = -1;
   const PALETTES = {
     classic: ["#ff3b3b", "#2ecc40", "#ffd23f", "#3b8bff"],
@@ -242,6 +253,7 @@ const Decor = (() => {
     const active = isActiveHere() && !document.fullscreenElement && document.visibilityState !== "hidden" && document.hasFocus?.() !== false;
     const want = active && (settings.santaDecor.lights || settings.santaDecor.trees || settings.santaDecor.garland);
     clear();
+    if (!settings.santaDecor.trees) gustDue = 0;
     // The Advent calendar's own tree (content/advent.js) stands in front of all of this; it is not
     // one of the decorations and the Trees setting never touches it.
     if (typeof Advent !== "undefined") Advent.sync(active);
@@ -261,10 +273,91 @@ const Decor = (() => {
         el("img", { className: "tree-img", src: url("images/pine.webp"), alt: "" }, back);
       }
       trees = [createTree("l"), createTree("r")];
-    }
+      armGust();
+    } else gustDue = 0;
   }
 
+  // ----------------------------------------------------------- wind gust
+  // Now and then a soft gust shakes a little loose powder off the pines: a
+  // powdery spray lifts off the branch tips, drifts downwind and fades, while
+  // the trees lean a hair. Silent, click-through, never under reduced motion.
+  function armGust() {
+    if (gustTimer || !trees.length) return;
+    if (gustFreq !== settings.santaFreq) { gustDue = 0; gustFreq = settings.santaFreq; }
+    const now = Date.now();
+    if (!gustDue || gustDue <= now) gustDue = now + gustDelay(settings.santaFreq);
+    gustTimer = setTimeout(() => {
+      gustTimer = null;
+      gustDue = 0;
+      gust();
+      armGust();
+    }, gustDue - now);
+  }
+
+  // Loose snow sits on the outer branch tips of the visible half of each pine.
+  function branchSpots(t, side) {
+    const r = t.getBoundingClientRect();
+    const sc = t.classList.contains("back") ? 0.9 : 1;
+    const h = r.height / sc, w = r.width / sc;
+    const cx = side === "l" ? r.left + w / 2 : r.right - w / 2, top = r.bottom - h;
+    const spots = [];
+    for (let i = 0; i < 32; i++) {
+      const d = 0.12 + Math.random() * 0.7;
+      const hw = (w / 2) * Math.min(1, 0.15 + d * 1.05);
+      const x = cx + (side === "l" ? 1 : -1) * hw * (0.35 + Math.random() * 0.6);
+      spots.push({ x, y: top + d * h });
+    }
+    return spots.filter((p) => p.x >= 0 && p.x <= window.innerWidth);
+  }
+
+  function gust(dir = Math.random() < 0.5 ? 1 : -1) {
+    if (!trees.length || !canGust() || gustBursts.size || gustAnimations.size) return false;
+    const sway = (node, deg, delay) => {
+      for (const part of node.children) {
+        part.style.transformOrigin = "50% 100%";
+        const anim = part.animate(
+          [{ transform: "rotate(0deg)" }, { transform: `rotate(${deg}deg)`, offset: 0.35 },
+           { transform: `rotate(${-deg * 0.35}deg)`, offset: 0.7 }, { transform: "rotate(0deg)" }],
+          { duration: 2600, delay, easing: "ease-in-out" }
+        );
+        gustAnimations.add(anim);
+        anim.onfinish = anim.oncancel = () => gustAnimations.delete(anim);
+      }
+    };
+    // The wind reaches the upwind tree first.
+    for (const t of trees) {
+      const side = t.classList.contains("l") ? "l" : "r";
+      const delay = (dir > 0) === (side === "l") ? 0 : 700;
+      sway(t, dir * 0.9, delay);
+      const far = fars.find((f) => f.classList.contains(side));
+      if (far) sway(far, dir * 0.6, delay + 250);
+      const id = setTimeout(() => {
+        gustBursts.delete(id);
+        if (t.isConnected && canGust()) Snow.gust(branchSpots(t, side), dir);
+      }, delay + 250);
+      gustBursts.add(id);
+    }
+    return true;
+  }
+
+  function canGust() {
+    return isActiveHere() && document.visibilityState === "visible" && document.hasFocus() &&
+      !document.fullscreenElement && !reducedMotion?.matches;
+  }
+  function stopGust() {
+    for (const id of gustBursts) clearTimeout(id);
+    gustBursts.clear();
+    for (const anim of gustAnimations) anim.cancel();
+    gustAnimations.clear();
+  }
+  window.matchMedia?.("(prefers-reduced-motion: reduce)")?.addEventListener?.("change", (e) => {
+    if (e.matches) stopGust();
+  });
+
   function clear() {
+    stopGust();
+    clearTimeout(gustTimer);
+    gustTimer = null; // gustDue survives, so a tab switch doesn't restart the wait
     clearTimeout(resizeT);
     resizeT = null;
     if (hoverRaf) cancelAnimationFrame(hoverRaf);
@@ -317,5 +410,5 @@ const Decor = (() => {
     resizeT = setTimeout(render, 200);
   });
   document.addEventListener("fullscreenchange", render);
-  return { render, clear };
+  return { render, clear, gust };
 })();

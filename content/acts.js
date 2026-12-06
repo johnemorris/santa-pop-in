@@ -563,6 +563,40 @@ function cloudSVG() {
 // more you click before stopping, the harder it snows (light ... blizzard).
 const CLOUD_RATES = [7, 0, 16, 28, 45, 70, 100, 140];
 
+// From this snow level up it's a blizzard: two smaller companion clouds slide
+// out from behind the main one (one each side, a few seconds apart) and each
+// drops its own share of snow. 4 rapid clicks, or 2 + 2, gets there.
+const BLIZZARD_LEVEL = 4;
+const COMPANION_SCALE = 0.76;
+const COMPANION_SNOW = 0.6; // each companion's snow, as a share of the main cloud's
+const COMPANION_STAGGER = 3200; // ms between the first and second companion emerging
+const COMPANION_EMERGE = 3600; // ms for a companion to slide all the way out
+// Each cloud carries its own tone: the main cloud darkens most, the companions
+// stay a step or two lighter, and every level pushes the whole bank bluer.
+const COMPANION_TONES = [0.07, 0.14]; // brightness added back, per companion
+const COMPANION_DROPS = [12, -8]; // px of vertical offset at full emerge, per companion
+function cloudTone(level, lighten = 0) {
+  const b = Math.min(1, 1 - level * 0.055 + lighten);
+  return `brightness(${b.toFixed(3)}) saturate(${(1 + level * 0.06).toFixed(2)}) hue-rotate(${-3 * level}deg)`;
+}
+
+// How many companions fit and how far out they sit (px from the main cloud),
+// so narrow windows get fewer, closer clouds.
+function companionLayout(W) {
+  const count = W >= 640 ? 2 : W >= 420 ? 1 : 0;
+  const spread = Math.round(Math.min(112, Math.max(64, W * 0.085)));
+  return { count, spread };
+}
+
+// Clamp a companion's sideways offset so it stays on screen. When the main
+// cloud itself is near or past an edge, the companion on that side tucks back
+// in behind it (never out in front of it) and leaves with it.
+function companionOffset(side, want, mainLeft, W, cloudW = 120, compW = cloudW * COMPANION_SCALE, pad = 4) {
+  const base = mainLeft + (cloudW - compW) / 2;
+  if (side < 0) return Math.min(0, Math.max(-want, pad - base));
+  return Math.max(0, Math.min(want, W - pad - compW - base));
+}
+
 async function actCloud(signal) {
   const W = window.innerWidth;
   const ltr = Math.random() < 0.5;
@@ -588,11 +622,75 @@ async function actCloud(signal) {
   };
   const emitter = Snow.emit(span, CLOUD_RATES[0]);
 
+  // Blizzard companions: created on demand, steered every frame while they exist.
+  const companions = [];
+  let compRaf = null, compLast = 0;
+  const steer = (now) => {
+    const dt = Math.min(0.05, (now - compLast) / 1000 || 0);
+    compLast = now;
+    if (signal.aborted || !actor.isConnected) { compRaf = null; return; }
+    const W = window.innerWidth, left = actor.getBoundingClientRect().left;
+    const { spread } = companionLayout(W);
+    let moving = false;
+    for (const c of companions) {
+      const t = c.start == null ? 0 : Math.min(1, (now - c.start) / c.dur);
+      const ease = t * t * (3 - 2 * t);
+      c.out = c.back ? Math.max(0, c.from * (1 - ease)) : c.from + (1 - c.from) * ease;
+      const want = companionOffset(c.side, spread * c.out, left, W);
+      c.x += (want - c.x) * Math.min(1, dt * 5);
+      const vis = Math.min(1, c.out * 1.6) * (c.back ? 1 - ease : 1);
+      c.wrap.style.transform = `translate(${c.x.toFixed(1)}px, ${(c.drop * c.out).toFixed(1)}px) scale(${COMPANION_SCALE})`;
+      c.wrap.style.opacity = vis.toFixed(3);
+      if (c.back) c.wrap.style.filter = `blur(${(5 * ease).toFixed(2)}px)`; // dissolve like the main cloud
+      c.emitter.rate = dismissed ? 0 : emitter.rate * COMPANION_SNOW * Math.max(0, c.out - 0.35) / 0.65;
+      if (t < 1 || Math.abs(want - c.x) > 0.3) moving = true;
+    }
+    // Keep steering while anything is in motion or the main cloud is drifting.
+    compRaf = companions.length && (moving || trip.playState === "running") ? requestAnimationFrame(steer) : null;
+  };
+  const wakeSteer = () => { if (!compRaf) { compLast = performance.now(); compRaf = requestAnimationFrame(steer); } };
+  const addCompanion = (side) => {
+    if (signal.aborted || dismissed || reducedMotion?.matches || !actor.isConnected) return;
+    const idx = companions.length;
+    const wrap = el("div", {
+      className: "companion",
+      style: `position:absolute;left:0;top:0;z-index:-1;pointer-events:none;opacity:0;transform-origin:50% 50%;transform:scale(${COMPANION_SCALE});`,
+    }, actor);
+    const inner = el("div", { className: "bob", style: `animation-delay:-${rand(0.8, 2.6).toFixed(2)}s;filter:${cloudTone(level, COMPANION_TONES[idx] ?? 0.1)};` }, wrap);
+    inner.innerHTML = cloudSVG();
+    const c = { side, wrap, inner, out: 0, from: 0, x: 0, start: performance.now(), dur: COMPANION_EMERGE, back: false, lighten: COMPANION_TONES[idx] ?? 0.1, drop: COMPANION_DROPS[idx] ?? 0 };
+    c.emitter = Snow.emit(() => {
+      if (!wrap.isConnected || c.out < 0.35) return null;
+      const r = wrap.getBoundingClientRect();
+      return { x0: r.left + r.width * 0.18, x1: r.right - r.width * 0.18, y: r.bottom - 8 };
+    }, 0);
+    c.emitter.heavy = true;
+    companions.push(c);
+    wakeSteer();
+  };
+  let compTimer = null;
+  const summonCompanions = () => {
+    if (companions.length || reducedMotion?.matches) return;
+    const { count } = companionLayout(window.innerWidth);
+    if (!count) return;
+    const first = Math.random() < 0.5 ? -1 : 1;
+    addCompanion(first);
+    if (count > 1) compTimer = setTimeout(() => addCompanion(-first), COMPANION_STAGGER);
+  };
+  const recallCompanions = (ms) => {
+    clearTimeout(compTimer);
+    const now = performance.now();
+    for (const c of companions) { c.from = c.out; c.back = true; c.start = now; c.dur = ms; c.emitter.stop(); }
+    if (companions.length) wakeSteer();
+  };
+  const onMotionChange = () => { if (reducedMotion?.matches) recallCompanions(300); };
+  reducedMotion?.addEventListener?.("change", onMotionChange);
+
   let clicks = 0, burst = null, level = 0, dismissed = false;
   actor.addEventListener("click", (e) => {
     e.stopPropagation();
     e.preventDefault();
-    if (dismissed) return;
+    if (dismissed || signal.aborted) return;
     clicks++;
     body.animate([{ transform: "scale(1)" }, { transform: "scale(.94)" }, { transform: "scale(1)" }], { duration: 180 });
     clearTimeout(burst);
@@ -605,10 +703,13 @@ async function actCloud(signal) {
         emitter.stop();
         actor.style.pointerEvents = "none";
         Snow.evaporate();
+        // Blizzard companions drift back in behind the main cloud and fade with it.
+        const fade = companions.length ? 950 : 450;
+        recallCompanions(fade);
         body.animate(
           [{ opacity: 1, transform: "scale(1)", filter: "blur(0)" },
            { opacity: 0, transform: "scale(1.35, 1.15)", filter: "blur(6px)" }],
-          { duration: 450, easing: "ease-out", fill: "forwards" }
+          { duration: fade, easing: "ease-out", fill: "forwards" }
         ).onfinish = () => {
           if (trip.playState !== "idle" && !signal.aborted) trip.finish();
         };
@@ -620,15 +721,23 @@ async function actCloud(signal) {
       Sound.cloud(level);
       // Heavier snow also lingers longer: the cloud slows down as it dumps.
       trip.updatePlaybackRate(Math.max(0.28, 0.85 - level * 0.09));
-      const dark = 1 - level * 0.04;
-      body.animate([{ filter: `brightness(${dark})` }], { duration: 600, fill: "forwards" });
+      body.animate([{ filter: cloudTone(level) }], { duration: 600, fill: "forwards" });
+      for (const c of companions) c.inner.animate([{ filter: cloudTone(level, c.lighten) }], { duration: 600, fill: "forwards" });
+      if (level >= BLIZZARD_LEVEL) {
+        emitter.heavy = true; // more broad plates and soft clumps in the mix
+        summonCompanions();
+      }
     }, 350);
   });
   try {
     await played(trip, signal);
   } finally {
     clearTimeout(burst);
+    clearTimeout(compTimer);
+    if (compRaf) cancelAnimationFrame(compRaf);
+    reducedMotion?.removeEventListener?.("change", onMotionChange);
     emitter.stop();
+    companions.forEach((c) => c.emitter.stop());
     actor.remove();
   }
 

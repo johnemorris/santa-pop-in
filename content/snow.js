@@ -5,9 +5,22 @@
 // --------------------------------------------------------------------- snow
 // Faint flakes fall only from under a passing cloud, land, and pile up along
 // the bottom, deeper toward the corners. The pile stays until it's clicked.
-// Pre-drawn snowflake crystals: white arms with a soft blue-grey edge so
-// they read on light and dark pages. Drawn once, then stamped per flake.
-const FLAKE_KINDS = 3;
+// Pre-drawn snowflakes: pale blue-white shapes with a steel-blue edge so they
+// read on light and dark pages. Drawn once, then stamped per flake.
+// Kinds 0-2 are thin six-armed crystals, 3 is a broad-armed plate star and
+// 4 is a soft round clump (wet, blizzard snow).
+const FLAKE_KINDS = 5;
+const CRYSTAL_KINDS = 3;
+const FLAKE_EDGE = "rgba(74,106,156,.92)";
+const FLAKE_FILL = "#f2f8ff";
+// Share of plate stars and clumps among new flakes: a few in light snow, more in a blizzard.
+const FLAKE_MIX = { light: { plate: 0.14, clump: 0.08 }, heavy: { plate: 0.2, clump: 0.3 } };
+function pickFlakeKind(heavy, r = Math.random()) {
+  const m = heavy ? FLAKE_MIX.heavy : FLAKE_MIX.light;
+  if (r < m.clump) return 4;
+  if (r < m.clump + m.plate) return 3;
+  return Math.min(CRYSTAL_KINDS - 1, Math.floor(((r - m.clump - m.plate) / (1 - m.clump - m.plate)) * CRYSTAL_KINDS));
+}
 let flakeSpriteCache = null;
 function flakeSprites() {
   if (flakeSpriteCache) return flakeSpriteCache;
@@ -18,39 +31,86 @@ function flakeSprites() {
     cv.width = cv.height = S;
     const g = cv.getContext("2d");
     g.lineCap = "round";
-    const arms = () => {
+    g.lineJoin = "round";
+    if (kind === 3) {
+      // Plate star: six broad, paddle-tipped arms around a hexagonal hub.
+      // Outline everything in steel blue first, then fill pale over the inner seams.
+      const shape = () => {
+        g.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI) / 3 + Math.PI / 6, ux = Math.cos(a), uy = Math.sin(a), vx = -uy, vy = ux;
+          const P = (u, v) => [c + ux * u + vx * v, c + uy * u + vy * v];
+          const pts = [[3, -2.8], [L * 0.38, -2.8], [L * 0.55, -6.4], [L * 0.84, -6.4], [L, 0], [L * 0.84, 6.4], [L * 0.55, 6.4], [L * 0.38, 2.8], [3, 2.8]];
+          pts.forEach(([u, v], k) => { const [x, y] = P(u, v); k ? g.lineTo(x, y) : g.moveTo(x, y); });
+          g.closePath();
+        }
+        for (let i = 0; i < 6; i++) g.lineTo(c + Math.cos((i * Math.PI) / 3) * 9, c + Math.sin((i * Math.PI) / 3) * 9);
+        g.closePath();
+      };
+      g.lineJoin = "miter";
+      g.strokeStyle = FLAKE_EDGE; g.lineWidth = 4.5;
+      shape(); g.stroke();
+      g.fillStyle = FLAKE_FILL;
+      shape(); g.fill("nonzero");
+      // A faint inner rib down each arm and a tiny hub ring, like a real plate crystal.
+      g.strokeStyle = "rgba(120,150,192,.55)"; g.lineWidth = 1.6;
       g.beginPath();
       for (let i = 0; i < 6; i++) {
-        const a = (i * Math.PI) / 3, ux = Math.cos(a), uy = Math.sin(a);
-        g.moveTo(c, c);
-        g.lineTo(c + ux * L, c + uy * L);
-        const branches = kind === 0 ? [[0.52, 0.34]] : kind === 1 ? [[0.68, 0.3]] : [];
-        for (const [at, len] of branches) {
-          const bx = c + ux * L * at, by = c + uy * L * at;
-          for (const s of [-1, 1]) {
-            const ba = a + s * (Math.PI / 3.2);
-            g.moveTo(bx, by);
-            g.lineTo(bx + Math.cos(ba) * L * len, by + Math.sin(ba) * L * len);
+        const a = (i * Math.PI) / 3 + Math.PI / 6;
+        g.moveTo(c + Math.cos(a) * 11, c + Math.sin(a) * 11);
+        g.lineTo(c + Math.cos(a) * L * 0.8, c + Math.sin(a) * L * 0.8);
+      }
+      g.stroke();
+      g.beginPath(); g.arc(c, c, 4.5, 0, Math.PI * 2); g.stroke();
+    } else if (kind === 4) {
+      // Soft clump: a few overlapping snow balls with a gently shaded underside.
+      const balls = [[0, -1, 14], [-12, 5, 11], [12, 5, 11], [1, 13, 10], [-8, -12, 9], [9, -11, 9]];
+      const shape = () => { g.beginPath(); for (const [x, y, r] of balls) { g.moveTo(c + x + r, c + y); g.arc(c + x, c + y, r, 0, Math.PI * 2); } };
+      g.strokeStyle = FLAKE_EDGE; g.lineWidth = 5;
+      shape(); g.stroke();
+      const grad = g.createRadialGradient(c - 5, c - 7, 2, c, c, 24);
+      grad.addColorStop(0, "#ffffff"); grad.addColorStop(0.6, FLAKE_FILL); grad.addColorStop(1, "#d3e1f2");
+      g.fillStyle = grad;
+      shape(); g.fill("nonzero");
+    } else {
+      const arms = () => {
+        g.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI) / 3, ux = Math.cos(a), uy = Math.sin(a);
+          g.moveTo(c, c);
+          g.lineTo(c + ux * L, c + uy * L);
+          const branches = kind === 0 ? [[0.52, 0.34]] : kind === 1 ? [[0.68, 0.3]] : [];
+          for (const [at, len] of branches) {
+            const bx = c + ux * L * at, by = c + uy * L * at;
+            for (const s of [-1, 1]) {
+              const ba = a + s * (Math.PI / 3.2);
+              g.moveTo(bx, by);
+              g.lineTo(bx + Math.cos(ba) * L * len, by + Math.sin(ba) * L * len);
+            }
           }
         }
+      };
+      g.strokeStyle = FLAKE_EDGE;
+      g.lineWidth = 10;
+      arms(); g.stroke();
+      g.strokeStyle = FLAKE_FILL;
+      g.lineWidth = 5.5;
+      arms(); g.stroke();
+      if (kind === 2) { // small hexagon hub
+        g.beginPath();
+        for (let i = 0; i < 6; i++) g.lineTo(c + Math.cos((i * Math.PI) / 3) * 9, c + Math.sin((i * Math.PI) / 3) * 9);
+        g.closePath(); g.fillStyle = FLAKE_FILL; g.fill();
+        g.strokeStyle = FLAKE_EDGE; g.lineWidth = 2.5; g.stroke();
       }
-    };
-    g.strokeStyle = "rgba(74,106,156,.92)";
-    g.lineWidth = 10;
-    arms(); g.stroke();
-    g.strokeStyle = "#f2f8ff";
-    g.lineWidth = 5.5;
-    arms(); g.stroke();
-    if (kind === 2) { // small hexagon hub
-      g.beginPath();
-      for (let i = 0; i < 6; i++) g.lineTo(c + Math.cos((i * Math.PI) / 3) * 9, c + Math.sin((i * Math.PI) / 3) * 9);
-      g.closePath(); g.fillStyle = "#f2f8ff"; g.fill();
-      g.strokeStyle = "rgba(74,106,156,.92)"; g.lineWidth = 2.5; g.stroke();
     }
     flakeSpriteCache.push(cv);
   }
   return flakeSpriteCache;
 }
+
+// Most flakes falling at once, across every cloud. Past this, new flakes wait
+// for old ones to land, bounding the simulation even with three clouds.
+const MAX_FLAKES = 700;
 
 const Snow = (() => {
   const COL = 4; // px per height column
@@ -61,7 +121,7 @@ const Snow = (() => {
   let puffs = [];
   let emitters = [];
   let blower = null;
-  let raf = null, last = 0;
+  let raf = null, last = 0, spawnTurn = 0;
   let fading = false, fadeTimer = null;
   let hits = [], hitsDirty = false, hitsTimer = null;
 
@@ -193,7 +253,7 @@ const Snow = (() => {
     // Falling flakes
     const sprites = flakeSprites();
     for (const f of flakes) {
-      const size = f.r * 4.6; // six-armed crystal; arms need a little more room than a dot
+      const size = f.r * (f.kind === 4 ? 4 : 4.6); // crystal arms need more room than a dot; a clump less
       ctx.globalAlpha = Math.max(0, f.a);
       ctx.setTransform(dpr, 0, 0, dpr, f.x * dpr, f.y * dpr);
       ctx.rotate(f.rot);
@@ -202,6 +262,28 @@ const Snow = (() => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // Snow kicked up by the blower, and the wind streaks.
     for (const p of puffs) {
+      if (p.gust) {
+        // Gust powder eases in, then thins out as it drifts away.
+        if (p.age < 0) continue;
+        const u = p.age / p.life;
+        ctx.globalAlpha = p.a * Math.min(1, p.age / 0.15) * Math.max(0, 1 - u) ** 1.2;
+        if (p.kind != null) {
+          const size = p.r * (p.kind === 4 ? 4 : 4.6);
+          ctx.setTransform(dpr, 0, 0, dpr, p.x * dpr, p.y * dpr);
+          ctx.rotate(p.rot);
+          ctx.drawImage(sprites[p.kind], -size / 2, -size / 2, size, size);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        } else {
+          ctx.fillStyle = "#f6faff";
+          ctx.strokeStyle = "rgba(110,140,182,.7)";
+          ctx.lineWidth = 0.6;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r * (1 + 0.5 * u), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        continue;
+      }
       // Swept powder stays solid for most of its flight, then fades over its last stretch.
       const left = Math.max(0, 1 - p.age / p.life);
       const k = p.powder ? Math.min(1, left / 0.35) : left;
@@ -230,17 +312,21 @@ const Snow = (() => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
 
-    for (const em of emitters) {
-      const s = em.span();
+    // Take turns going first, so at the flake cap every cloud still gets its share.
+    spawnTurn = (spawnTurn + 1) % 1024;
+    for (let k = 0; k < emitters.length; k++) {
+      const em = emitters[(k + spawnTurn) % emitters.length];
+      const s = em.rate > 0 && em.span();
       if (!s || s.x1 < 0 || s.x0 > W) continue;
       let n = em.rate * dt;
       while (n > 0) {
-        if (Math.random() < n && flakes.length < 700) {
+        if (Math.random() < n && flakes.length < MAX_FLAKES) {
+          const kind = pickFlakeKind(em.heavy);
           flakes.push({
-            x: rand(s.x0, s.x1), y: s.y, sy: s.y, r: rand(1.3, 3), a: rand(0.8, 1),
-            vy: rand(30, 55), phase: Math.random() * 6.28, sway: rand(14, 30),
+            x: rand(s.x0, s.x1), y: s.y, sy: s.y, r: kind === 4 ? rand(1.6, 3.2) : rand(1.3, 3), a: rand(0.8, 1),
+            vy: kind === 4 ? rand(38, 62) : rand(30, 55), phase: Math.random() * 6.28, sway: rand(14, 30),
             drift: rand(-14, 14), flutter: rand(1.1, 1.9),
-            rot: Math.random() * Math.PI, spin: rand(-1.2, 1.2), kind: Math.floor(Math.random() * FLAKE_KINDS),
+            rot: Math.random() * Math.PI, spin: kind === 4 ? rand(-0.4, 0.4) : rand(-1.2, 1.2), kind,
           });
         }
         n -= 1;
@@ -303,6 +389,16 @@ const Snow = (() => {
     for (let i = puffs.length - 1; i >= 0; i--) {
       const p = puffs[i];
       p.age += dt;
+      if (p.gust) {
+        if (p.age < 0) continue; // still waiting for the wind to reach it
+        p.vx += (p.wind - p.vx) * Math.min(1, dt * 1.2);
+        p.vy = Math.min(p.vy + 16 * dt, 20);
+        p.x += p.vx * dt;
+        p.y += p.vy * dt + Math.sin(p.age * 3 + p.rot) * 6 * dt;
+        p.rot += p.spin * dt;
+        if (p.age >= p.life) puffs.splice(i, 1);
+        continue;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (p.powder) { p.vy = Math.min(p.vy + 70 * dt, 38); p.vx *= 1 - 1.6 * dt; }
@@ -404,6 +500,26 @@ const Snow = (() => {
     wake();
   }
 
+  // A gust lifts loose powder off the pine branches: mostly fine powder, with
+  // a few whole flakes (plates and clumps among them) tumbling downwind.
+  function gust(spots, dir) {
+    if (!spots.length) return;
+    ensure();
+    for (const s of spots) {
+      if (puffs.length >= 420) break;
+      const flake = Math.random() < 0.45;
+      puffs.push({
+        gust: true, x: s.x + rand(-4, 4), y: s.y + rand(-4, 4),
+        r: flake ? rand(1.6, 2.6) : rand(1, 1.9), a: rand(0.75, 0.95),
+        kind: flake ? (Math.random() < 0.6 ? pickFlakeKind(true) : Math.floor(Math.random() * FLAKE_KINDS)) : null,
+        rot: Math.random() * Math.PI, spin: rand(-1.5, 1.5),
+        vx: dir * rand(15, 45), vy: -rand(8, 24), wind: dir * rand(28, 62),
+        age: -rand(0, 0.6), life: rand(2.4, 3.6),
+      });
+    }
+    wake();
+  }
+
   function evaporate() {
     flakes.forEach((f) => (f.evap = true));
     if (flakes.length) wake();
@@ -415,5 +531,5 @@ const Snow = (() => {
     canvas.classList.toggle("back", over);
   }
 
-  return { emit, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, evaporate, setHover, redraw, wake };
+  return { emit, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, gust, evaporate, setHover, redraw, wake };
 })();

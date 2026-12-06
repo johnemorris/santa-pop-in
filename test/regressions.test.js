@@ -358,3 +358,118 @@ test("candy cleanup cancels detached falling animations and remains idempotent",
   assert.equal(removed,1);
   assert.equal(vm.runInContext('activeCanes.size',ctx),0);
 });
+
+test("blizzard companion clouds fit the window and new flake shapes mix in", () => {
+  const ctx = vm.createContext({ setTimeout, clearTimeout, chrome: { runtime: { getURL: (s) => s } },
+    window: { addEventListener() {}, innerWidth: 1000, innerHeight: 800 }, Float32Array });
+  vm.runInContext(["settings.js", "content/core.js", "content/stage.js", "content/acts.js", "content/snow.js"].map(read).join("\n"), ctx);
+  const get = (n) => vm.runInContext(n, ctx);
+  const layout = get("companionLayout"), offset = get("companionOffset"), pick = get("pickFlakeKind");
+  const CLOUD_RATES = get("CLOUD_RATES"), BLIZZARD_LEVEL = get("BLIZZARD_LEVEL");
+
+  // Only real blizzards: never a light flurry from a double or triple click.
+  assert.ok(BLIZZARD_LEVEL > 3 && BLIZZARD_LEVEL < CLOUD_RATES.length);
+  // Every level darkens and blues the bank; companions sit lighter than the main cloud.
+  const tone = get("cloudTone");
+  const bright = (f) => Number(f.match(/brightness\(([\d.]+)\)/)[1]);
+  assert.ok(bright(tone(7)) < bright(tone(4)) && bright(tone(4)) < bright(tone(1)));
+  assert.ok(bright(tone(7, 0.14)) > bright(tone(7, 0.07)) && bright(tone(7, 0.07)) > bright(tone(7)));
+  assert.match(tone(7), /hue-rotate\(-21deg\)/);
+  // Companions stagger vertically around the main cloud, one low, one high.
+  const drops = get("COMPANION_DROPS");
+  assert.ok(drops[0] > 0 && drops[1] < 0);
+  // Narrow windows get fewer, closer companions; wide ones two.
+  assert.equal(layout(1280).count, 2);
+  assert.equal(layout(500).count, 1);
+  assert.equal(layout(360).count, 0);
+  assert.ok(layout(500).spread <= layout(1280).spread);
+  // Companions stay on screen, and tuck in behind (never in front of) a cloud at the edge.
+  const W = 1000, cw = 120, comp = cw * get("COMPANION_SCALE");
+  for (const left of [-200, -60, 0, 40, 300, 820, 900, 1100]) {
+    for (const side of [-1, 1]) {
+      const dx = offset(side, 110, left, W);
+      assert.ok(side < 0 ? dx <= 0 && dx >= -110 : dx >= 0 && dx <= 110, `offset stays on its own side (${left}, ${side})`);
+      const x = left + (cw - comp) / 2 + dx;
+      if (left >= 0 && left + cw <= W) assert.ok(x >= 0 && x + comp <= W, `on screen at ${left}, side ${side}`);
+    }
+  }
+  assert.equal(offset(-1, 110, 400, W), -110);
+  assert.equal(offset(1, 110, 400, W), 110);
+
+  // Flake mix: all five kinds appear, and blizzards carry more plates and clumps.
+  const share = (heavy) => {
+    const n = [0, 0, 0, 0, 0];
+    for (let i = 0; i < 1000; i++) n[pick(heavy, i / 1000)]++;
+    return n;
+  };
+  const light = share(false), heavy = share(true);
+  assert.ok(light.every((k) => k > 0) && heavy.every((k) => k > 0));
+  assert.ok(heavy[3] + heavy[4] > light[3] + light[4]);
+  assert.ok(light[0] + light[1] + light[2] > 700, "the classic crystals still lead in light snow");
+  assert.equal(get("FLAKE_KINDS"), 5);
+  assert.ok(get("MAX_FLAKES") <= 700, "flake cap holds across every cloud");
+});
+
+test("wind gust through the pines is rare and follows the frequency slider", () => {
+  const ctx = vm.createContext({ setTimeout, clearTimeout, chrome: { runtime: { getURL: (s) => s } },
+    document: { addEventListener() {} }, window: { addEventListener() {}, innerWidth: 1000, innerHeight: 800 } });
+  vm.runInContext(["settings.js", "content/core.js", "content/decor.js"].map(read).join("\n"), ctx);
+  const delay = vm.runInContext("gustDelay", ctx), MIN = vm.runInContext("GUST_MIN_MS", ctx);
+  assert.ok(MIN >= 3 * 60 * 1000, "never more often than every few minutes");
+  for (const f of [1, 2, 3, 4, 5]) for (const r of [0, 0.5, 1]) assert.ok(delay(f, r) >= MIN);
+  assert.ok(delay(1, 0.5) > delay(3, 0.5) && delay(3, 0.5) > delay(5, 0.5), "busier slider, more frequent gusts");
+  assert.ok(delay(5, 0) <= 6 * 60 * 1000);
+});
+
+test("multi-cloud snow shares a global cap, gusts are bounded, and clear releases the frame loop", () => {
+  let now=0, next=0; const frames=new Map();
+  const drawing={setTransform(){},clearRect(){},createLinearGradient(){return {addColorStop(){}};},createRadialGradient(){return {addColorStop(){}};},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},stroke(){},save(){},restore(){},arc(){},rotate(){},drawImage(){}};
+  const nodes=[];
+  const node=()=>({isConnected:true,style:{},classList:{toggle(){}},getContext:()=>drawing,addEventListener(){},remove(){this.isConnected=false;}});
+  const ctx=vm.createContext({
+    window:{innerWidth:1200,innerHeight:2000,devicePixelRatio:1,addEventListener(){}},document:{createElement:()=>node()},
+    Float32Array,performance:{now:()=>now},rand:(a,b)=>(a+b)/2,
+    requestAnimationFrame(fn){frames.set(++next,fn);return next;},cancelAnimationFrame(id){frames.delete(id);},setTimeout,clearTimeout,
+    el:()=>{const n=node();nodes.push(n);return n;},Ledges:{frame(){},catchFlake:()=>false,draw(){},busy:()=>false,clear(){}},
+    blowCanes(){},settings:{santaActs:{blower:false}},
+  });
+  // Test-only closure inspection lives in this VM, never in the shipped file.
+  const source=read('content/snow.js').replace('return { emit,', 'return { inspect:()=>({flakes, puffs, emitters, raf}), emit,');
+  vm.runInContext(source,ctx);const snow=vm.runInContext('Snow',ctx);
+  const clouds=[snow.emit(()=>({x0:100,x1:101,y:0}),140),snow.emit(()=>({x0:500,x1:501,y:0}),84),snow.emit(()=>({x0:900,x1:901,y:0}),84)];
+  const advance=(n)=>{for(let i=0;i<n;i++){now+=16;const batch=[...frames.values()];frames.clear();for(const fn of batch)fn(now);}};
+  advance(400);
+  assert.equal(snow.inspect().flakes.length,700);
+  for(const x of [100,500,900]) assert.ok(snow.inspect().flakes.some(f=>Math.abs(f.x-x)<150),'All clouds receive some capacity');
+  snow.gust(Array.from({length:1000},()=>({x:80,y:100})),1);
+  assert.equal(snow.inspect().puffs.length,420);
+  clouds.forEach(e=>e.stop());snow.evaporate();advance(300);
+  assert.equal(snow.inspect().flakes.length,0);assert.equal(snow.inspect().puffs.length,0);assert.equal(snow.inspect().emitters.length,0);assert.equal(snow.inspect().raf,null);
+  snow.clear();assert.equal(frames.size,0);
+});
+
+test("gust scheduling tracks frequency and cancels pending powder and detached tree animations", () => {
+  let now=1000,id=0, enabled=true, powder=0;const timers=new Map(), animations=[];
+  class Node {
+    constructor(cls=''){this.className=cls;this.children=[];this.style={};this.isConnected=true;this.classList={contains:c=>this.className.split(' ').includes(c),toggle(){}};}
+    append(...ns){this.children.push(...ns);} prepend(n){this.children.unshift(n);}setAttribute(){} remove(){this.isConnected=false;}
+    getBoundingClientRect(){return this.className.includes(' l')?{left:-75,right:75,top:570,bottom:800,width:150,height:230}:{left:925,right:1075,top:570,bottom:800,width:150,height:230};}
+    animate(){const a={cancel(){this.canceled=true;this.oncancel?.();}};animations.push(a);return a;}
+  }
+  const layer=new Node();const motion={matches:false};
+  const ctx=vm.createContext({
+    window:{innerWidth:1000,innerHeight:800,addEventListener(){}},document:{visibilityState:'visible',hasFocus:()=>true,fullscreenElement:null,addEventListener(){},createElementNS:()=>new Node()},
+    Date:class extends Date{static now(){return now;}},reducedMotion:motion,FREQ_MINUTES:{1:[10,20],3:[3,6],5:[0.66,1.5]},
+    setTimeout(fn,ms){timers.set(++id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);},requestAnimationFrame:()=>1,cancelAnimationFrame(){},
+    ensureStage(){},layer,url:p=>p,isActiveHere:()=>enabled,Snow:{gust(){powder++;},hasPile:()=>false},
+    el(_tag,p={},parent=layer){const n=new Node(p.className);parent.append(n);return n;},
+  });
+  vm.runInContext(read('settings.js')+'\nlet settings=mergeSantaSettings({santaDecor:{trees:true,ornaments:false}});\n'+read('content/decor.js'),ctx);
+  const decor=vm.runInContext('Decor',ctx);decor.render();
+  const due=()=>[...timers.values()].find(t=>t.at-now>=240000)?.at;
+  const oldDue=due();vm.runInContext('settings.santaFreq=5',ctx);decor.render();assert.ok(due()<oldDue,'Frequency change brings next gust forward');
+  assert.equal(decor.gust(1),true);assert.equal(decor.gust(1),false,'A rapid repeat cannot stack gust animations');
+  decor.clear();for(const t of [...timers.values()])t.fn();
+  assert.equal(powder,0,'Canceled powder never reaches Snow.gust');assert.ok(animations.every(a=>a.canceled));assert.equal(timers.size,0);
+  decor.render();motion.matches=true;assert.equal(decor.gust(1),false);motion.matches=false;enabled=false;assert.equal(decor.gust(1),false);decor.clear();
+});
