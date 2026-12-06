@@ -1,6 +1,8 @@
-# Chrome Web Store owner handoff — 1.6.4
+# Chrome Web Store owner handoff — 1.6.5
 
-Prepared December 6, 2026. This document is ready for review; **nothing was uploaded, submitted, pushed or deployed**. Muse is independently publishing the previously prepared privacy amendments. Verify that publication before submitting the ZIP. Blizzard adds no storage, permissions, network requests or developer data collection, so it requires no additional privacy wording.
+Prepared December 6, 2026. This document is ready for review; **nothing was uploaded, submitted, pushed or deployed**. Muse is independently publishing the previously prepared privacy amendments. Verify that publication before submitting the ZIP. The v1.6.5 active-tab correction adds session-only scheduling/ownership and pending-delivery metadata; give Muse the updated session-storage bullet in PRIVACY-PUBLICATION.md before submission. It adds no permissions or developer collection.
+
+**Submission hold:** v1.6.5 has unresolved final window/focus acceptance checks. See [ACTIVE-TAB-LIFECYCLE.md](ACTIVE-TAB-LIFECYCLE.md). This listing remains a draft until those checks and disclosure publication are cleared.
 
 ## Listing fields
 
@@ -10,7 +12,7 @@ Keep the name **Santa Pop-In: Christmas Santa Animation**. The name remains desc
 
 Replace the public long description with this complete draft:
 
-Santa Pop-In brings a tiny animated Santa and a Christmas scene to your browser. He peeks in, strolls across the bottom of the window, flies past in his sleigh, holds a Christmas countdown sign and drops candy canes you can click to glitter-pop.
+Santa Pop-In brings a tiny animated Santa and a Christmas scene to your browser. Decorations stay visible while you use browser controls or switch applications. Transient animations follow the active eligible tab in the focused Chrome window. He peeks in, strolls across the bottom of the window, flies past in his sleigh, holds a Christmas countdown sign and drops candy canes you can click to glitter-pop.
 
 During December, an Advent tree keeps your presents and ornaments together. Santa delivers a present each day from December 1–24, and missed days wait under the tree. Open today's present for a joke and an ornament, drag ornaments onto the tree, and keep decorating through December. The December 24 star belongs at the top and lights the tree. When more than five presents are waiting, a one-time magic sign offers to open them together. Santa has a Christmas greeting on December 25.
 
@@ -28,7 +30,7 @@ Made by jem6: https://jem6.com/extensions/santa-pop-in
 
 ## What's new
 
-Celebrate December with an Advent tree, daily presents, jokes and ornaments you can arrange. Catch up on missed gifts, place the Christmas Eve star to light the tree, and keep your progress across tabs and restarts. Enjoy richer blizzards with staggered companion clouds, five snowflake shapes and blue-grey cloud shading. Optional corner pines catch rare, silent wind gusts. Smoother elf walks, the optional one-time Jingle Jinx introduction and the validated review-link, cancellation, settings and cleanup improvements are retained.
+Decorations now stay in place while you use Chrome controls, and animations follow the active eligible tab. Interrupted daily gift deliveries remain eligible until Santa sets the present down. Celebrate December with an Advent tree, daily presents, jokes and ornaments you can arrange. Catch up on missed gifts, place the Christmas Eve star to light the tree, and keep your progress across tabs and restarts. Enjoy richer blizzards with staggered companion clouds, five snowflake shapes and blue-grey cloud shading. Optional corner pines catch rare, silent wind gusts. Smoother elf walks, the optional one-time Jingle Jinx introduction and the validated review-link, cancellation, settings and cleanup improvements are retained.
 
 ## Privacy Practices and permissions
 

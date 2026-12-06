@@ -289,6 +289,7 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await page.bringToFront();
       await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
       const anotherWindow = await worker.evaluate((url) => chrome.windows.create({ url, focused: true }), base);
+      console.log("WINDOW_FOCUS_PRECONDITION",await worker.evaluate(async()=>({windows:await chrome.windows.getAll(),last:await chrome.windows.getLastFocused()})));
       try {
         assert.equal(await world("new Promise(resolve=>chrome.runtime.sendMessage({type:'santa-may-show',gapMs:0},resolve))").then((r) => r.ok), false,
           "An active tab in an unfocused window must be denied");
@@ -932,6 +933,7 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
     });
 
     await check("extension reload preserves settings; reloaded page receives exactly one content-script stage", async () => {
+      await settings({santaCanesCaught:1});
       await startStorm();await world("Decor.render();Decor.gust(1)");
       const nextWorker = context.waitForEvent("serviceworker", { timeout: 15000 });
       nextWorker.catch(() => {});

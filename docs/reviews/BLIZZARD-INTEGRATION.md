@@ -1,5 +1,7 @@
 # SANTA-20261206-CODEX-02 — Blizzard Feature Integration and Final Release Candidate
 
+**Historical v1.6.4 checkpoint:** the current candidate is v1.6.5. See [ACTIVE-TAB-LIFECYCLE.md](ACTIVE-TAB-LIFECYCLE.md) for the owner-reported focus correction, current package and disclosure handoff. The evidence below remains the original Blizzard acceptance record.
+
 December 6, 2026. Canonical repository: `/Users/mojo/repos/Extensions/santa-walker`. Remote: `https://github.com/johnemorris/santa-pop-in.git`.
 
 ## Verdict and candidate
