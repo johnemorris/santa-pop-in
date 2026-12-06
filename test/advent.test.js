@@ -557,8 +557,8 @@ test("v5 jokes: only the current day's present shows the joke card; older (misse
   assert.match(advent, /const older = !santaAdventShowsJoke\(day, now\(\)\)/, "openPresent asks the rule");
   assert.match(advent, /joke: !older/, "the reveal gets no card for an older box");
   assert.match(advent, /carryAway\(p, ctl\.signal, older\)/, "and a quick elf");
-  assert.match(advent, /const speed = quick \? 340 : 175/, "the quick elf hurries about twice as fast, both at a stroll");
-  assert.match(advent, /Math\.abs\(d\) \/ 220/, "the sign elf drags slowly too");
+  assert.match(advent, /const speed = quick \? 220 : 110/, "both elves stroll; the quick one hurries a little (John, Dec 5: slower)");
+  assert.match(advent, /Math\.abs\(d\) \/ 150/, "the sign elf drags slowly too");
   assert.match(advent, /ADVENT_TREE_SHARE = 0\.5/, "the tree stands half the window tall");
   assert.match(advent, /ADVENT_TREE_MIN = 220/, "with a 220px floor for short windows");
   assert.match(advent, /advent-bank/, "the tree is planted in a snow bank");
@@ -694,3 +694,4 @@ test("v6 worker: the sign-shown report stamps the one-time offer once and keeps 
   assert.equal(badPile.ok, false, "only from a tab");
   assert.deepEqual(JSON.parse(JSON.stringify(local.santaAdvent.pile)), spots, "a rejected write changes nothing");
 });
+

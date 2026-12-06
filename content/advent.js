@@ -1200,9 +1200,9 @@ const Advent = (() => {
     // The body is at 24% of the sprite's width facing right (76% facing left: the rest is broom room).
     const standLeft = boxCx - wid * 0.76; // facing left, body centered on the box
     const from = W + 12;
-    const speed = quick ? 340 : 175; // px/s (an older box: the elf still hurries, but at a stroll)
-    const ms = (d) => Math.max(quick ? 260 : 400, (Math.abs(d) / speed) * 1000);
-    sprite.face.style.setProperty("--beat", `${(borrowed.who.beat * (quick ? 0.62 : 0.88)).toFixed(2)}s`);
+    const speed = quick ? 220 : 110; // px/s (John, Dec 5: still too fast at 175/340 — an unhurried stroll; an older box hurries a little)
+    const ms = (d) => Math.max(quick ? 400 : 640, (Math.abs(d) / speed) * 1000);
+    sprite.face.style.setProperty("--beat", `${(borrowed.who.beat * (quick ? 0.96 : 1.4)).toFixed(2)}s`); // legs slowed with the stroll
     try {
       face.style.transform = "scaleX(-1)";
       await played(box.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${standLeft}px)` }],
@@ -1212,9 +1212,9 @@ const Advent = (() => {
       box.classList.add("still");
       const lift = { x: 0, y: -(hgt * 1.02) };
       await played(p.node.animate([{ transform: "none" }, { transform: `translate(${lift.x}px,${lift.y}px) rotate(-4deg)` }],
-        { duration: quick ? 300 : 520, easing: "ease-out", fill: "forwards" }), signal);
+        { duration: quick ? 420 : 700, easing: "ease-out", fill: "forwards" }), signal);
       if (signal.aborted) return;
-      await sleep(quick ? 80 : 180, signal);
+      await sleep(quick ? 140 : 260, signal);
       // Turn round and run off the right edge with it.
       box.classList.remove("still");
       face.style.transform = "";
@@ -1507,14 +1507,14 @@ const Advent = (() => {
     const borrowed = Ledges.borrowElf();
     const hgt = Math.round(Math.max(58, Math.min(150, t.height * 0.32)) * borrowed.who.size);
     const sprite = Ledges.carrierSprite(borrowed.who, hgt);
-    sprite.face.style.setProperty("--beat", `${(borrowed.who.beat * 0.88).toFixed(2)}s`);
+    sprite.face.style.setProperty("--beat", `${(borrowed.who.beat * 1.29).toFixed(2)}s`); // legs slowed with the drag
     const { box, face, wid, nearArm, farArm } = sprite;
     nearArm.style.transform = "rotate(150deg)";
     farArm.style.transform = "rotate(165deg)";
     box.style.left = "0px";
     box.style.top = `${Math.round(window.innerHeight - b.bottom - hgt + 2)}px`;
     const off = -wid - b.W - 30; // fully off the left edge
-    const ms = (d) => Math.max(450, (Math.abs(d) / 220) * 1000); // a slow drag, not a dash
+    const ms = (d) => Math.max(660, (Math.abs(d) / 150) * 1000); // a slow drag, not a dash (John, Dec 5: slower still)
     try {
       if (!away) {
         // Facing right, body (24% of the sprite) just past the sign's right edge, arms back on it.
