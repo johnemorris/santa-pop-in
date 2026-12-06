@@ -459,6 +459,14 @@ const COMPANION_SCALE = 0.76;
 const COMPANION_SNOW = 0.6; // each companion's snow, as a share of the main cloud's
 const COMPANION_STAGGER = 3200; // ms between the first and second companion emerging
 const COMPANION_EMERGE = 3600; // ms for a companion to slide all the way out
+// Each cloud carries its own tone: the main cloud darkens most, the companions
+// stay a step or two lighter, and every level pushes the whole bank bluer.
+const COMPANION_TONES = [0.07, 0.14]; // brightness added back, per companion
+const COMPANION_DROPS = [12, -8]; // px of vertical offset at full emerge, per companion
+function cloudTone(level, lighten = 0) {
+  const b = Math.min(1, 1 - level * 0.055 + lighten);
+  return `brightness(${b.toFixed(3)}) saturate(${(1 + level * 0.06).toFixed(2)}) hue-rotate(${-3 * level}deg)`;
+}
 
 // How many companions fit and how far out they sit (px from the main cloud),
 // so narrow windows get fewer, closer clouds.
@@ -519,7 +527,7 @@ async function actCloud(signal) {
       const want = companionOffset(c.side, spread * c.out, left, W);
       c.x += (want - c.x) * Math.min(1, dt * 5);
       const vis = Math.min(1, c.out * 1.6) * (c.back ? 1 - ease : 1);
-      c.wrap.style.transform = `translate(${c.x.toFixed(1)}px, ${(10 * c.out).toFixed(1)}px) scale(${COMPANION_SCALE})`;
+      c.wrap.style.transform = `translate(${c.x.toFixed(1)}px, ${(c.drop * c.out).toFixed(1)}px) scale(${COMPANION_SCALE})`;
       c.wrap.style.opacity = vis.toFixed(3);
       if (c.back) c.wrap.style.filter = `blur(${(5 * ease).toFixed(2)}px)`; // dissolve like the main cloud
       c.emitter.rate = dismissed ? 0 : emitter.rate * COMPANION_SNOW * Math.max(0, c.out - 0.35) / 0.65;
@@ -530,13 +538,14 @@ async function actCloud(signal) {
   };
   const wakeSteer = () => { if (!compRaf) { compLast = performance.now(); compRaf = requestAnimationFrame(steer); } };
   const addCompanion = (side) => {
+    const idx = companions.length;
     const wrap = el("div", {
       className: "companion",
       style: `position:absolute;left:0;top:0;z-index:-1;pointer-events:none;opacity:0;transform-origin:50% 50%;transform:scale(${COMPANION_SCALE});`,
     }, actor);
-    const inner = el("div", { className: "bob", style: `animation-delay:-${rand(0.8, 2.6).toFixed(2)}s;filter:brightness(${dark});` }, wrap);
+    const inner = el("div", { className: "bob", style: `animation-delay:-${rand(0.8, 2.6).toFixed(2)}s;filter:${cloudTone(level, COMPANION_TONES[idx] ?? 0.1)};` }, wrap);
     inner.innerHTML = cloudSVG();
-    const c = { side, wrap, inner, out: 0, from: 0, x: 0, start: performance.now(), dur: COMPANION_EMERGE, back: false };
+    const c = { side, wrap, inner, out: 0, from: 0, x: 0, start: performance.now(), dur: COMPANION_EMERGE, back: false, lighten: COMPANION_TONES[idx] ?? 0.1, drop: COMPANION_DROPS[idx] ?? 0 };
     c.emitter = Snow.emit(() => {
       if (!wrap.isConnected || c.out < 0.35) return null;
       const r = wrap.getBoundingClientRect();
@@ -597,9 +606,9 @@ async function actCloud(signal) {
       Sound.cloud(level);
       // Heavier snow also lingers longer: the cloud slows down as it dumps.
       trip.updatePlaybackRate(Math.max(0.28, 0.85 - level * 0.09));
-      dark = 1 - level * 0.04;
-      body.animate([{ filter: `brightness(${dark})` }], { duration: 600, fill: "forwards" });
-      for (const c of companions) c.inner.animate([{ filter: `brightness(${dark})` }], { duration: 600, fill: "forwards" });
+      dark = 1 - level * 0.055;
+      body.animate([{ filter: cloudTone(level) }], { duration: 600, fill: "forwards" });
+      for (const c of companions) c.inner.animate([{ filter: cloudTone(level, c.lighten) }], { duration: 600, fill: "forwards" });
       if (level >= BLIZZARD_LEVEL) {
         emitter.heavy = true; // more broad plates and soft clumps in the mix
         summonCompanions();

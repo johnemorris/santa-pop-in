@@ -169,6 +169,15 @@ test("blizzard companion clouds fit the window and new flake shapes mix in", () 
 
   // Only real blizzards: never a light flurry from a double or triple click.
   assert.ok(BLIZZARD_LEVEL > 3 && BLIZZARD_LEVEL < CLOUD_RATES.length);
+  // Every level darkens and blues the bank; companions sit lighter than the main cloud.
+  const tone = get("cloudTone");
+  const bright = (f) => Number(f.match(/brightness\(([\d.]+)\)/)[1]);
+  assert.ok(bright(tone(7)) < bright(tone(4)) && bright(tone(4)) < bright(tone(1)));
+  assert.ok(bright(tone(7, 0.14)) > bright(tone(7, 0.07)) && bright(tone(7, 0.07)) > bright(tone(7)));
+  assert.match(tone(7), /hue-rotate\(-21deg\)/);
+  // Companions stagger vertically around the main cloud, one low, one high.
+  const drops = get("COMPANION_DROPS");
+  assert.ok(drops[0] > 0 && drops[1] < 0);
   // Narrow windows get fewer, closer companions; wide ones two.
   assert.equal(layout(1280).count, 2);
   assert.equal(layout(500).count, 1);
