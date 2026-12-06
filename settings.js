@@ -82,6 +82,11 @@ const SANTA_TIP_URL = "https://ko-fi.com/jem6com";
 const SANTA_REVIEW_URL = "https://chromewebstore.google.com/detail/santa-pop-in/gakhblepkjfbehjcmddijolcmhhjdaoh/reviews";
 // One-time review ask: 5 days after install, 2 days after an update for people who already had Santa.
 const SANTA_REVIEW_DAYS = { install: 5, update: 2 };
+// One-time sign announcing the sister extension Jingle Jinx (cross-promotion, same store and
+// developer): 3 days after install or update, December only, never on the same appearance as
+// the review ask or an advent delivery, and never while the advent magic sign is out.
+const SANTA_JINGLE_URL = "https://chromewebstore.google.com/detail/leebbhclncnnphdampckcfmhpkhdekkp";
+const SANTA_JINGLE_DAYS = 3;
 const SANTA_BRAND_URL = "https://jem6.com/extensions/santa-pop-in";
 
 // ------------------------------------------------------------ advent calendar
@@ -91,11 +96,14 @@ const SANTA_BRAND_URL = "https://jem6.com/extensions/santa-pop-in";
 // Unopened presents stay under the tree (and pile up for missed days) until they are clicked.
 // State (chrome.storage.local "santaAdvent"), keyed by day:
 //   { v: 1, year, opened: {day: ts}, hung: {day: slot}, pos: {day: [x, y]}, shown: {day: ts}, waved: ts,
-//     unopened: [day, ...] }
+//     pile: {day: spot}, unopened: [day, ...] }
 // "pos" is where each ornament hangs, as its hook point normalized to the advent tree's box
 // (0..1 across, 0..1 down the 281 x 420 pine art); the user drags ornaments wherever they like on
 // the cone. The Dec 24 star is always at the treetop and locked there. "hung" is the default slot
 // an ornament got when it was opened (its position until the user drops it somewhere).
+// "pile" is where each waiting present sits under the tree ({h: home} or {c: 1} front and
+// center — five definite spots), assigned once when the present is first placed (the closest
+// spot free) and kept until it is opened, so opening one present never moves another.
 // "unopened" is a snapshot of the presents still waiting, written with every change.
 // "shown" marks the day Santa delivered a present; "santaInstalledAt" (also local) is when the
 // extension was installed (a new install still gets every missed present back to Dec 1).
@@ -230,6 +238,7 @@ function santaAdventState(state, now = new Date()) {
       if (Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(Number(n)))) pos[d] = [Number(p[0]), Number(p[1])];
     }
     const out = { v: 1, year, opened: { ...(state.opened || {}) }, hung: { ...(state.hung || {}) }, pos, shown: { ...(state.shown || {}) }, waved: Number(state.waved) || 0, signShown: Number(state.signShown) || 0 };
+    if (state.pile && typeof state.pile === "object") out.pile = santaAdventPileSpotsClean(state.pile);
     if (Array.isArray(state.unopened)) out.unopened = state.unopened.map(Number).filter(Number.isInteger);
     return out;
   }
@@ -266,6 +275,37 @@ function santaAdventSignStamp(state, now = Date.now()) {
   const s = santaAdventState(state, new Date(now));
   if (!s) return null;
   if (!s.signShown) s.signShown = now;
+  return s;
+}
+
+// A pile-spot map worth keeping: days 1-24, each spot one of the five definite spots (a home
+// 0-3, or front and center). One present per spot; anything else is dropped, and the layout
+// simply places that present afresh in the closest spot free.
+function santaAdventPileSpotsClean(spots) {
+  const out = {};
+  if (!spots || typeof spots !== "object") return out;
+  const homes = new Set();
+  let center = false;
+  for (const d of Object.keys(spots).map(Number).sort((a, b) => a - b)) {
+    if (!Number.isInteger(d) || d < 1 || d > SANTA_ADVENT_DAYS) continue;
+    const s = spots[d];
+    if (!s || typeof s !== "object") continue;
+    if (s.c === 1 && !center) { out[d] = { c: 1 }; center = true; }
+    else if (Number.isInteger(s.h) && s.h >= 0 && s.h <= 3 && !homes.has(s.h)) { out[d] = { h: s.h }; homes.add(s.h); }
+  }
+  return out;
+}
+
+// Store where the waiting presents sit, pruned to the presents still waiting. Returns the state
+// to save, or null outside the season.
+function santaAdventSavePile(state, spots, now = Date.now(), installedAt = 0) {
+  const date = new Date(now);
+  const s = santaAdventState(state, date);
+  if (!s) return null;
+  const waiting = new Set(santaAdventPile(s, date, installedAt));
+  const clean = santaAdventPileSpotsClean(spots);
+  s.pile = {};
+  for (const [d, spot] of Object.entries(clean)) if (waiting.has(Number(d))) s.pile[d] = spot;
   return s;
 }
 

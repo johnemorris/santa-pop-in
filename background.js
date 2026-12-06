@@ -41,6 +41,11 @@ chrome.runtime.onInstalled.addListener((details) => {
     if (chrome.runtime.lastError || d.santaReview) return;
     chrome.storage.local.set({ santaReview: { after: Date.now() + days * 864e5, done: false } });
   });
+  // And the clock for the one-time Jingle Jinx sign (likewise never restarted).
+  chrome.storage.local.get({ santaJingle: null }, (d) => {
+    if (chrome.runtime.lastError || d.santaJingle) return;
+    chrome.storage.local.set({ santaJingle: { after: Date.now() + SANTA_JINGLE_DAYS * 864e5, done: false } });
+  });
 });
 chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); stampInstall("startup"); });
 
@@ -72,6 +77,21 @@ async function claimReview(now) {
     const { santaReview: r } = await chrome.storage.local.get({ santaReview: null });
     if (!r || r.done || now < r.after) return false;
     await chrome.storage.local.set({ santaReview: { ...r, done: true, shownAt: now } });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The one-time Jingle Jinx sign rides on an approved appearance too: December only, and only
+// when the tab reports the advent magic sign is not out (msg.jingleOk), so the two signs never
+// share the screen. Claiming marks it done, so it is never shown twice.
+async function claimJingle(now, jingleOk) {
+  try {
+    if (!jingleOk || new Date(now).getMonth() !== 11) return false;
+    const { santaJingle: j } = await chrome.storage.local.get({ santaJingle: null });
+    if (!j || j.done || now < j.after) return false;
+    await chrome.storage.local.set({ santaJingle: { ...j, done: true, shownAt: now } });
     return true;
   } catch {
     return false;
@@ -191,6 +211,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     });
     return true;
   }
+  if (msg?.type === "santa-advent-pile") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      try {
+        const { [SANTA_ADVENT_KEY]: old = null, [SANTA_INSTALLED_KEY]: inst = 0 } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null, [SANTA_INSTALLED_KEY]: 0 });
+        const s = santaAdventSavePile(old, msg.spots, Date.now(), inst);
+        if (s) await saveAdvent(s, Date.now());
+        reply({ ok: Boolean(s) });
+      } catch { reply({ ok: false }); }
+    });
+    return true;
+  }
   if (msg?.type === "santa-advent-place") {
     if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
     appearanceQueue = appearanceQueue.then(async () => {
@@ -215,7 +247,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await chrome.storage.session.set({ santaLastShown: now });
       const review = await claimReview(now);
       const advent = !review && msg.advent ? await claimAdvent(now) : null;
-      reply({ ok: true, review, advent });
+      const jingle = !review && !advent ? await claimJingle(now, Boolean(msg.jingleOk)) : false;
+      reply({ ok: true, review, advent, jingle });
     } catch {
       reply({ ok: false });
     }
