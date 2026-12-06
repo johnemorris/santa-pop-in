@@ -17,7 +17,7 @@ const fixture = `<!doctype html><html lang="en"><title>Santa release fixture</ti
 <label>Host input <input id="host-input"></label><button id="full" onclick="document.documentElement.requestFullscreen()">Fullscreen</button>
 <div id="feed"></div><script>if(location.pathname==='/complex'){for(let i=0;i<600;i++){let e=document.createElement('div');e.className='card';e.textContent='Dynamic card '+i;feed.append(e)}setInterval(()=>{feed.firstChild.textContent='Updated '+Date.now()},100)}</script></html>`;
 
-test("unpacked extension release browser verification", { timeout: 230000 }, async (t) => {
+test("unpacked extension release browser verification", { timeout: 420000 }, async (t) => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "santa-browser-"));
   const server = http.createServer((req, res) => {
     res.setHeader("Content-Type", "text/html");
@@ -38,6 +38,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
     });
     context.on("page", (page) => page.on("pageerror", (e) => errors.push(e.message)));
     let worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker", { timeout: 15000 });
+    await worker.evaluate(()=>{self.auditWindowFocus=[];chrome.windows.onFocusChanged.addListener(id=>{self.auditWindowFocus.push({id,at:Date.now()});if(self.auditWindowFocus.length>30)self.auditWindowFocus.shift();});});
     const extensionId = new URL(worker.url()).host;
     console.log(`Chrome ${context.browser().version()}, extension ${extensionId}`);
     // --load-extension loads initially with developer mode off, but Chrome
@@ -115,7 +116,16 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       await page.waitForTimeout(450);
     }
 
-    const check = (name, fn) => t.test(name, { skip: process.env.SANTA_BROWSER_CASE && !new RegExp(process.env.SANTA_BROWSER_CASE).test(name) }, fn);
+    const check = (name, fn) => t.test(name, { skip: process.env.SANTA_BROWSER_CASE && !new RegExp(process.env.SANTA_BROWSER_CASE).test(name) }, async () => {
+      await worker.evaluate(async()=>{const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true});if(tab)await chrome.windows.update(tab.windowId,{focused:true});});
+      await page.bringToFront();
+      await world("new Promise(resolve=>chrome.runtime.sendMessage({type:'santa-lifecycle'},resolve))");
+      try { await fn(); }
+      catch(error) {
+        console.log('LIFECYCLE_FAILURE_CONTEXT',name,await worker.evaluate(async()=>({windows:await chrome.windows.getAll(),focus:self.auditWindowFocus})),await world('({owner:ownsActivity,visibility:document.visibilityState,active:isActiveHere(),current:!!current,timer:!!timerId})').catch(()=>null));
+        throw error;
+      }
+    });
 
     await check("all eight popup summon acts, images, rig movement and click dance", async () => {
       for (const act of ["peek", "walk", "sleigh", "cloud", "sign", "drop", "cane", "blower"]) {
@@ -146,7 +156,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       await summon("cane");
       const before = await worker.evaluate(async () => (await chrome.storage.sync.get({ santaCanesCaught: 0 })).santaCanesCaught);
       await page.locator(".cane-actor").dispatchEvent("click");
-      await page.waitForTimeout(150);
+      for(let i=0;i<30;i++) {if((await worker.evaluate(async()=> (await chrome.storage.sync.get("santaCanesCaught")).santaCanesCaught))===before+1)break;await page.waitForTimeout(50);}
       const after = await worker.evaluate(async () => (await chrome.storage.sync.get("santaCanesCaught")).santaCanesCaught);
       assert.equal(after, before + 1);
       assert.equal(await page.locator(".glitter").count(), 30);
@@ -475,6 +485,8 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       };
       await worker.evaluate(change, at);
       await world(`(${change.toString()})(${JSON.stringify(at)})`);
+      await worker.evaluate(async()=>{const {santaFreq=3}=await chrome.storage.sync.get('santaFreq');await chrome.storage.session.set({santaAppearanceClock:{freq:santaFreq,due:Date.now()+600000}});});
+      await world("new Promise(resolve=>chrome.runtime.sendMessage({type:'santa-lifecycle'},resolve))");
     }
 
     await check("Advent opens a real present by keyboard, stores ornament, toggles and restores", async () => {
@@ -617,6 +629,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
     });
 
     await check("bounded active/idle performance and background Advent storage updates", async () => {
+      await settings({santaActs:{advent:true},santaDecor:{lights:true}});
       await page.goto(base);
       await connectWorld();
       await page.bringToFront();
@@ -635,11 +648,13 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       await page.waitForTimeout(1000);
       const idle=await snap();
       console.log('PERFORMANCE',JSON.stringify({activeTaskSeconds:val(active,'TaskDuration')-val(before,'TaskDuration'),idleTaskSeconds:val(idle,'TaskDuration')-val(after,'TaskDuration'),heapBefore:val(before,'JSHeapUsedSize'),heapAfter:val(after,'JSHeapUsedSize'),domBefore:before.dom,domAfter:after.dom}));
+      await world('resume()');await page.locator('.advent-tree').waitFor();
       const other=await context.newPage(); await other.goto(base); await other.bringToFront();
       await page.waitForTimeout(500);
       await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,opened:{1:1},hung:{1:0},pos:{1:[0.49,0.35]}}}));
       await page.waitForTimeout(200);
-      assert.equal(await page.locator('santa-pop-in').count(),0,'Storage changes do not remount decorations in hidden tabs');
+      assert.equal(await page.locator('santa-pop-in').count(),1,'Persistent decorations remain mounted in a hidden tab');
+      assert.equal(await world('!!current || !!timerId'),false,'Hidden tab has no transient act or appearance timer');
       await other.close(); await page.bringToFront(); await clean();
     });
 
@@ -654,7 +669,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
         await page.locator('.trick-'+kind).waitFor({timeout:16000});
         await page.waitForTimeout(250);
         assert.equal(await page.locator('.elf-broom').count(),1,'Broom is set down before the trick');
-        await page.screenshot({path:path.join(ROOT,'dist/audit/elf-'+kind+'.png')});
+        await page.screenshot({path:path.join(AUDIT_DIR,'elf-'+kind+'.png')});
         await world('Math.random = globalThis.santaRandom');
         await settings({santaEnabled:false});
         await page.waitForTimeout(1600);
@@ -749,7 +764,8 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
         if(mode==='fullscreen')await page.locator('#full').click();
         let other;if(mode==='hidden'){await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:false});other=await context.newPage();await other.goto(base);const oc=await context.newCDPSession(other);await oc.send('Emulation.setFocusEmulationEnabled',{enabled:false});await other.bringToFront();}
         await page.waitForTimeout(mode==='disable'?3800:1200);
-        assert.equal(await page.locator('santa-pop-in').count(),0,mode+' leaves no delayed overlay or companions');
+        if(mode==='hidden') {assert.equal(await page.locator('.advent-tree').count(),1,'Hidden tab keeps its persistent Advent tree');assert.equal(await page.locator('.companion,.actor').count(),0,'Hidden tab cancels transient clouds and actors');}
+        else assert.equal(await page.locator('santa-pop-in').count(),0,mode+' leaves no delayed overlay or companions');
         if(other){await other.close();await page.bringToFront();await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});}
         if(mode==='fullscreen')await page.evaluate(()=>document.exitFullscreen());
         await settings({santaEnabled:true,santaPausedSites:[],santaSnoozeUntil:0});await page.bringToFront();
@@ -785,6 +801,115 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
       await settings({santaActs:{advent:true,blower:true}});
     });
 
+
+    await check("lifecycle: repeated eligible, restricted and paused tab transitions retain rendered decorations and one owner", async () => {
+      await clock(null);
+      await page.goto(base);await connectWorld();
+      await settings({santaEnabled:true,santaSnoozeUntil:0,santaPausedSites:[],santaActs:{advent:true,elves:true},santaDecor:{lights:true,garland:true,trees:true}});
+      await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,shown:{6:1},opened:{1:1},hung:{1:0},pos:{1:[.49,.35]},signShown:1}}));
+      await page.bringToFront();await page.locator('.advent-tree').waitFor();
+      await page.evaluate(()=>{const r=document.querySelector('santa-pop-in').shadowRoot;window.lifecycleRefs=[r.querySelector('.decor'),r.querySelector('.advent-tree'),r.querySelector('.advent-present')];});
+      await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:false});
+      const other=await context.newPage();await other.goto(base+'/second');
+      const oc=await context.newCDPSession(other);await oc.send('Emulation.setFocusEmulationEnabled',{enabled:false});
+      await page.waitForTimeout(500);await page.bringToFront();await page.waitForTimeout(250);
+      await page.evaluate(()=>{const r=document.querySelector('santa-pop-in').shadowRoot;window.lifecycleRefs=[r.querySelector('.decor'),r.querySelector('.advent-tree'),r.querySelector('.advent-present')];});
+      const counts=[];
+      const due=(await worker.evaluate(()=>chrome.storage.session.get('santaAppearanceClock'))).santaAppearanceClock.due;
+      for(let batch=0;batch<3;batch++) {
+        for(let i=0;i<8;i++) {
+          await other.bringToFront();await other.locator('.advent-tree').waitFor();
+          await page.waitForTimeout(60);
+          assert.equal(await world('!!current || !!timerId'),false);
+          await page.bringToFront();await page.waitForTimeout(60);
+          assert.equal(await page.locator('.advent-tree').isVisible(),true);
+          assert.equal(await page.locator('.decor').isVisible(),true);
+          assert.equal(await page.locator('.adv-o[data-day="1"]').count(),1);
+          assert.equal(await page.evaluate(()=>{const r=document.querySelector('santa-pop-in').shadowRoot;return window.lifecycleRefs.every((n,i)=>n===r.querySelector(['.decor','.advent-tree','.advent-present'][i]));}),true,'Persistent DOM identity survives tab transitions');
+        }
+        await cdp.send('HeapProfiler.collectGarbage');counts.push(await cdp.send('Memory.getDOMCounters'));
+      }
+      assert.equal((await worker.evaluate(()=>chrome.storage.session.get('santaAppearanceClock'))).santaAppearanceClock.due,due,'Switching does not restart the shared deadline');
+      assert.equal(counts[2].nodes,counts[1].nodes);assert.equal(counts[2].jsEventListeners,counts[1].jsEventListeners);
+      fs.writeFileSync(path.join(AUDIT_DIR,'lifecycle-cleanup.json'),JSON.stringify(counts,null,2));console.log('LIFECYCLE_CLEANUP',JSON.stringify(counts));
+      await other.goto('chrome://version');await other.bringToFront();await page.waitForTimeout(150);
+      assert.equal(await world('!!current || !!timerId'),false);assert.equal(await other.locator('santa-pop-in').count(),0);
+      await page.bringToFront();await page.waitForTimeout(150);assert.equal(await page.locator('.advent-tree').isVisible(),true);
+      await settings({santaPausedSites:['localhost']});await other.goto(base.replace('127.0.0.1','localhost')+'/paused');await other.bringToFront();await page.waitForTimeout(150);
+      assert.equal(await other.locator('santa-pop-in').count(),0);assert.equal(await world('!!current || !!timerId'),false);
+      await settings({santaEnabled:false});await page.waitForTimeout(100);assert.equal(await page.locator('santa-pop-in').count(),0,'Disable clears persistent DOM in background tabs');
+      await settings({santaEnabled:true,santaPausedSites:[]});await other.close();await page.bringToFront();await page.locator('.advent-tree').waitFor();
+      await cdp.send('Emulation.setFocusEmulationEnabled',{enabled:true});await clock(null);
+    });
+
+    await check("lifecycle: background Advent updates defer the magic sign until ownership returns", async () => {
+      await clock(new Date(2026,11,6,12).getTime());
+      await settings({santaActs:{advent:true,elves:false,blower:true}});
+      const restricted=await context.newPage();await restricted.goto('chrome://version');await restricted.bringToFront();
+      await page.waitForTimeout(150);
+      await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,shown:{6:1}}}));
+      await page.waitForTimeout(1900);
+      assert.equal((await worker.evaluate(()=>chrome.storage.local.get('santaAdvent'))).santaAdvent.signShown||0,0,'Background state updates cannot claim the one-time sign');
+      await world('Snow.seed();onPileClick(100)');assert.equal(await world('!!blowerCtl'),false,'Retained ground snow cannot start a background blower');
+      await restricted.close();await page.bringToFront();await page.locator('.as-btn').waitFor({timeout:6000});
+      assert.equal(await page.locator('.as-btn').isVisible(),true,'The magic sign appears automatically on ownership return');
+      await clock(null);await settings({santaActs:{elves:true}});
+    });
+
+    await check("lifecycle: real Chrome windows and minimize/restore suspend transients without a webpage click", async () => {
+      await world('resume()');await page.locator('.advent-tree').waitFor();
+      await summon('walk');await page.waitForTimeout(100);
+      const original=await worker.evaluate(async()=> (await chrome.tabs.query({active:true,lastFocusedWindow:true}))[0].windowId);
+      const created=await worker.evaluate(url=>chrome.windows.create({url,focused:true}),base+'/window');
+      await page.waitForTimeout(300);
+      assert.equal(await world('!!current || !!timerId'),false);assert.equal(await page.locator('.advent-tree').count(),1);
+      await worker.evaluate(id=>chrome.windows.update(id,{focused:true}),original);await page.waitForTimeout(250);
+      assert.equal(await page.locator('.advent-tree').isVisible(),true);console.log('WINDOW_RETURN',await world('({owner:ownsActivity,visibility:document.visibilityState,timer:!!timerId,current:!!current,enabled:isActiveHere()})'));assert.equal(await world('canAnimateHere() && !!timerId'),true);
+      await worker.evaluate(id=>chrome.windows.update(id,{state:'minimized'}),original);await page.waitForTimeout(300);
+      assert.equal((await worker.evaluate(id=>chrome.windows.get(id),original)).state,'minimized');
+      assert.equal(await world('!!current || !!timerId'),false);assert.equal(await page.locator('.advent-tree').count(),1);
+      await worker.evaluate(id=>chrome.windows.update(id,{state:'normal',focused:true}),original);await page.waitForTimeout(300);
+      assert.equal(await world('canAnimateHere() && !!timerId'),true);assert.equal(await page.locator('.advent-tree').isVisible(),true);
+      await worker.evaluate(id=>chrome.windows.remove(id),created.id);
+      await page.screenshot({path:path.join(AUDIT_DIR,'lifecycle-window-restored.png')});
+    });
+
+    await check("lifecycle: tab switches cancel walk, blizzard and temporary signs while preserving Advent", async () => {
+      for(const act of ['walk','cloud','review']) {
+        await page.bringToFront();await page.waitForTimeout(100);
+        if(act==='cloud')await startStorm();else await world(`void run('${act}')`);
+        await page.waitForTimeout(180);
+        const other=await context.newPage();await other.goto(base+'/outgoing');await other.bringToFront();await page.waitForTimeout(200);
+        assert.equal(await world('!!current || !!timerId'),false,act);
+        assert.equal(await page.locator('.actor,.companion,.review-sign').count(),0,act);
+        await other.close();await page.bringToFront();await page.waitForTimeout(150);
+        assert.equal(await page.locator('.advent-tree').isVisible(),true,act+' return needs no host click');
+      }
+    });
+
+    await check("lifecycle: interrupted real Advent delivery retries and commits only after rendered placement", async () => {
+      await clock(null);
+      await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,signShown:1},santaReview:{done:true},santaJingle:{done:true}}));
+      await worker.evaluate(()=>chrome.storage.session.set({santaLastShown:0,santaDelivery:null}));
+      await world('void fire()');await page.locator('.actor').waitFor();
+      assert.equal((await worker.evaluate(()=>chrome.storage.local.get('santaAdvent'))).santaAdvent.shown?.[6],undefined);
+      const other=await context.newPage();await other.goto(base+'/delivery');await other.bringToFront();await page.waitForTimeout(200);
+      assert.equal((await worker.evaluate(()=>chrome.storage.local.get('santaAdvent'))).santaAdvent.shown?.[6],undefined,'Cancellation before placement does not consume today');
+      await other.close();await page.bringToFront();await page.waitForTimeout(150);
+      await worker.evaluate(()=>chrome.storage.session.set({santaLastShown:0}));
+      await world('void fire()');await page.locator('.actor').waitFor();
+      await worker.evaluate(()=>{appearanceQueue=appearanceQueue.then(()=>new Promise(resolve=>{self.releaseDeliveryCommit=resolve;}));});
+      for(let i=0;i<12;i++) {await world("root.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).forEach(a=>a.finish())");await page.waitForTimeout(80);}
+      assert.equal(await page.locator('[aria-label="Open the Dec 6 present"]').isVisible(),true,'Gift is rendered before its persistent delivery acknowledgement');
+      assert.equal((await worker.evaluate(()=>chrome.storage.local.get('santaAdvent'))).santaAdvent.shown?.[6],undefined,'Delayed commit does not pre-stamp a gift');
+      await worker.evaluate(()=>self.releaseDeliveryCommit());
+      for(let i=0;i<30;i++){if((await worker.evaluate(()=>chrome.storage.local.get('santaAdvent'))).santaAdvent.shown?.[6])break;await page.waitForTimeout(100);}
+      const s=(await worker.evaluate(()=>chrome.storage.local.get('santaAdvent'))).santaAdvent;
+      assert.ok(s.shown[6]);assert.equal(s.opened?.[6],undefined);
+      assert.equal(await page.locator('[aria-label="Open the Dec 6 present"]').isVisible(),true);
+      await page.screenshot({path:path.join(AUDIT_DIR,'lifecycle-delivery.png')});
+      await clean();await clock(null);await world('resume()');
+    });
 
     await check("ordinary public websites and rendered live privacy policy", async () => {
       for (const url of ['https://example.com','https://en.wikipedia.org/wiki/Christmas']) {
@@ -836,6 +961,7 @@ test("unpacked extension release browser verification", { timeout: 230000 }, asy
 test("real production v1.5.6 to release ZIP upgrade preserves settings and completed review", { timeout: 40000 }, async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "santa-upgrade-"));
   const extension = path.join(temp, "extension");
+  const restartServer=http.createServer((_q,res)=>res.end(fixture));
   fs.mkdirSync(extension);
   let context;
   try {
@@ -879,6 +1005,8 @@ test("real production v1.5.6 to release ZIP upgrade preserves settings and compl
     assert.equal(await popup.locator("#lightMode").inputValue(), "steady");
     assert.equal(await popup.locator('[data-size="1"]').getAttribute("aria-pressed"), "true");
     assert.equal(await popup.locator('[data-act="peek"]').isChecked(), false);
+    const adventState={v:1,year:2026,shown:{6:123456},opened:{1:123456},hung:{1:0},pos:{1:[.49,.35]},signShown:1};
+    await worker.evaluate(state=>chrome.storage.local.set({santaAdvent:state}),adventState);
     await context.close();
     context = await chromium.launchPersistentContext(path.join(temp, "profile"), {
       headless: process.env.HEADED !== "1", executablePath: process.env.CHROME_EXECUTABLE || undefined,
@@ -888,8 +1016,17 @@ test("real production v1.5.6 to release ZIP upgrade preserves settings and compl
     const restarted = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker',{timeout:10000});
     assert.deepEqual((await restarted.evaluate(()=>chrome.storage.local.get('santaReview'))).santaReview,reviewed,'Completed review survives full browser restart');
     assert.equal((await restarted.evaluate(()=>chrome.storage.sync.get('santaCanesCaught'))).santaCanesCaught,42);
+    assert.deepEqual((await restarted.evaluate(()=>chrome.storage.local.get('santaAdvent'))).santaAdvent,adventState,'Delivery, unopened/opened progress and ornament position survive browser restart');
+    await new Promise(resolve=>restartServer.listen(0,'127.0.0.1',resolve));
+    const restored=await context.newPage();await restored.goto(`http://127.0.0.1:${restartServer.address().port}`);await restored.bringToFront();
+    await restarted.evaluate(async()=>{const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true});await chrome.windows.update(tab.windowId,{focused:true});});
+    await restored.locator('.advent-tree').waitFor();
+    assert.equal(await restored.locator('.advent-tree').isVisible(),true,'Restarted scene mounts without a webpage click');
+    assert.equal(await restored.locator('.adv-o[data-day="1"]').count(),1);
+    assert.equal(await restored.locator('[aria-label="Open the Dec 6 present"]').isVisible(),true);
   } finally {
     await context?.close();
+    if(restartServer.listening)await new Promise(resolve=>restartServer.close(resolve));
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });

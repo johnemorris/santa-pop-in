@@ -15,7 +15,7 @@ function gustDelay(freq, r = Math.random()) {
 // Lights around the edge of the window and half a snowy pine in each bottom
 // corner. Purely decorative: never catches a click, hidden in fullscreen.
 const Decor = (() => {
-  let gustTimer = null, gustDue = 0, gustFreq = null;
+  let gustTimer = null, gustDue = 0, gustFreq = null, renderKey = null;
   const gustBursts = new Set(), gustAnimations = new Set();
   let box = null, resizeT = null, trees = [], fars = [], drifts = [], wreathing = null, hoverRaf = 0, mx = -1, my = -1;
   const PALETTES = {
@@ -250,9 +250,16 @@ const Decor = (() => {
   }
 
   function render() {
-    const active = isActiveHere() && !document.fullscreenElement && document.visibilityState !== "hidden" && document.hasFocus?.() !== false;
+    const active = isActiveHere() && !document.fullscreenElement;
     const want = active && (settings.santaDecor.lights || settings.santaDecor.trees || settings.santaDecor.garland);
+    const key = JSON.stringify([settings.santaDecor, window.innerWidth, window.innerHeight]);
+    if (want && box?.isConnected && renderKey === key) {
+      if (typeof Advent !== "undefined") Advent.sync(active);
+      activity(canAnimateHere());
+      return;
+    }
     clear();
+    renderKey = key;
     if (!settings.santaDecor.trees) gustDue = 0;
     // The Advent calendar's own tree (content/advent.js) stands in front of all of this; it is not
     // one of the decorations and the Trees setting never touches it.
@@ -282,8 +289,8 @@ const Decor = (() => {
   // powdery spray lifts off the branch tips, drifts downwind and fades, while
   // the trees lean a hair. Silent, click-through, never under reduced motion.
   function armGust() {
-    if (gustTimer || !trees.length) return;
-    if (gustFreq !== settings.santaFreq) { gustDue = 0; gustFreq = settings.santaFreq; }
+    if (gustFreq !== settings.santaFreq) { clearTimeout(gustTimer); gustTimer = null; gustDue = 0; gustFreq = settings.santaFreq; }
+    if (gustTimer || !trees.length || !canAnimateHere() || reducedMotion?.matches) return;
     const now = Date.now();
     if (!gustDue || gustDue <= now) gustDue = now + gustDelay(settings.santaFreq);
     gustTimer = setTimeout(() => {
@@ -341,8 +348,7 @@ const Decor = (() => {
   }
 
   function canGust() {
-    return isActiveHere() && document.visibilityState === "visible" && document.hasFocus() &&
-      !document.fullscreenElement && !reducedMotion?.matches;
+    return canAnimateHere() && !reducedMotion?.matches;
   }
   function stopGust() {
     for (const id of gustBursts) clearTimeout(id);
@@ -354,7 +360,13 @@ const Decor = (() => {
     if (e.matches) stopGust();
   });
 
+  function activity(active) {
+    if (active) armGust();
+    else { stopGust(); clearTimeout(gustTimer); gustTimer = null; }
+  }
+
   function clear() {
+    renderKey = null;
     stopGust();
     clearTimeout(gustTimer);
     gustTimer = null; // gustDue survives, so a tab switch doesn't restart the wait
@@ -410,5 +422,5 @@ const Decor = (() => {
     resizeT = setTimeout(render, 200);
   });
   document.addEventListener("fullscreenchange", render);
-  return { render, clear, gust };
+  return { render, clear, gust, activity };
 })();

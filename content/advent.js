@@ -695,7 +695,7 @@ const Advent = (() => {
     const signal = lifetime.signal;
     const id = setTimeout(() => {
       pending.delete(id);
-      if (!signal.aborted && treeWrap?.isConnected && activeHere()) fn();
+      if (!signal.aborted && treeWrap?.isConnected && activeHere() && canAnimateHere()) fn();
     }, ms);
     pending.add(id);
     return id;
@@ -709,10 +709,10 @@ const Advent = (() => {
   const on = () => Boolean(settings.santaActs?.advent);
   const hungCount = () => Object.keys(state()?.hung || {}).length;
   const starHung = () => state()?.hung?.[SANTA_ADVENT_STAR_DAY] != null && flying !== SANTA_ADVENT_STAR_DAY && !bulk?.has(SANTA_ADVENT_STAR_DAY);
-  const activeHere = () => isActiveHere() && !document.fullscreenElement && document.visibilityState !== "hidden" && document.hasFocus?.() !== false;
+  const activeHere = () => isActiveHere() && !document.fullscreenElement;
   // Sparkles over the advent tree (the default spark sits under it).
   const glint = (x, y, gold) => {
-    if (!treeWrap?.isConnected || !activeHere()) return;
+    if (!treeWrap?.isConnected || !activeHere() || !canAnimateHere()) return;
     sparkle(x, y, gold);
     const n = layer?.lastElementChild;
     if (n?.classList?.contains("spark")) n.style.zIndex = "43";
@@ -945,7 +945,7 @@ const Advent = (() => {
     for (const it of items) {
       const p = placePresent(it, t, ground, it.day === dropDay);
       // A box that was waiting out of sight comes forward into the space, as if from behind.
-      if (p && before.size && !before.has(it.day) && it.day !== dropDay && !reduced()) {
+      if (p && before.size && !before.has(it.day) && it.day !== dropDay && !reduced() && canAnimateHere()) {
         p.node.animate([{ opacity: 0, transform: "translate(0,-10px) scale(.86)", filter: "brightness(.7)" },
           { opacity: 1, transform: "none", filter: "none" }], { duration: 460, easing: "cubic-bezier(.25,.8,.35,1)" });
       }
@@ -1052,10 +1052,21 @@ const Advent = (() => {
         { duration: 700, easing: "ease-in-out" }
       ), signal);
       if (signal.aborted) return;
-      if (job.preview) preview = job.day;
+      // Render the set-down before acknowledging it. Until the worker commits,
+      // this local placeholder is not a delivered/opened progress stamp.
+      if (job.preview || job.token) preview = job.day;
       hold = 0;
-      placed = true;
       renderPile(job.day);
+      if (!job.preview && job.token) {
+        const saved = await new Promise((resolve) => {
+          try { chrome.runtime.sendMessage({ type: "santa-advent-delivered", day: job.day, token: job.token }, (r) => resolve(!chrome.runtime.lastError && r?.ok)); }
+          catch { resolve(false); }
+        });
+        preview = 0;
+        if (!saved) { renderPile(); return; }
+      }
+      placed = true;
+      if (signal.aborted) return;
       spawnSpeechBubble(body, job.day === SANTA_ADVENT_STAR_DAY ? "The last one, for the top!" : "A present for you!");
       await sleep(1300, signal);
       if (signal.aborted) return;
@@ -1068,8 +1079,13 @@ const Advent = (() => {
     } finally {
       stopBells();
       actor.remove();
-      // Cut short (tab hidden, page left): the present is under the tree anyway.
-      if (!placed) { if (job.preview) preview = job.day; release(); }
+      // A real delivery is committed only after placement. Interruption releases the
+      // reservation, leaving today eligible on the next normal appearance.
+      if (!placed) {
+        if (job.token) { try { chrome.runtime.sendMessage({ type: "santa-advent-release", token: job.token }, () => void chrome.runtime.lastError); } catch {} }
+        if (job.preview) preview = job.day;
+        release();
+      }
     }
   }
   function release() {
@@ -1120,7 +1136,7 @@ const Advent = (() => {
   // ------- opening: the lid pops, the reveal runs, then an elf carries the empty box away
   async function openPresent(day) {
     const p = pile.get(day);
-    if (!p || opening || reveal || bulk) return;
+    if (!canAnimateHere() || !p || opening || reveal || bulk) return;
     opening = p;
     const older = !santaAdventShowsJoke(day, now()); // a missed day: no joke, a quick elf
     const ctl = new AbortController();
@@ -1575,7 +1591,7 @@ const Advent = (() => {
   const signByElf = () => Boolean(settings.santaActs?.elves) && !reduced() && typeof Ledges !== "undefined";
   async function showSign() {
     signT = null;
-    if (sign || signClaim || !treeWrap?.isConnected || !santaAdventSignWanted(pileDays().length, state()?.signShown)) return;
+    if (!canAnimateHere() || sign || signClaim || !treeWrap?.isConnected || !santaAdventSignWanted(pileDays().length, state()?.signShown)) return;
     const signal = lifetime.signal;
     const claim = {};
     signClaim = claim;
@@ -1615,7 +1631,7 @@ const Advent = (() => {
   }
   function updateSign(count) {
     // A sign already out stays out for its one display; a stamped one never comes back.
-    const want = on() && treeWrap?.isConnected && (sign ? santaAdventSignWanted(count, 0) : santaAdventSignWanted(count, state()?.signShown));
+    const want = canAnimateHere() && on() && treeWrap?.isConnected && (sign ? santaAdventSignWanted(count, 0) : santaAdventSignWanted(count, state()?.signShown));
     if (want) {
       if (sign?.ready && !sign.going) { // keep it beside the pile (a resize, a box gone)
         const b = signBox();
@@ -1744,7 +1760,26 @@ const Advent = (() => {
     const day = santaAdventDay(now());
     if (day && hold !== day) { hold = day; renderPile(); }
   }
-  // Santa left the page view (tab hidden, blur, disabled): drop the DOM. Everything lives in storage.
+  // Ownership loss suspends only transient work. Explicit disable/navigation drops the tree.
+  function suspend() {
+    const interrupted = Boolean(reveal || moveCtl || opening || bulk || hold);
+    lifetime.abort();
+    lifetime = new AbortController();
+    for (const id of pending) clearTimeout(id);
+    pending.clear();
+    signClaim = null;
+    reveal?.abort(); reveal = null;
+    moveCtl?.abort(); moveCtl = null;
+    opening = null; bulk = null;
+    flying = lifting = 0; dragging = false;
+    dropSign(false);
+    for (const n of revealNodes) n.remove();
+    revealNodes.clear();
+    next = forced = null;
+    hold = 0;
+    if (interrupted && treeWrap?.isConnected) { paintTree(); renderPile(); }
+  }
+  function resumeActivity() { if (treeWrap?.isConnected) updateSign(pileDays().length); }
   function hide() {
     unmountTree();
     hold = 0;
@@ -1802,7 +1837,7 @@ const Advent = (() => {
 
   return {
     covers, sync, treeBox,
-    wantsTree, wantsPresent, paintTree, act, summon, setNext, holdToday, hide, restore,
+    wantsTree, wantsPresent, paintTree, act, summon, setNext, holdToday, hide, restore, suspend, resumeActivity,
     magicSignOut: () => Boolean(sign),
     settingsChanged, forget, revealOrnamentAndJoke, isShowing: () => pile.size > 0,
     pileDays, overCone, isDragging: () => dragging, openAll, hasSign: () => Boolean(sign),

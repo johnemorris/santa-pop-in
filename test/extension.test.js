@@ -84,6 +84,7 @@ test("background.js badge states, snooze alarm, and santa-may-show gating", asyn
         onStartup: { addListener: () => {} },
         onMessage: { addListener: (fn) => { ctx._onMsg = fn; } },
       },
+      tabs: { get: async (id) => ({ id, active: true, windowId: 1 }) },
       windows: {
         get: async () => windowState,
       },
@@ -387,8 +388,8 @@ test("content scripts lifecycle: stopAll during blower, hover translucency, clou
     cancelAnimationFrame: (id) => clearTimeout(id),
     chrome: {
       runtime: {
-        getURL: (p) => `chrome-extension://id/${p}`,
-        sendMessage: (_m, cb) => cb({ ok: true }),
+        id: "test-extension", getURL: (p) => `chrome-extension://id/${p}`,
+        sendMessage: (m, cb) => cb({ ok: true, active: true, revision: 1, due: Date.now()+180000 }),
         onMessage: { addListener: (fn) => { onRuntimeMsg = fn; } },
       },
       storage: {

@@ -150,6 +150,7 @@ test("worker hands out the advent present with an approved appearance, records o
         onChanged: { addListener() {} },
       },
       runtime: { onInstalled: { addListener() {} }, onStartup: { addListener() {} }, onMessage: { addListener: (fn) => { ctx._onMsg = fn; } } },
+      tabs: { get: async (id) => ({ id, active: true, windowId: 1 }) },
       windows: { get: async () => ({ focused: true, state: "normal" }) },
     },
   };
@@ -162,8 +163,17 @@ test("worker hands out the advent present with an approved appearance, records o
   assert.equal(r.ok, true);
   assert.equal(r.advent.day, 4);
   assert.equal(r.advent.deliver, true);
+  assert.equal(local.santaAdvent?.shown?.[4], undefined, "reservation does not consume the gift");
+  const firstToken = r.advent.token;
+  assert.equal((await send({type:"santa-advent-release",token:firstToken})).ok,true);
+  r = await send({type:"santa-may-show",gapMs:0,advent:true});
+  assert.equal(r.advent.day,4,"interruption leaves the same daily delivery eligible");
+  assert.notEqual(r.advent.token,firstToken);
+  assert.equal((await send({type:"santa-advent-delivered",day:4,token:firstToken})).ok,false,"old placement cannot consume a replacement job");
+  assert.equal((await send({type:"santa-advent-delivered",day:4,token:r.advent.token})).ok,true);
+  assert.equal(local.santaAdvent.shown[4],fakeNow,"placement commits the daily gift");
   r = await send({ type: "santa-may-show", gapMs: 0, advent: true });
-  assert.equal(r.advent, null, "handed out once");
+  assert.equal(r.advent, null, "delivered once");
   r = await send({ type: "santa-may-show", gapMs: 0, advent: false });
   assert.equal(r.advent, null);
   assert.equal((await send({ type: "santa-advent-open", day: 4 }, { frameId: 0 })).ok, false, "only page tabs");

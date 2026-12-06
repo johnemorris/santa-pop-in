@@ -1,19 +1,11 @@
-// Santa Pop-In content script: Scheduler, settings sync, and popup messages. Loads last and starts Santa.
-// Content scripts share one isolated world, so top-level names here are
-// visible to the other content/*.js files (see manifest.json for load order).
-
-// ---------------------------------------------------------------- scheduler
-let timerId = null;
-let snoozeWakeId = null;
-let remaining = 0;
-let timerStartedAt = 0;
-let current = null; // AbortController for the act on screen
-let scheduleEpoch = 0;
-
-function nextDelay() {
-  const [lo, hi] = FREQ_MINUTES[settings.santaFreq] || FREQ_MINUTES[3];
-  return rand(lo, hi) * 60 * 1000;
-}
+// Persistent visuals belong to the page; transient work belongs to Chrome's foreground tab.
+let timerId = null, snoozeWakeId = null;
+let remaining = 0, timerStartedAt = 0;
+let current = null;
+let scheduleEpoch = 0, activityRevision = 0, appearanceDue = 0;
+const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+let reviewNext = false, adventNext = null, jingleNext = false;
+const advent = () => (typeof Advent === "undefined" ? null : Advent);
 
 function pickAct() {
   const on = Object.keys(ACT_WEIGHTS).filter((k) => settings.santaActs[k]);
@@ -22,92 +14,64 @@ function pickAct() {
   for (const k of on) if ((r -= ACT_WEIGHTS[k]) < 0) return k;
   return on[0];
 }
-
 function armTimer() {
-  clearTimeout(timerId);
-  timerId = null;
-  if (!isActiveHere() || document.visibilityState !== "visible" || document.fullscreenElement || current) return;
+  clearTimeout(timerId); timerId = null;
+  if (!canAnimateHere() || reducedMotion?.matches || current) return;
   timerStartedAt = performance.now();
   timerId = setTimeout(fire, remaining);
 }
-
 function pauseTimer() {
   if (!timerId) return;
-  clearTimeout(timerId);
-  timerId = null;
+  clearTimeout(timerId); timerId = null;
   remaining = Math.max(0, remaining - (performance.now() - timerStartedAt));
 }
-
-function schedule() {
-  scheduleEpoch++;
-  remaining = nextDelay();
-  armTimer();
+function requestLifecycle(reset = false) {
+  if (!chrome.runtime.id) return stopAll();
+  try {
+    chrome.runtime.sendMessage({ type: reset ? "santa-schedule" : "santa-lifecycle" }, (r) => {
+      if (chrome.runtime.lastError || !r?.ok) return;
+      applyActivity(r);
+    });
+  } catch { stopAll(); }
 }
-
+function schedule() { scheduleEpoch++; requestLifecycle(true); }
 function armSnoozeWake() {
-  clearTimeout(snoozeWakeId);
-  snoozeWakeId = null;
+  clearTimeout(snoozeWakeId); snoozeWakeId = null;
   if (!settings.santaEnabled || isSitePaused()) return;
   const wait = Number(settings.santaSnoozeUntil) - Date.now();
-  if (wait > 0) {
-    snoozeWakeId = setTimeout(() => {
-      snoozeWakeId = null;
-      if (isActiveHere()) {
-        Decor.render();
-        schedule();
-      }
-    }, Math.min(wait + 250, 2147483647));
-  }
+  if (wait > 0) snoozeWakeId = setTimeout(() => {
+    snoozeWakeId = null;
+    Decor.render(); requestLifecycle();
+  }, Math.min(wait + 250, 2147483647));
 }
-
-const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-
-let waitingForFocus = false;
-let reviewNext = false; // the worker hands out the one-time review ask with an approval
-let adventNext = null; // ...and the day's advent present
-let jingleNext = false; // ...and the one-time Jingle Jinx sign
-// The Advent module (content/advent.js); absent in some unit-test sandboxes.
-const advent = () => (typeof Advent === "undefined" ? null : Advent);
 function mayShow(wantAdvent = false) {
   const [lo] = FREQ_MINUTES[settings.santaFreq] || FREQ_MINUTES[3];
-  // The Jingle sign never shares the screen with the advent magic sign.
-  const jingleOk = !advent()?.magicSignOut?.();
-  return new Promise((res) => {
+  return new Promise((resolve) => {
     try {
-      chrome.runtime.sendMessage({ type: "santa-may-show", gapMs: lo * 60 * 1000 * 0.8, advent: wantAdvent, jingleOk }, (r) => {
-        if (chrome.runtime.lastError) return res(false);
-        reviewNext = Boolean(r?.review);
-        adventNext = r?.advent?.day ? r.advent : null;
-        jingleNext = Boolean(r?.jingle);
-        res(Boolean(r?.ok));
+      chrome.runtime.sendMessage({ type: "santa-may-show", gapMs: lo * 60000 * .8, advent: wantAdvent, jingleOk: !advent()?.magicSignOut?.() }, (r) => {
+        if (chrome.runtime.lastError) return resolve(false);
+        reviewNext = Boolean(r?.review); adventNext = r?.advent?.day ? r.advent : null; jingleNext = Boolean(r?.jingle);
+        resolve(Boolean(r?.ok));
       });
-    } catch (e) {
-      res(false);
-    }
+    } catch { resolve(false); }
   });
 }
-
+function releaseDelivery(job) {
+  if (!job?.token) return;
+  try { chrome.runtime.sendMessage({ type: "santa-advent-release", token: job.token }, () => void chrome.runtime.lastError); } catch {}
+}
 async function fire() {
   timerId = null;
   if (!chrome.runtime.id) return stopAll();
   const epoch = scheduleEpoch;
-  if (!isActiveHere() || document.visibilityState !== "visible") return;
-  if (!document.hasFocus()) {
-    waitingForFocus = true;
-    return;
-  }
-  waitingForFocus = false;
-  const quiet = document.fullscreenElement || reducedMotion?.matches || current;
-  const wantAdvent = !quiet && Boolean(advent()?.wantsPresent());
-  const act = quiet ? null : pickAct() || (wantAdvent ? "advent" : null);
-  // Today's present travels with Santa: keep it out of the pile until he has set it down.
+  if (!canAnimateHere() || reducedMotion?.matches || current) return;
+  const wantAdvent = Boolean(advent()?.wantsPresent());
+  const act = pickAct() || (wantAdvent ? "advent" : null);
   if (act && wantAdvent) advent()?.holdToday();
-  const ok = act && (await mayShow(wantAdvent));
+  const ok = act && await mayShow(wantAdvent);
   if (ok) {
-    // The worker can reply after a disable, pause, focus change, or summon.
-    if (epoch !== scheduleEpoch || !isActiveHere() || current ||
-        document.visibilityState !== "visible" || !document.hasFocus() ||
-        document.fullscreenElement || reducedMotion?.matches) {
+    if (epoch !== scheduleEpoch || !canAnimateHere() || current || reducedMotion?.matches) {
+      releaseDelivery(adventNext);
       if (wantAdvent) advent()?.setNext(null);
       return;
     }
@@ -116,136 +80,125 @@ async function fire() {
     return;
   }
   if (act && wantAdvent) advent()?.setNext(null);
-  if (epoch === scheduleEpoch && isActiveHere()) schedule();
+  if (epoch === scheduleEpoch && canAnimateHere()) schedule();
 }
-
-function resume() {
-  // Reloaded/updated extensions invalidate scripts already running in old tabs.
-  // Those tabs need a reload before the new manifest scripts can be injected.
-  if (!chrome.runtime.id) return stopAll();
-  if (!isActiveHere() || document.visibilityState !== "visible" || document.fullscreenElement) return;
-  if (waitingForFocus) {
-    waitingForFocus = false;
-    remaining = rand(2, 5) * 1000;
+function applyActivity(state) {
+  if (state.revision < activityRevision) return;
+  activityRevision = state.revision;
+  const active = Boolean(state.active);
+  const changed = ownsActivity !== active;
+  ownsActivity = active;
+  if (!isActiveHere() || document.fullscreenElement) return stopAll();
+  if (!active || document.visibilityState !== "visible") {
+    if (changed || current || timerId) stopTransient();
+    layer?.classList.add("suspended");
+    return;
   }
-  Decor.render();
-  advent()?.restore();
-  if (!timerId && !current) armTimer();
+  if (appearanceDue !== state.due) { clearTimeout(timerId); timerId = null; }
+  appearanceDue = state.due;
+  remaining = Math.max(0, state.due - Date.now());
+  resume();
 }
-
-window.addEventListener("focus", resume);
-
-// Click into another window mid-act and Santa leaves this one.
-window.addEventListener("blur", () => {
-  setTimeout(() => {
-    if (!document.hasFocus()) { pauseTimer(); stopAll(); }
-  }, 400);
-});
-
+function resume() {
+  if (!chrome.runtime.id) return stopAll();
+  if (!isActiveHere() || document.fullscreenElement) return;
+  Decor.render();
+  if (layer) layer.classList.toggle("suspended", !canAnimateHere());
+  if (canAnimateHere()) {
+    Decor.activity(true);
+    advent()?.resumeActivity?.();
+    if (!timerId && !current) armTimer();
+  }
+}
 async function run(name) {
-  if (!Object.hasOwn(ACTS, name) || !isActiveHere() || document.fullscreenElement) return;
+  if (!Object.hasOwn(ACTS, name) || !canAnimateHere()) return;
   scheduleEpoch++;
-  clearTimeout(timerId);
-  timerId = null;
+  clearTimeout(timerId); timerId = null;
   current?.abort();
-  const ctl = new AbortController();
-  current = ctl;
-  try {
-    await ACTS[name](ctl.signal);
-  } catch (e) {
-    // Never let a page quirk break the schedule.
-  } finally {
+  const ctl = new AbortController(); current = ctl;
+  try { await ACTS[name](ctl.signal); } catch {} finally {
     if (current === ctl) {
       current = null;
-      if (isActiveHere()) schedule();
+      if (canAnimateHere()) schedule();
     }
   }
 }
-
-function stopAll() {
+function stopTransient() {
   scheduleEpoch++;
-  clearTimeout(timerId);
-  timerId = null;
-  waitingForFocus = false;
-  current?.abort();
-  current = null;
-  blowerCtl?.abort();
-  blowerCtl = null;
+  pauseTimer();
+  current?.abort(); current = null;
+  blowerCtl?.abort(); blowerCtl = null;
   for (const rec of [...activeCanes]) rec.cleanup();
-  Sound.stop();
-  Snow.clear();
-  advent()?.hide();
-  Decor.clear();
-  root?.getAnimations?.().forEach((anim) => anim.cancel());
-  host?.remove();
-  host = root = layer = null;
+  Sound.stop(); Snow.suspend();
+  advent()?.suspend?.();
+  Decor.activity(false);
+  // Persistent tree/decor stay mounted. Cancel leftover transient WAAPI effects.
+  root?.getAnimations?.().forEach((a) => {
+    if (!a.effect?.target?.closest?.(".decor, .advent-tree")) a.cancel();
+  });
+  for (const node of [...(layer?.children || [])]) {
+    if (!node.matches?.(".decor, .advent-tree, .advent-present, canvas.snow, .pilehit")) node.remove();
+  }
+  layer?.classList.add("suspended");
 }
-
+function stopAll() {
+  stopTransient();
+  Snow.clear(); advent()?.hide(); Decor.clear();
+  root?.getAnimations?.().forEach((a) => a.cancel());
+  host?.remove(); host = root = layer = null;
+}
+// Keyboard focus (omnibox, toolbar, DevTools) is not browser-window ownership.
+window.addEventListener("focus", () => { if (!chrome.runtime.id) stopAll(); else requestLifecycle(); });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") resume();
-  else { pauseTimer(); stopAll(); }
+  if (document.visibilityState === "visible") requestLifecycle();
+  else stopTransient();
 });
-
 document.addEventListener("fullscreenchange", () => {
-  if (document.fullscreenElement) { pauseTimer(); stopAll(); }
-  else resume();
+  if (document.fullscreenElement) stopAll(); else requestLifecycle();
 });
-window.addEventListener("pagehide", () => { pauseTimer(); advent()?.forget(); stopAll(); });
-window.addEventListener("pageshow", resume);
-
-// ---------------------------------------------------------------- settings
+window.addEventListener("pagehide", () => { advent()?.forget(); stopAll(); });
+window.addEventListener("pageshow", () => requestLifecycle());
+reducedMotion?.addEventListener?.("change", () => { stopTransient(); requestLifecycle(); });
 function load(cb) {
-  // Read raw values before merging: Chrome merges object defaults recursively,
-  // which otherwise masks a legacy blink:false preference with lightMode.
   chrome.storage.sync.get(null, (data) => {
     if (chrome.runtime.lastError) return;
-    settings = mergeSantaSettings(data);
-    cb?.();
+    settings = mergeSantaSettings(data); cb?.();
   });
 }
-
-load(() => {
-  armSnoozeWake();
-  Decor.render();
-  if (isActiveHere()) schedule();
-});
-
+load(() => { armSnoozeWake(); Decor.render(); requestLifecycle(); });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "sync") return;
   const keys = Object.keys(changes);
   if (keys.length === 1 && keys[0] === "santaCanesCaught") {
-    settings.santaCanesCaught = Number(changes.santaCanesCaught.newValue) || 0;
-    return;
+    settings.santaCanesCaught = Number(changes.santaCanesCaught.newValue) || 0; return;
   }
-  const wasActive = isActiveHere();
-  const oldFreq = settings.santaFreq;
   load(() => {
     armSnoozeWake();
     if (!settings.santaSound) Sound.stop();
     advent()?.settingsChanged();
-    const nowActive = isActiveHere();
-    if (!nowActive) return stopAll();
-    Decor.render();
-    advent()?.restore();
-    if (!wasActive || oldFreq !== settings.santaFreq) schedule();
+    if (!isActiveHere()) return stopAll();
+    Decor.render(); requestLifecycle();
   });
 });
-
-// "Try it now" buttons in the popup.
-chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-  if (msg?.type !== "santa-summon") return;
-  if (!isActiveHere() || document.fullscreenElement) return reply({ ok: false, paused: true });
-  if (msg.act === "blower") {
-    if (!Snow.hasPile()) Snow.seed();
-    onPileClick(null);
-  } else if (msg.act === "cane") {
-    ensureStage();
-    dropCane(rand(window.innerWidth * 0.25, window.innerWidth * 0.75), rand(60, 140));
-  } else if (msg.act === "advent" && advent()) {
-    advent().summon();
-    run("advent");
-  } else if (Object.hasOwn(ACTS, msg.act)) {
-    run(msg.act);
-  }
+function summonAct(msg, reply) {
+  if (!isActiveHere() || document.fullscreenElement || !canAnimateHere()) return reply({ ok: false, paused: true });
+  if (msg.act === "blower") { if (!Snow.hasPile()) Snow.seed(); onPileClick(null); }
+  else if (msg.act === "cane") { ensureStage(); dropCane(rand(window.innerWidth * .25, window.innerWidth * .75), rand(60,140)); }
+  else if (msg.act === "advent" && advent()) { advent().summon(); run("advent"); }
+  else if (Object.hasOwn(ACTS, msg.act)) run(msg.act);
   reply({ ok: true });
+}
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg?.type === "santa-activity") { applyActivity(msg); reply({ ok: true }); return; }
+  if (msg?.type !== "santa-summon") return;
+  // A popup/worker preview may arrive before the tab's first ownership snapshot.
+  // Revalidate with Chrome rather than requiring a click to focus the document.
+  try {
+    chrome.runtime.sendMessage({ type: "santa-lifecycle" }, (state) => {
+      if (chrome.runtime.lastError || !state?.ok) return reply({ ok: false, paused: true });
+      applyActivity(state);
+      summonAct(msg, reply);
+    });
+  } catch { reply({ ok: false, paused: true }); }
+  return true;
 });

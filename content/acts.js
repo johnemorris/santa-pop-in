@@ -813,6 +813,7 @@ const ACTS = {
 
 // Clicking the snow pile: Santa comes to clear it (or it just melts away).
 function onPileClick(x) {
+  if (!canAnimateHere()) return;
   if (blowing && !blowerOwner?.aborted) return;
   if (settings.santaActs.blower) {
     blowerCtl?.abort();

@@ -8,6 +8,7 @@ let host, root, layer;
 const CSS = `
   :host { all: initial; }
   .layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .layer.suspended * { animation-play-state: paused !important; }
   .actor { position: fixed; left: 0; will-change: transform; z-index: 2; }
   img, svg { display: block; max-width: none; max-height: none; user-select: none;
              -webkit-user-drag: none; border: 0; }

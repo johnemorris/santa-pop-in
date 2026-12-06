@@ -463,6 +463,17 @@ const Snow = (() => {
     markHits();
   }
 
+  // Keep the page's settled ground bank while dropping every moving particle/elf.
+  function suspend() {
+    flakes = []; puffs = []; emitters = []; blower = null;
+    fading = false; clearTimeout(fadeTimer); fadeTimer = null;
+    if (raf) cancelAnimationFrame(raf);
+    raf = null;
+    clearTimeout(hitsTimer); hitsTimer = null; hitsDirty = false;
+    Ledges.clear();
+    if (ctx) draw();
+  }
+
   function clear() {
     flakes = [];
     puffs = [];
@@ -531,5 +542,5 @@ const Snow = (() => {
     canvas.classList.toggle("back", over);
   }
 
-  return { emit, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, gust, evaporate, setHover, redraw, wake };
+  return { suspend, emit, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, gust, evaporate, setHover, redraw, wake };
 })();

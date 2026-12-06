@@ -62,20 +62,20 @@ function scheduler() {
     document: { visibilityState: "visible", fullscreenElement: null, hasFocus: () => true, addEventListener() {} },
     FREQ_MINUTES: { 3: [3, 6] }, ACT_WEIGHTS: { walk: 1 }, rand: (a) => a,
     isActiveHere() { return ctx.enabled; }, isSitePaused: () => false, enabled: true,
-    Decor: { render() {}, clear() {} }, Sound: { stop() {} }, Snow: { clear() {} }, activeCanes: [],
+    Decor: { render() {}, clear() {}, activity() {} }, Sound: { stop() {} }, Snow: { clear() {}, suspend() {} }, activeCanes: [],
     ACTS: { walk: async () => { starts++; } },
     chrome: {
-      runtime: { id: "test-extension", sendMessage(_m, cb) { approval = cb; }, onMessage: { addListener() {} } },
+      runtime: { id: "test-extension", sendMessage(m, cb) { if (m.type === "santa-may-show") approval = cb; else cb({ok:true,active:true,revision:1,due:Date.now()+180000}); }, onMessage: { addListener() {} } },
       storage: { sync: { get(_d, cb) { cb({}); } }, onChanged: { addListener() {} } },
     },
   });
   vm.runInContext(read("settings.js"), ctx);
-  vm.runInContext("let settings=mergeSantaSettings(); let blowerCtl=null; let host=null,root=null,layer=null;", ctx);
+  vm.runInContext("let ownsActivity=true; function canAnimateHere(){return ownsActivity && isActiveHere() && document.visibilityState === 'visible' && !document.fullscreenElement;} let settings=mergeSantaSettings(); let blowerCtl=null; let host=null,root=null,layer=null;", ctx);
   vm.runInContext(read("content/main.js"), ctx);
   return { ctx, tasks, starts: () => starts, approve: () => approval({ ok: true }) };
 }
 
-for (const change of ["disable", "disable and re-enable", "fullscreen", "blur", "hidden", "new schedule"]) {
+for (const change of ["disable", "disable and re-enable", "fullscreen", "ownership loss", "hidden", "new schedule"]) {
   test(`worker approval arriving after ${change} must not resurrect Santa`, async () => {
     const s = scheduler();
     const pending = s.ctx.fire();
@@ -84,7 +84,7 @@ for (const change of ["disable", "disable and re-enable", "fullscreen", "blur", 
       s.ctx.stopAll();
       if (change.includes("re-enable")) s.ctx.enabled = true;
     } else if (change === "fullscreen") s.ctx.document.fullscreenElement = {};
-    else if (change === "blur") s.ctx.document.hasFocus = () => false;
+    else if (change === "ownership loss") s.ctx.applyActivity({active:false,revision:2,due:Date.now()+180000});
     else if (change === "hidden") s.ctx.document.visibilityState = "hidden";
     else s.ctx.schedule();
     s.approve();
@@ -111,6 +111,7 @@ test("simultaneous multi-tab worker requests reserve only one appearance", async
   const ctx = vm.createContext({ importScripts() {}, chrome: {
     runtime: { onMessage: { addListener(fn) { onMessage = fn; } }, onInstalled: event, onStartup: event },
     storage: { onChanged: event, session: { async get() { return { ...store }; }, async set(v) { Object.assign(store, v); } } },
+    tabs: { get: async (id) => ({ id, active: true, windowId: 1 }) },
     windows: { async get() { return { focused: true }; } }, alarms: { onAlarm: event },
   } });
   vm.runInContext(read("background.js"), ctx);
@@ -168,6 +169,7 @@ test("review eligibility scheduling, atomic one-time claimReview, and malformed 
     importScripts(p) { vm.runInContext(read(p), ctx); },
     chrome: {
       action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+      tabs: { get: async (id) => ({ id, active: true, windowId: 1 }) },
       windows: { get: async () => ({ focused: true, state: "normal" }) },
       runtime: {
         onInstalled: { addListener(fn) { onInstalled = fn; } },
@@ -434,7 +436,7 @@ test("multi-cloud snow shares a global cap, gusts are bounded, and clear release
     blowCanes(){},settings:{santaActs:{blower:false}},
   });
   // Test-only closure inspection lives in this VM, never in the shipped file.
-  const source=read('content/snow.js').replace('return { emit,', 'return { inspect:()=>({flakes, puffs, emitters, raf}), emit,');
+  const source=read('content/snow.js').replace('return { suspend, emit,', 'return { inspect:()=>({flakes, puffs, emitters, raf}), suspend, emit,');
   vm.runInContext(source,ctx);const snow=vm.runInContext('Snow',ctx);
   const clouds=[snow.emit(()=>({x0:100,x1:101,y:0}),140),snow.emit(()=>({x0:500,x1:501,y:0}),84),snow.emit(()=>({x0:900,x1:901,y:0}),84)];
   const advance=(n)=>{for(let i=0;i<n;i++){now+=16;const batch=[...frames.values()];frames.clear();for(const fn of batch)fn(now);}};
@@ -445,6 +447,7 @@ test("multi-cloud snow shares a global cap, gusts are bounded, and clear release
   assert.equal(snow.inspect().puffs.length,420);
   clouds.forEach(e=>e.stop());snow.evaporate();advance(300);
   assert.equal(snow.inspect().flakes.length,0);assert.equal(snow.inspect().puffs.length,0);assert.equal(snow.inspect().emitters.length,0);assert.equal(snow.inspect().raf,null);
+  snow.seed();const ground=snow.heightAt(100);assert.ok(ground>0);snow.suspend();assert.equal(snow.heightAt(100),ground,"Suspension preserves settled ground snow");assert.equal(frames.size,0);
   snow.clear();assert.equal(frames.size,0);
 });
 
@@ -461,7 +464,7 @@ test("gust scheduling tracks frequency and cancels pending powder and detached t
     window:{innerWidth:1000,innerHeight:800,addEventListener(){}},document:{visibilityState:'visible',hasFocus:()=>true,fullscreenElement:null,addEventListener(){},createElementNS:()=>new Node()},
     Date:class extends Date{static now(){return now;}},reducedMotion:motion,FREQ_MINUTES:{1:[10,20],3:[3,6],5:[0.66,1.5]},
     setTimeout(fn,ms){timers.set(++id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);},requestAnimationFrame:()=>1,cancelAnimationFrame(){},
-    ensureStage(){},layer,url:p=>p,isActiveHere:()=>enabled,Snow:{gust(){powder++;},hasPile:()=>false},
+    ensureStage(){},layer,url:p=>p,isActiveHere:()=>enabled,canAnimateHere:()=>enabled,Snow:{gust(){powder++;},hasPile:()=>false},
     el(_tag,p={},parent=layer){const n=new Node(p.className);parent.append(n);return n;},
   });
   vm.runInContext(read('settings.js')+'\nlet settings=mergeSantaSettings({santaDecor:{trees:true,ornaments:false}});\n'+read('content/decor.js'),ctx);
@@ -472,4 +475,40 @@ test("gust scheduling tracks frequency and cancels pending powder and detached t
   decor.clear();for(const t of [...timers.values()])t.fn();
   assert.equal(powder,0,'Canceled powder never reaches Snow.gust');assert.ok(animations.every(a=>a.canceled));assert.equal(timers.size,0);
   decor.render();motion.matches=true;assert.equal(decor.gust(1),false);motion.matches=false;enabled=false;assert.equal(decor.gust(1),false);decor.clear();
+});
+
+test("document keyboard focus loss does not invalidate a foreground appearance approval", async () => {
+  const s=scheduler();s.ctx.document.hasFocus=()=>false;s.tasks.clear();
+  const pending=s.ctx.fire();s.approve();await pending;assert.equal(s.starts(),1);
+});
+
+test("worker lifecycle revokes old owners first, keeps one deadline, and rechecks live tabs", async () => {
+  let handler, active=1, focused=true, minimized=false;
+  const session={}, messages=[], hooks={};
+  const event=name=>({addListener(fn){hooks[name]=fn;}});
+  const live=id=>({id,active:id===active,windowId:1});
+  const ctx=vm.createContext({
+    importScripts(p){vm.runInContext(read(p),ctx);},
+    chrome:{
+      runtime:{onMessage:{addListener(fn){handler=fn;}},onInstalled:event('install'),onStartup:event('startup')},
+      storage:{onChanged:event('storage'),sync:{get(_d,cb){cb({santaFreq:3});}},session:{async get(k){return {[k]:session[k]};},async set(v){Object.assign(session,v);}}},
+      alarms:{onAlarm:event('alarm')},
+      tabs:{async get(id){return live(id);},async query(){return [live(active)];},async sendMessage(id,m){messages.push({id,...m});},onActivated:event('tab'),onRemoved:event('remove'),onAttached:event('attach')},
+      windows:{async get(){return {id:1,focused,state:minimized?'minimized':'normal'};},async getLastFocused(){return this.get();},onFocusChanged:event('focus'),onBoundsChanged:event('bounds')},
+    },
+  });
+  vm.runInContext(read('background.js'),ctx);
+  const send=(type,id=active)=>new Promise(resolve=>handler({type},{tab:live(id),frameId:0},resolve));
+  const first=await send('santa-lifecycle');assert.equal(first.active,true);const due=first.due;
+  active=2;const second=await send('santa-lifecycle');assert.equal(second.active,true);assert.equal(second.due,due);
+  assert.deepEqual(messages.slice(-2).map(m=>[m.id,m.active]),[[1,false],[2,true]]);
+  focused=false;const away=await send('santa-lifecycle');assert.equal(away.active,false);assert.equal(away.due,due);
+  focused=true;minimized=true;assert.equal((await send('santa-lifecycle')).active,false);
+  minimized=false;assert.equal((await send('santa-lifecycle')).active,true);
+  // An approval's sender snapshot may say active even though a switch already happened.
+  const denied=await new Promise(resolve=>handler({type:'santa-may-show',gapMs:0},{tab:{id:1,active:true,windowId:1},frameId:0},resolve));
+  assert.equal(denied.ok,false);assert.equal(session.santaLastShown,undefined);
+  for(let i=0;i<20;i++){active=active===1?2:1;await send('santa-lifecycle');}
+  assert.equal(session.santaAppearanceClock.due,due);assert.equal(session.santaActivityOwner,active);
+  assert.ok(hooks.tab&&hooks.focus&&hooks.bounds,'Chrome events drive ownership');
 });

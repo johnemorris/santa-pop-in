@@ -60,6 +60,12 @@ function isActiveHere() {
   return Boolean(settings.santaEnabled) && !isSitePaused() && !isSnoozed();
 }
 
+// Browser tab/window ownership comes from the MV3 worker, independently of keyboard focus.
+let ownsActivity = false;
+function canAnimateHere() {
+  return ownsActivity && isActiveHere() && document.visibilityState === "visible" && !document.fullscreenElement;
+}
+
 // ------------------------------------------------------------------ audio
 // Optional soft sounds (off by default): real sleigh-bell and ho-ho-ho
 // recordings (CC0, see sounds/CREDITS.md). Santa's leaf blower is a real backpack blower recording.
