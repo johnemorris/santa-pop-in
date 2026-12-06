@@ -1178,8 +1178,8 @@ const Advent = (() => {
     // The body is at 24% of the sprite's width facing right (76% facing left: the rest is broom room).
     const standLeft = boxCx - wid * 0.76; // facing left, body centered on the box
     const from = W + 12;
-    const speed = quick ? 220 : 110; // px/s (John, Dec 5: still too fast at 175/340 — an unhurried stroll; an older box hurries a little)
-    const ms = (d) => Math.max(quick ? 400 : 640, (Math.abs(d) / speed) * 1000);
+    const speed = quick ? 220 : 110; // px/s (an older box: a brisker stroll, still unhurried)
+    const ms = (d) => Math.max(quick ? 400 : 650, (Math.abs(d) / speed) * 1000);
     sprite.face.style.setProperty("--beat", `${Ledges.beatFor(speed, hgt, borrowed.who)}s`);
     try {
       face.style.transform = "scaleX(-1)";
@@ -1190,13 +1190,13 @@ const Advent = (() => {
       // raised hands reach ~0.76 of the sprite), arms raising onto it as it lifts.
       box.classList.add("still");
       const lift = { x: 0, y: -(hgt * 0.74) };
-      const liftMs = quick ? 420 : 700;
+      const liftMs = quick ? 380 : 650;
       sprite.nearArm.animate([{ transform: "rotate(-15deg)" }, { transform: "rotate(-70deg)" }], { duration: liftMs, easing: "ease-out", fill: "forwards" });
       sprite.farArm.animate([{ transform: "rotate(-35deg)" }, { transform: "rotate(-110deg)" }], { duration: liftMs, easing: "ease-out", fill: "forwards" });
       await played(p.node.animate([{ transform: "none" }, { transform: `translate(${lift.x}px,${lift.y}px) rotate(-4deg)` }],
         { duration: liftMs, easing: "ease-out", fill: "forwards" }), signal);
       if (signal.aborted) return;
-      await sleep(quick ? 140 : 260, signal);
+      await sleep(quick ? 100 : 220, signal);
       // Turn round and run off the right edge with it.
       box.classList.remove("still");
       face.style.transform = "";
@@ -1496,7 +1496,7 @@ const Advent = (() => {
     box.style.left = "0px";
     box.style.top = `${Math.round(window.innerHeight - b.bottom - hgt + 2)}px`;
     const off = -wid - b.W - 30; // fully off the left edge
-    const ms = (d) => Math.max(660, (Math.abs(d) / 150) * 1000); // a slow drag, not a dash (John, Dec 5: slower still)
+    const ms = (d) => Math.max(650, (Math.abs(d) / 150) * 1000); // a slow drag, not a dash
     try {
       if (!away) {
         // Facing right, body (24% of the sprite) just past the sign's right edge, arms back on it.
