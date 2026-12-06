@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 
 function settingsCtx(extra = {}) {
-  const ctx = vm.createContext({ ...extra });
+  const ctx = vm.createContext({ AbortController, ...extra });
   vm.runInContext(read("settings.js"), ctx);
   return ctx;
 }
@@ -254,7 +254,7 @@ test("worker stamps santaInstalledAt once: now on a fresh install, 'before this 
 });
 
 test("every advent day has an ornament the content script can draw, and a two-line joke; one star, on top only", () => {
-  const ctx = vm.createContext({ chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
+  const ctx = vm.createContext({ AbortController, chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
   vm.runInContext(read("settings.js"), ctx);
   vm.runInContext(read("content/advent.js"), ctx);
   const items = vm.runInContext("ADVENT_ITEMS", ctx);
@@ -312,7 +312,7 @@ test("every advent day has an ornament the content script can draw, and a two-li
 });
 
 test("advent presents: each day's look and spot are seeded, tossed (tilted, varied) and stay inside the tree", () => {
-  const ctx = vm.createContext({ chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
+  const ctx = vm.createContext({ AbortController, chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
   vm.runInContext(read("settings.js"), ctx);
   vm.runInContext(read("content/advent.js"), ctx);
   const look = (d) => vm.runInContext(`adventLook(${d})`, ctx);
@@ -376,7 +376,7 @@ test("advent presents: each day's look and spot are seeded, tossed (tilted, vari
 });
 
 test("advent pile: a placed present never moves when another is opened", () => {
-  const ctx = vm.createContext({ chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
+  const ctx = vm.createContext({ AbortController, chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
   vm.runInContext(read("settings.js"), ctx);
   vm.runInContext(read("content/advent.js"), ctx);
   const lay = (days, today, prior = {}) => JSON.parse(JSON.stringify(vm.runInContext(`adventPileLayout(${JSON.stringify(days)}, ${today}, 200, ${JSON.stringify(prior)})`, ctx)));
@@ -521,7 +521,7 @@ test("advent tree is its own element in front of everything, never the decor tre
   assert.match(stage, /\.advent-tree\.faded \{ opacity: \.16/, "hover fade matches the decor trees");
   assert.doesNotMatch(advent, /setTimeout\(finish, 30000\)/, "no auto-hang");
   // Presents: laid out over the on-screen part of the tree only.
-  const ctx = vm.createContext({ chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
+  const ctx = vm.createContext({ AbortController, chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
   vm.runInContext(read("settings.js"), ctx);
   vm.runInContext(read("content/advent.js"), ctx);
   for (let n = 1; n <= 8; n++) {
@@ -553,7 +553,7 @@ test("v5 backlog: a new install mid-December gets every missed present back to D
   assert.equal(ctx.santaAdventFirstDay(at(12, 2, 9, 2027), new Date(at(12, 15))), 99, "a stamp from a later year (bad clock): nothing");
   // Only 5 are drawn; the rest wait behind and the next older one comes forward when one goes.
   const load = () => {
-    const c = vm.createContext({ chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
+    const c = vm.createContext({ AbortController, chrome: { runtime: {}, storage: { onChanged: { addListener() {} } } }, window: { addEventListener() {} }, ACTS: {} });
     vm.runInContext(read("settings.js"), c);
     vm.runInContext(read("content/advent.js"), c);
     return c;
@@ -600,7 +600,6 @@ test("v5 sign: the magic sign is a one-time offer, out only with more than 5 uno
   assert.equal(ctx.santaAdventSignStamp(null, at(1, 5, 12, 2027)), null, "no stamp outside December");
   const adventSrc = read("content/advent.js");
   assert.match(adventSrc, /santa-advent-sign-shown/, "the content script reports the first display");
-  assert.match(adventSrc, /!fakeNow && !state\(\)\?\.signShown/, "a Try-it preview does not spend the offer");
   assert.equal(vm.runInContext("SANTA_ADVENT_SHOWN_MAX", ctx), 5, "the pile still shows at most 5");
   const stage = read("content/stage.js"), advent = read("content/advent.js");
   assert.match(stage, /\.advent-sign \{[^}]*pointer-events: none/, "the sign itself never blocks a click");
@@ -714,13 +713,19 @@ test("v6 worker: the sign-shown report stamps the one-time offer once and keeps 
   vm.runInContext(read("background.js"), ctx);
   const r1 = await new Promise((resolve) => listener({ type: "santa-advent-sign-shown" }, { tab: { id: 1 }, frameId: 0 }, resolve));
   assert.equal(r1.ok, true);
+  assert.equal(r1.claimed, true);
   assert.equal(local.santaAdvent.signShown, fakeNow);
   local.santaAdvent.signShown = at(12, 14, 9); // an earlier first display
   const r2 = await new Promise((resolve) => listener({ type: "santa-advent-sign-shown" }, { tab: { id: 1 }, frameId: 0 }, resolve));
   assert.equal(r2.ok, true);
+  assert.equal(r2.claimed, false);
   assert.equal(local.santaAdvent.signShown, at(12, 14, 9), "the first display's time is kept");
   const bad = await new Promise((resolve) => listener({ type: "santa-advent-sign-shown" }, { frameId: 0 }, resolve));
   assert.equal(bad.ok, false, "only from a tab");
+  delete local.santaAdvent.signShown;
+  const askSign = () => new Promise((resolve) => listener({ type: "santa-advent-sign-shown" }, { tab: { id: 1 }, frameId: 0 }, resolve));
+  const claims = await Promise.all([askSign(), askSign(), askSign()]);
+  assert.equal(claims.filter((r) => r.claimed).length, 1, "concurrent tabs claim exactly one magic sign");
   // Pile spots: stored from a tab, pruned to the presents still waiting.
   const spots = { 1: { c: 1 }, 2: { h: 1 }, 3: { h: 0 }, 4: { h: 3 }, 5: { h: 2 } };
   const rp = await new Promise((resolve) => listener({ type: "santa-advent-pile", spots }, { tab: { id: 1 }, frameId: 0 }, resolve));

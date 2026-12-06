@@ -268,4 +268,16 @@ if (SANTA_TIP_URL) {
 }
 $("#brandLink").href = SANTA_BRAND_URL;
 const reviewLink = $("#reviewLink");
-if (reviewLink) reviewLink.href = SANTA_REVIEW_URL;
+if (reviewLink) {
+  reviewLink.href = SANTA_REVIEW_URL;
+  let opening = false;
+  reviewLink.addEventListener("click", (e) => {
+    e.preventDefault();
+    if (opening) return;
+    opening = true;
+    chrome.tabs.create({ url: SANTA_REVIEW_URL, active: true }).catch(() => {
+      opening = false;
+      $("#tryMsg").textContent = "The review page could not be opened. Please try again.";
+    });
+  });
+}

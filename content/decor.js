@@ -239,7 +239,7 @@ const Decor = (() => {
   }
 
   function render() {
-    const active = isActiveHere() && !document.fullscreenElement;
+    const active = isActiveHere() && !document.fullscreenElement && document.visibilityState !== "hidden" && document.hasFocus?.() !== false;
     const want = active && (settings.santaDecor.lights || settings.santaDecor.trees || settings.santaDecor.garland);
     clear();
     // The Advent calendar's own tree (content/advent.js) stands in front of all of this; it is not

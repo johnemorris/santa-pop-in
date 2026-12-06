@@ -147,7 +147,7 @@ test("popup.js inert state, pause/snooze controls, and settings persistence", as
       },
       addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); },
       setAttribute() {},
-      dispatch: (ev) => (listeners[ev] || []).forEach((fn) => fn({ target: el })),
+      dispatch: (ev) => (listeners[ev] || []).forEach((fn) => fn({ target: el, preventDefault() {} })),
       ...extra,
     };
     elements.set(`#${id}`, el);
@@ -170,6 +170,8 @@ test("popup.js inert state, pause/snooze controls, and settings persistence", as
   const tryMsg = makeEl("tryMsg");
   const tipLink = makeEl("tipLink");
   const brandLink = makeEl("brandLink");
+  const reviewLink = makeEl("reviewLink");
+  const createdTabs = [];
 
   const actBoxes = ["peek", "walk", "sleigh"].map((act) => makeEl(`act-${act}`, { dataset: { act } }));
   const decorBoxes = ["lights", "trees", "ornaments"].map((decor) => makeEl(`decor-${decor}`, { dataset: { decor } }));
@@ -192,6 +194,7 @@ test("popup.js inert state, pause/snooze controls, and settings persistence", as
     chrome: {
       tabs: {
         query: async () => [{ id: 1, url: "https://example.com/page" }],
+        create: async (opts) => { createdTabs.push(opts); },
         sendMessage: (_id, _msg, cb) => cb({ ok: true }),
       },
       storage: {
@@ -230,6 +233,11 @@ test("popup.js inert state, pause/snooze controls, and settings persistence", as
   assert.deepEqual(Array.from(stored.santaPausedSites), ["example.com"]);
   snoozeBtn.dispatch("click");
   assert.ok(stored.santaSnoozeUntil > Date.now());
+  reviewLink.dispatch("click");
+  reviewLink.dispatch("click");
+  assert.equal(createdTabs.length,1,"Rapid popup review clicks open exactly one tab");
+  assert.equal(createdTabs[0].active,true);
+  assert.equal(createdTabs[0].url,"https://chromewebstore.google.com/detail/gakhblepkjfbehjcmddijolcmhhjdaoh/reviews");
 });
 
 test("content scripts lifecycle: stopAll during blower, hover translucency, cloud single-click, and cane-pop decor stability", async () => {

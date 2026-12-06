@@ -235,6 +235,7 @@ function dropCane(x, y) {
       if (gone) return;
       gone = true;
       clearTimeout(fadeTimer);
+      cane.getAnimations().forEach((anim) => anim.cancel());
       activeCanes.delete(record);
       cane.remove();
     },

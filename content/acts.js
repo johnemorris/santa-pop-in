@@ -324,7 +324,7 @@ async function actReview(signal) {
   const sc = sizeScale() * 1.35;
   const W = window.innerWidth;
   const xPos = Math.max(12, W - Math.round(300 * sc) - rand(16, 40));
-  const actor = el("div", { className: "actor", style: `left:${xPos}px;bottom:0;` });
+  const actor = el("div", { className: "actor", style: `left:${xPos}px;bottom:0;z-index:44;` });
   const wrap = el("div", { className: "sign-wrap" }, actor);
   const col = el("div", { className: "review-col", style: `transform:scale(${sc});transform-origin:50% 100%;margin-right:${Math.round(-22 * sc)}px;margin-bottom:${Math.round(14 * sc)}px;` }, wrap);
   const signHolder = el("div", { className: "sign-rock" }, col);
@@ -341,9 +341,20 @@ async function actReview(signal) {
   );
   Sound.sign();
   await played(rise, signal).catch(() => {});
+  if (signal.aborted) { actor.remove(); return; }
   let answered = false;
   await new Promise((res) => {
-    const done = () => { clearTimeout(t); signal.removeEventListener("abort", done); res(); };
+    const escape = (e) => { if (e.key === "Escape") done(); };
+    const done = () => {
+      answered = true;
+      yes.disabled = no.disabled = true;
+      btns.style.pointerEvents = "none";
+      clearTimeout(t);
+      signal.removeEventListener("abort", done);
+      actor.removeEventListener("keydown", escape);
+      res();
+    };
+    actor.addEventListener("keydown", escape);
     const t = setTimeout(done, 25000);
     signal.addEventListener("abort", done, { once: true });
     yes.addEventListener("click", (e) => {
@@ -395,7 +406,7 @@ function jingleSignSVG() {
     <text x="85" y="40" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="800" font-size="12.5" fill="#15803d">Psst\u2026 a new neighbor!</text>
     <text x="85" y="60" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="600" font-size="11.5" fill="#1e293b">My elf friend Jingle Jinx</text>
     <text x="85" y="76" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="600" font-size="11.5" fill="#1e293b">just moved in next door!</text>
-    <text x="85" y="93" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="10.5" fill="#c1121f">elf pranks \u00b7 free \u00b7 no tracking</text>
+    <text x="85" y="93" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="10.5" fill="#c1121f">Santa Pop-In \u00b7 by jem6</text>
   </svg>`;
 }
 
@@ -404,7 +415,7 @@ async function actJingle(signal) {
   const sc = sizeScale() * 1.35;
   const W = window.innerWidth;
   const xPos = Math.max(12, W - Math.round(300 * sc) - rand(16, 40));
-  const actor = el("div", { className: "actor", style: `left:${xPos}px;bottom:0;` });
+  const actor = el("div", { className: "actor", style: `left:${xPos}px;bottom:0;z-index:44;` });
   const wrap = el("div", { className: "sign-wrap" }, actor);
   const col = el("div", { className: "review-col", style: `transform:scale(${sc});transform-origin:50% 100%;margin-right:${Math.round(-22 * sc)}px;margin-bottom:${Math.round(14 * sc)}px;` }, wrap);
   const signHolder = el("div", { className: "sign-rock" }, col);
@@ -421,9 +432,20 @@ async function actJingle(signal) {
   );
   Sound.sign();
   await played(rise, signal).catch(() => {});
+  if (signal.aborted) { actor.remove(); return; }
   let answered = false;
   await new Promise((res) => {
-    const done = () => { clearTimeout(t); signal.removeEventListener("abort", done); res(); };
+    const escape = (e) => { if (e.key === "Escape") done(); };
+    const done = () => {
+      answered = true;
+      yes.disabled = no.disabled = true;
+      btns.style.pointerEvents = "none";
+      clearTimeout(t);
+      signal.removeEventListener("abort", done);
+      actor.removeEventListener("keydown", escape);
+      res();
+    };
+    actor.addEventListener("keydown", escape);
     const t = setTimeout(done, 25000);
     signal.addEventListener("abort", done, { once: true });
     yes.addEventListener("click", (e) => {

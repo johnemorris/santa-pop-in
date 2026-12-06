@@ -49,16 +49,35 @@ const SANTA_SIZE_TEXT = {
 };
 
 function mergeSantaSettings(data = {}) {
+  if (!data || typeof data !== "object") data = {};
   const santaDecor = { ...SANTA_DEFAULTS.santaDecor, ...(data.santaDecor || {}) };
   // Preserve the pre-lightMode "don't blink" preference across upgrades.
   if (!data.santaDecor?.lightMode && data.santaDecor?.blink === false) santaDecor.lightMode = "steady";
-  return {
+  const merged = {
     ...SANTA_DEFAULTS,
     ...data,
     santaPausedSites: Array.isArray(data.santaPausedSites) ? [...data.santaPausedSites] : [],
     santaActs: { ...SANTA_DEFAULTS.santaActs, ...(data.santaActs || {}) },
     santaDecor,
   };
+  for (const key of ["santaEnabled", "santaSound"]) {
+    if (typeof merged[key] !== "boolean") merged[key] = SANTA_DEFAULTS[key];
+  }
+  for (const [key, max] of [["santaFreq", 5], ["santaSize", 3]]) {
+    if (!Number.isInteger(merged[key]) || merged[key] < 1 || merged[key] > max) merged[key] = SANTA_DEFAULTS[key];
+  }
+  for (const key of ["santaSnoozeUntil", "santaCanesCaught"]) {
+    if (!Number.isFinite(merged[key]) || merged[key] < 0) merged[key] = 0;
+  }
+  merged.santaPausedSites = [...new Set(merged.santaPausedSites.filter((h) => typeof h === "string" && h.trim()).map((h) => h.trim().toLowerCase()))];
+  for (const group of ["santaActs", "santaDecor"]) {
+    for (const [key, value] of Object.entries(SANTA_DEFAULTS[group])) {
+      if (typeof value === "boolean" && typeof merged[group][key] !== "boolean") merged[group][key] = value;
+    }
+  }
+  if (!["classic", "warm", "icy", "candy"].includes(santaDecor.lightStyle)) santaDecor.lightStyle = "classic";
+  if (!["twinkle", "chase", "steady"].includes(santaDecor.lightMode)) santaDecor.lightMode = "twinkle";
+  return merged;
 }
 
 // The popup header's countdown: "21 days until Christmas", "Christmas Eve!", "Merry Christmas!".
@@ -79,7 +98,7 @@ function santaDaysUntilChristmas(now = new Date()) {
 
 // Tip jar (jem6 Ko-fi). Set to "" to hide the candy-cane tip link.
 const SANTA_TIP_URL = "https://ko-fi.com/jem6com";
-const SANTA_REVIEW_URL = "https://chromewebstore.google.com/detail/santa-pop-in/gakhblepkjfbehjcmddijolcmhhjdaoh/reviews";
+const SANTA_REVIEW_URL = "https://chromewebstore.google.com/detail/gakhblepkjfbehjcmddijolcmhhjdaoh/reviews";
 // One-time review ask: 5 days after install, 2 days after an update for people who already had Santa.
 const SANTA_REVIEW_DAYS = { install: 5, update: 2 };
 // One-time sign announcing the sister extension Jingle Jinx (cross-promotion, same store and

@@ -667,7 +667,6 @@ const ADVENT_PRESENT_MIN_F = 0.8; // px per unit: presents never get smaller (th
 const Advent = (() => {
   let raw = null; // chrome.storage.local santaAdvent, as last read
   let installedAt = 0; // chrome.storage.local santaInstalledAt
-  let fakeNow = 0; // Try-it: a previewed date (tests, screenshots)
   let next = null; // approval from the worker: { day, deliver } or { day: 25, wave }
   let forced = null; // Try-it: { day, deliver, preview } or { wave }
   let hold = 0; // today's present is on its way with Santa: not under the tree yet
@@ -685,23 +684,35 @@ const Advent = (() => {
   let mx = -1, my = -1, hoverRaf = 0;
   let lastShown = new Set(); // days drawn in the pile last time (to reveal one that was behind)
   let pileSpots = {}; // where each waiting present sits (state.pile, kept until it is opened)
-  let previewSpots = null; // Try-it previews keep their own spots and never store them
   let bulk = null; // open-all in progress: Set of days whose ornaments are still flying
   let sign = null; // the magic sign: { node, btn, going }
   let signDragged = false; // the elf drags the sign out once per page load
   let signT = null;
+  let signClaim = null;
+  let lifetime = new AbortController();
+  const pending = new Set();
+  function later(fn, ms) {
+    const signal = lifetime.signal;
+    const id = setTimeout(() => {
+      pending.delete(id);
+      if (!signal.aborted && treeWrap?.isConnected && activeHere()) fn();
+    }, ms);
+    pending.add(id);
+    return id;
+  }
   const pile = new Map(); // day -> { node, day, art, item }
   const revealNodes = new Set(); // the waiting ornament and the joke card, while they are up
   const reduced = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
 
-  const now = () => new Date(fakeNow || Date.now());
+  const now = () => new Date();
   const state = () => santaAdventState(raw, now());
   const on = () => Boolean(settings.santaActs?.advent);
   const hungCount = () => Object.keys(state()?.hung || {}).length;
   const starHung = () => state()?.hung?.[SANTA_ADVENT_STAR_DAY] != null && flying !== SANTA_ADVENT_STAR_DAY && !bulk?.has(SANTA_ADVENT_STAR_DAY);
-  const activeHere = () => isActiveHere() && !document.fullscreenElement;
+  const activeHere = () => isActiveHere() && !document.fullscreenElement && document.visibilityState !== "hidden" && document.hasFocus?.() !== false;
   // Sparkles over the advent tree (the default spark sits under it).
   const glint = (x, y, gold) => {
+    if (!treeWrap?.isConnected || !activeHere()) return;
     sparkle(x, y, gold);
     const n = layer?.lastElementChild;
     if (n?.classList?.contains("spark")) n.style.zIndex = "43";
@@ -794,6 +805,15 @@ const Advent = (() => {
     renderPile();
   }
   function unmountTree() {
+    lifetime.abort();
+    lifetime = new AbortController();
+    for (const id of pending) clearTimeout(id);
+    pending.clear();
+    signClaim = null;
+    clearTimeout(resizeT);
+    resizeT = null;
+    if (hoverRaf) cancelAnimationFrame(hoverRaf);
+    hoverRaf = 0;
     reveal?.abort();
     reveal = null;
     moveCtl?.abort();
@@ -913,15 +933,13 @@ const Advent = (() => {
     updateSign(days.length);
     if (!days.length) {
       lastShown = new Set();
-      if (!fakeNow && Object.keys(pileSpots).length) { pileSpots = {}; persistPileSpots(pileSpots); }
-      if (fakeNow) previewSpots = {};
+      if (Object.keys(pileSpots).length) { pileSpots = {}; persistPileSpots(pileSpots); }
       return;
     }
     const t = treeBox();
-    const prior = fakeNow ? (previewSpots ??= { ...(state()?.pile || {}) }) : pileSpots;
+    const prior = pileSpots;
     const { items, spots } = adventPileLayout(days, santaAdventDay(now()), t.span, prior);
-    if (fakeNow) previewSpots = spots;
-    else if (!spotsEqual(spots, pileSpots)) { pileSpots = spots; persistPileSpots(spots); }
+    if (!spotsEqual(spots, pileSpots)) { pileSpots = spots; persistPileSpots(spots); }
     const ground = 2 + Snow.heightAt(t.pileLeft + 100 * t.u) * 0.3;
     const before = lastShown;
     for (const it of items) {
@@ -992,7 +1010,7 @@ const Advent = (() => {
   function frontSpot(day) {
     const t = treeBox();
     const days = [...new Set([...pileDays(), day])];
-    const prior = fakeNow ? (previewSpots ??= { ...(state()?.pile || {}) }) : pileSpots;
+    const prior = pileSpots;
     const it = adventPileLayout(days, day, t.span, prior).items.find((i) => i.day === day);
     const cxu = it ? it.cx : ADVENT_PILE_CENTER.cx * (t.span / 200);
     return { cx: Math.min(t.vw - 40, t.pileLeft + cxu * t.u) };
@@ -1081,7 +1099,7 @@ const Advent = (() => {
       body.classList.remove("waddle");
       spawnSpeechBubble(body, "Merry Christmas!");
       const r = treeWrap?.getBoundingClientRect();
-      if (r?.height) for (let i = 0; i < 12; i++) setTimeout(() => { if (!signal.aborted) glint(r.left + rand(0.2, 0.7) * r.width, r.top + rand(0.05, 0.85) * r.height, i % 2 === 0); }, i * 110);
+      if (r?.height) for (let i = 0; i < 12; i++) later(() => { if (!signal.aborted) glint(r.left + rand(0.2, 0.7) * r.width, r.top + rand(0.05, 0.85) * r.height, i % 2 === 0); }, i * 110);
       await played(body.animate(
         [{ transform: "none" }, { transform: "translateY(-14px)", offset: 0.25 }, { transform: "none", offset: 0.5 }, { transform: "translateY(-10px)", offset: 0.75 }, { transform: "none" }],
         { duration: 1300, easing: "ease-in-out" }
@@ -1121,6 +1139,13 @@ const Advent = (() => {
         });
       } catch { resolve(null); }
     });
+    if (ctl.signal.aborted) return;
+    if (!res && preview !== day) {
+      opening = null;
+      reveal = null;
+      renderPile();
+      return;
+    }
     if (preview === day) preview = 0;
     flying = res ? day : 0;
     paintTree();
@@ -1135,7 +1160,7 @@ const Advent = (() => {
     const r = svg.getBoundingClientRect();
     const k = r.width / p.art.width;
     const boxTop = { x: r.left + p.art.boxCx * k, y: r.top + p.art.bodyTop * k };
-    for (let i = 0; i < 8; i++) setTimeout(() => { if (!ctl.signal.aborted) glint(boxTop.x + rand(-20, 20) * k, boxTop.y - rand(0, 24) * k, true); }, i * 70);
+    for (let i = 0; i < 8; i++) later(() => { if (!ctl.signal.aborted) glint(boxTop.x + rand(-20, 20) * k, boxTop.y - rand(0, 24) * k, true); }, i * 70);
     const pos = res?.pos || (day === SANTA_ADVENT_STAR_DAY ? SANTA_ADVENT_STAR_POS : santaAdventSlotPos(santaAdventSlot(state()?.hung, day)));
     let carry = null;
     try {
@@ -1328,6 +1353,7 @@ const Advent = (() => {
   // The user drags the ornament onto the tree and lets go (keyboard: Enter puts it on its own
   // spot). onPlaced runs as it lands; the card says goodbye a moment later.
   async function revealOrnamentAndJoke(day, item, { signal, from, pos, onPlaced, joke = true }) {
+    if (signal.aborted) return;
     const sc = sizeScale();
     const star = day === SANTA_ADVENT_STAR_DAY;
     const cleanup = [];
@@ -1384,6 +1410,7 @@ const Advent = (() => {
       const end = await new Promise((resolve) => {
         const quit = () => { signal.removeEventListener("abort", quit); resolve(null); };
         signal.addEventListener("abort", quit, { once: true });
+        if (signal.aborted) return quit();
         orn.addEventListener("pointerdown", async (e) => {
           if (dragging || e.button > 0) return;
           e.preventDefault();
@@ -1419,7 +1446,7 @@ const Advent = (() => {
         const { target } = got;
         const glowAt = star ? { x: target.x, y: target.y - ADVENT_STAR_LIFT * target.ki } : { x: target.x, y: target.y + 14 * target.unit };
         const spread = star ? 26 : 14;
-        for (let i = 0; i < (star ? 16 : 9); i++) setTimeout(() => glint(glowAt.x + rand(-spread, spread), glowAt.y + rand(-spread, spread * 0.7), i % 2 === 0), i * 60);
+        for (let i = 0; i < (star ? 16 : 9); i++) later(() => glint(glowAt.x + rand(-spread, spread), glowAt.y + rand(-spread, spread * 0.7), i % 2 === 0), i * 60);
       } else {
         // No tree to hang it on (a Try-it outside December): it floats away with a twinkle.
         await played(orn.animate([{ transform: `translate(${end.at.x}px,${end.at.y}px)`, opacity: 1 },
@@ -1485,6 +1512,8 @@ const Advent = (() => {
   // An elf drags the sign along the ground: in from the left edge (dx < 0: the sign starts that
   // far to the left), or away off the left edge. The elf walks ahead with the sign trailing.
   async function elfDragSign(sg, away) {
+    const signal = lifetime.signal;
+    if (signal.aborted || !sg.node.isConnected) return;
     const b = sg.box, t = b.t;
     const borrowed = Ledges.borrowElf();
     const hgt = Math.round(Math.max(58, Math.min(150, t.height * 0.32)) * borrowed.who.size);
@@ -1505,31 +1534,38 @@ const Advent = (() => {
         const dur = ms(d);
         const run = box.animate([{ transform: `translateX(${off}px)` }, { transform: `translateX(${stand}px)` }], { duration: dur, easing: "ease-out", fill: "forwards" });
         sg.node.animate([{ transform: `translateX(${-d}px) rotate(-4deg)` }, { transform: "translateX(0) rotate(-4deg)" }], { duration: dur, easing: "ease-out", fill: "forwards" });
-        await run.finished;
+        await played(run, signal);
+        if (signal.aborted) return;
         box.classList.add("still");
-        await sg.node.animate([{ transform: "rotate(-4deg)" }, { transform: "rotate(1.5deg)", offset: 0.6 }, { transform: "none" }], { duration: 320, fill: "forwards" }).finished;
+        await played(sg.node.animate([{ transform: "rotate(-4deg)" }, { transform: "rotate(1.5deg)", offset: 0.6 }, { transform: "none" }], { duration: 320, fill: "forwards" }), signal);
+        if (signal.aborted) return;
         nearArm.style.transform = "rotate(80deg)";
         farArm.style.transform = "rotate(100deg)";
-        await sleep(160);
+        await sleep(160, signal);
+        if (signal.aborted) return;
         box.classList.remove("still");
         face.style.transform = "scaleX(-1)"; // turn round (body now at 76%): keep it in place, then off left
         const from = stand - wid * 0.52;
-        await box.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${-wid - 10}px)` }], { duration: ms(from + wid), easing: "ease-in", fill: "forwards" }).finished;
+        await played(box.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${-wid - 10}px)` }], { duration: ms(from + wid), easing: "ease-in", fill: "forwards" }), signal);
+        if (signal.aborted) return;
       } else {
         // In from the left edge, stop just left of the sign, turn round and drag it off to the left.
         const stand = b.left - wid * 0.36;
-        await box.animate([{ transform: `translateX(${-wid - 10}px)` }, { transform: `translateX(${stand}px)` }], { duration: ms(stand + wid), easing: "ease-out", fill: "forwards" }).finished;
+        await played(box.animate([{ transform: `translateX(${-wid - 10}px)` }, { transform: `translateX(${stand}px)` }], { duration: ms(stand + wid), easing: "ease-out", fill: "forwards" }), signal);
+        if (signal.aborted) return;
         box.classList.add("still");
         face.style.transform = "scaleX(-1)";
         const at = stand - wid * 0.52;
         box.animate([{ transform: `translateX(${at}px)` }], { duration: 1, fill: "forwards" });
-        await sleep(200);
+        await sleep(200, signal);
+        if (signal.aborted) return;
         box.classList.remove("still");
         const d = at - off;
         const dur = ms(d);
         const run = box.animate([{ transform: `translateX(${at}px)` }, { transform: `translateX(${off}px)` }], { duration: dur, easing: "ease-in", fill: "forwards" });
         sg.node.animate([{ transform: "none" }, { transform: `translateX(${-d}px) rotate(4deg)` }], { duration: dur, easing: "ease-in", fill: "forwards" });
-        await run.finished;
+        await played(run, signal);
+        if (signal.aborted) return;
       }
     } catch {} finally {
       box.remove();
@@ -1539,19 +1575,25 @@ const Advent = (() => {
   const signByElf = () => Boolean(settings.santaActs?.elves) && !reduced() && typeof Ledges !== "undefined";
   async function showSign() {
     signT = null;
-    if (sign || !treeWrap?.isConnected || !santaAdventSignWanted(pileDays().length, state()?.signShown)) return;
+    if (sign || signClaim || !treeWrap?.isConnected || !santaAdventSignWanted(pileDays().length, state()?.signShown)) return;
+    const signal = lifetime.signal;
+    const claim = {};
+    signClaim = claim;
+    const claimed = await new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ type: "santa-advent-sign-shown" }, (r) => resolve(!chrome.runtime.lastError && r?.claimed));
+      } catch { resolve(false); }
+    });
+    if (signClaim === claim) signClaim = null;
+    if (!claimed || signal.aborted || !activeHere()) return;
     const sg = makeSign();
     sign = sg;
     const drag = !signDragged && signByElf();
     signDragged = true;
     if (drag) await elfDragSign(sg, false);
-    else if (!reduced()) sg.node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500 });
+    if (signal.aborted || sign !== sg) return;
+    if (!drag && !reduced()) sg.node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500 });
     sg.ready = true;
-    // The offer's one display: stamp it (the real date only; a Try-it preview leaves it unspent).
-    if (!fakeNow && !state()?.signShown) {
-      if (raw && typeof raw === "object") raw = { ...raw, signShown: Date.now() };
-      try { chrome.runtime.sendMessage({ type: "santa-advent-sign-shown" }, () => void chrome.runtime.lastError); } catch {}
-    }
     if (sign === sg && !santaAdventSignWanted(pileDays().length, 0) && !bulk) dropSign(true);
   }
   // Take the sign down: animated (an elf drags it off, or it fades) or at once.
@@ -1579,7 +1621,7 @@ const Advent = (() => {
         const b = signBox();
         sign.box = b;
         Object.assign(sign.node.style, { left: `${b.left}px`, width: `${b.W}px`, height: `${b.H}px` });
-      } else if (!sign && !signT) signT = setTimeout(showSign, signDragged ? 0 : 1600);
+      } else if (!sign && !signT) signT = later(showSign, signDragged ? 0 : 1600);
     } else if (signT) { clearTimeout(signT); signT = null; } else if (sign) dropSign(true);
   }
 
@@ -1588,6 +1630,7 @@ const Advent = (() => {
   // on), then the empty boxes vanish. No jokes. Reduced motion: everything just appears.
   async function openAll() {
     if (bulk || opening || reveal || !sign || sign.going) return;
+    const signal = lifetime.signal;
     const waiting = pileDays();
     if (!waiting.length) return;
     sign.btn.disabled = true;
@@ -1597,6 +1640,7 @@ const Advent = (() => {
         chrome.runtime.sendMessage({ type: "santa-advent-open-all" }, (r) => resolve(chrome.runtime.lastError || !r?.ok ? null : r));
       } catch { resolve(null); }
     });
+    if (signal.aborted) return;
     const days = (res?.days || []).map(Number).sort((a, b) => a - b);
     if (!days.length) { bulk = null; if (sign) sign.btn.disabled = false; paintTree(); renderPile(); return; }
     if (days.includes(preview)) preview = 0;
@@ -1604,6 +1648,7 @@ const Advent = (() => {
     const starIn = days.includes(SANTA_ADVENT_STAR_DAY);
     const boxes = [...pile.values()];
     const finish = () => {
+      if (signal.aborted) return;
       for (const p of boxes) removeP(p);
       pile.clear();
       bulk = null;
@@ -1627,13 +1672,15 @@ const Advent = (() => {
       lid.animate([{ transform: "none" }, { transform: "translate(-4px,-18px) rotate(-14deg)", offset: 0.5 }, { transform: "translate(-16px,22px) rotate(-36deg)", opacity: 0 }],
         { duration: 600, easing: "cubic-bezier(.3,.7,.4,1)", fill: "forwards" });
       svg.querySelector(".numeral")?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: "forwards" });
-      for (let i = 0; i < 6; i++) setTimeout(() => glint(top.x + rand(-18, 18) * k, top.y - rand(0, 20) * k, true), i * 60);
+      for (let i = 0; i < 6; i++) later(() => glint(top.x + rand(-18, 18) * k, top.y - rand(0, 20) * k, true), i * 60);
     }
-    await sleep(320);
+    await sleep(320, signal);
+    if (signal.aborted) return;
     const gap = Math.max(70, Math.min(140, 1500 / days.length));
     const fly = async (d, i) => {
       const star = d === SANTA_ADVENT_STAR_DAY;
-      await sleep(i * gap + (star ? 260 : 0));
+      await sleep(i * gap + (star ? 260 : 0), signal);
+      if (signal.aborted) return;
       const pos = res.pos?.[d] || santaAdventPos(state(), d);
       const target = pos && treePoint(pos, star);
       const o = from.get(d) || { x: behind.x + rand(-20, 20), y: behind.y };
@@ -1644,37 +1691,37 @@ const Advent = (() => {
       const tx = target.x - f.hx, tyy = ty - f.hy;
       const mx2 = (o.x - f.hx + tx) / 2 - 40, my2 = Math.min(o.y - f.hy, tyy) - 120;
       const dur = star ? 820 : 680;
-      for (const k of [0.3, 0.5, 0.7]) setTimeout(() => glint(mx2 + f.hx + rand(-10, 10), my2 + f.hy + (1 - k) * 30, true), dur * k);
+      for (const k of [0.3, 0.5, 0.7]) later(() => glint(mx2 + f.hx + rand(-10, 10), my2 + f.hy + (1 - k) * 30, true), dur * k);
       try {
-        await f.orn.animate([
+        await played(f.orn.animate([
           { transform: `translate(${o.x - f.hx}px,${o.y - f.hy}px) scale(.3)`, opacity: 0 },
           { transform: `translate(${mx2}px,${my2}px) scale(1)`, opacity: 1, offset: 0.5 },
           { transform: `translate(${tx}px,${tyy}px) scale(.5)`, opacity: 1 },
-        ], { duration: dur, easing: "cubic-bezier(.35,.1,.3,1)", fill: "forwards" }).finished;
+        ], { duration: dur, easing: "cubic-bezier(.35,.1,.3,1)", fill: "forwards" }), signal);
       } catch {}
       f.orn.remove();
+      if (signal.aborted) return;
       bulk?.delete(d);
       if (star) cascadeNext = true;
       paintTree();
       const gy = star ? ty : target.y + 14 * target.unit;
-      for (let k = 0; k < (star ? 14 : 4); k++) setTimeout(() => glint(target.x + rand(-14, 14), gy + rand(-14, 10), k % 2 === 0), k * 50);
+      for (let k = 0; k < (star ? 14 : 4); k++) later(() => glint(target.x + rand(-14, 14), gy + rand(-14, 10), k % 2 === 0), k * 50);
     };
     const flights = days.map((d, i) => fly(d, i));
     // The empty boxes sparkle and fade as their ornaments leave.
-    boxes.forEach((p, i) => setTimeout(() => {
+    boxes.forEach((p, i) => later(() => {
       const r = p.node.firstElementChild?.getBoundingClientRect();
       if (r) for (let k = 0; k < 4; k++) glint(r.left + rand(0.2, 0.8) * r.width, r.top + rand(0.3, 0.8) * r.height, true);
       p.node.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.7) translateY(6px)" }], { duration: 420, fill: "forwards" });
     }, 260 + i * 120));
     await Promise.all(flights);
-    await sleep(200);
+    await sleep(200, signal);
     finish();
   }
 
   // ------- lifecycle
-  // Try-it: preview a day (msg.now fakes the date). Dec 25 previews the wave.
-  function summon(at) {
-    if (Number(at)) { fakeNow = Number(at); previewSpots = { ...(state()?.pile || {}) }; }
+  // Try-it previews today's delivery; Dec 25 previews the wave.
+  function summon() {
     const d = now();
     const christmas = santaAdventChristmas(d);
     const day = santaAdventDay(d) || 1;
@@ -1713,13 +1760,13 @@ const Advent = (() => {
   function settingsChanged() {
     if (!on()) { preview = 0; hide(); }
   }
-  function forget() { preview = 0; fakeNow = 0; previewSpots = null; hide(); }
+  function forget() { preview = 0; hide(); }
 
   // Placed ornaments and the pile are shared by every tab: read them, and follow changes live.
   function applyState(value) {
     const hadTree = wantsTree();
     raw = value || null;
-    if (!fakeNow) { pileSpots = { ...(state()?.pile || {}) }; previewSpots = null; }
+    pileSpots = { ...(state()?.pile || {}) };
     if (wantsTree() !== hadTree || (wantsTree() && host?.isConnected && !treeWrap?.isConnected)) sync();
     else { paintTree(); renderPile(); }
   }
@@ -1739,7 +1786,7 @@ const Advent = (() => {
   window.addEventListener("resize", () => {
     layoutTree();
     clearTimeout(resizeT);
-    resizeT = setTimeout(positionAll, 220);
+    resizeT = later(positionAll, 220);
   });
 
   // Is the pointer on a present, the waiting ornament or the joke card? (Keeps the tree from fading.)

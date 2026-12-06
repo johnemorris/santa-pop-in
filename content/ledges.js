@@ -32,7 +32,9 @@ const Ledges = (() => {
   let nextStart = 0; // elves pop out 1-2 s apart
   let pumpT = null;
   let gen = 0;
+  let lifetime = new AbortController();
   let scrollQueued = false;
+  let motionRaf = 0, motionUntil = 0;
 
   const on = () => settings.santaActs.cardSnow !== false;
 
@@ -401,6 +403,26 @@ const Ledges = (() => {
   }
   window.addEventListener("scroll", onScroll, { passive: true, capture: true });
 
+  // Settled snow has no perpetual frame loop. Briefly follow CSS hover/focus
+  // transitions, including their final state, without keeping an idle page busy.
+  function onMotion() {
+    if (!on() || !any()) return;
+    motionUntil = performance.now() + 600;
+    if (motionRaf) return;
+    const g = gen;
+    const step = (now) => {
+      motionRaf = 0;
+      if (g !== gen || !on() || !any() || document.visibilityState === "hidden") return;
+      list.forEach(measure);
+      Snow.redraw();
+      if (now < motionUntil) motionRaf = requestAnimationFrame(step);
+    };
+    motionRaf = requestAnimationFrame(step);
+  }
+  for (const type of ["pointerover", "pointerout", "focusin", "focusout", "transitionrun", "transitionend", "animationend"]) {
+    window.addEventListener(type, onMotion, { passive: true, capture: true });
+  }
+
   function burst(x, y, n = 7) {
     for (let k = 0; k < n; k++) sparkle(x + rand(-14, 14), y + rand(-18, 6), true);
   }
@@ -470,7 +492,7 @@ const Ledges = (() => {
         if (m.h) m.h.fill(0);
         m.sweeping = false;
       }
-      sweeps = Math.max(0, sweeps - 1);
+      if (g === gen) sweeps = Math.max(0, sweeps - 1);
       Snow.redraw();
       if (g === gen) {
         free.add(id);
@@ -609,7 +631,7 @@ const Ledges = (() => {
     return { nearArm: pick(1), farArm: pick(2), nearLeg: pick(3), farLeg: pick(4) };
   }
 
-  async function elfTrick(kind, { box, elf, face, wid, hgt, dir, room, rect, who }) {
+  async function elfTrick(kind, { box, elf, face, wid, hgt, dir, room, rect, who, signal }) {
     const h = elf.offsetHeight || hgt;
     const arms = face.querySelector("img.arms");
     // Set the broom down on the card first.
@@ -629,12 +651,13 @@ const Ledges = (() => {
     nearArm.animate([armAt(25), armAt(80)], { duration: 300, fill: "forwards" });
     farArm.animate([armAt(35), armAt(95)], { duration: 300, fill: "forwards" });
     const flip = dir > 0 ? "scaleX(-1) " : "";
-    await broom.animate([
+    await played(broom.animate([
       { transform: `${flip}translateY(-${hgt * 0.35}px) rotate(-24deg)`, easing: "cubic-bezier(.5,0,.8,.4)" },
       { transform: `${flip}translateY(0) rotate(0deg)`, offset: 0.7, easing: "ease-out" },
       { transform: `${flip}translateY(-3px) rotate(-2deg)`, offset: 0.85, easing: "ease-in" },
       { transform: `${flip}translateY(0) rotate(0deg)` },
-    ], { duration: 420, fill: "forwards" }).finished.catch(() => {});
+    ], { duration: 420, fill: "forwards" }), signal);
+    if (signal.aborted) { broom.remove(); return { moved: 0, broom }; }
 
     // A cartwheel goes back across the clean card, so the elf turns round first.
     const go = kind === "cartwheel" ? -dir : dir;
@@ -648,7 +671,8 @@ const Ledges = (() => {
     elf.style.transformOrigin = `${go > 0 ? 24 : 76}% 52%`;
     const ms = kind === "cartwheel" ? 1500 : kind === "flip" ? 1250 : 1000;
     try {
-      await sleep(160);
+      await sleep(160, signal);
+      if (signal.aborted) return { moved: 0, broom };
       // The body (without the broom) is about half the sprite's width.
       const tr = poseTracks(kind);
       const opt = { duration: ms, easing: "linear", fill: "forwards" };
@@ -659,7 +683,7 @@ const Ledges = (() => {
       farArm.animate(tr.farArm, opt);
       nearLeg?.animate(tr.nearLeg, opt);
       farLeg?.animate(tr.farLeg, opt);
-      await elf.animate(trickFrames(kind, wid * 0.48, h, go, room), { duration: ms, easing: "linear" }).finished;
+      await played(elf.animate(trickFrames(kind, wid * 0.48, h, go, room), { duration: ms, easing: "linear" }), signal);
     } finally {
       elf.classList.remove(`trick-${kind}`); // keeps "trick" (free arms) until it vanishes
       elf.style.transformOrigin = "";
@@ -670,6 +694,7 @@ const Ledges = (() => {
   // One elf: sparkle, pop up from behind the card's top edge, sweep a stretch, sparkle away.
   async function elfSweep(l, x0, x1, dir, who, g) {
     if (g !== gen || !l.rect) return;
+    const signal = lifetime.signal;
     const hgt = Math.round(92 * sizeScale() * who.size);
     const wid = Math.round(hgt * ELF_RATIO);
     // The broom tip sits near the sprite's right edge when facing right.
@@ -713,8 +738,9 @@ const Ledges = (() => {
     const r0 = l.rect;
     burst(r0.left + x, r0.top - surface() - 6);
     try {
-      await elf.animate([{ transform: "translateY(100%)" }, { transform: "translateY(0)" }],
-        { duration: 650, easing: "cubic-bezier(.25,1.3,.45,1)", fill: "forwards" }).finished;
+      await played(elf.animate([{ transform: "translateY(100%)" }, { transform: "translateY(0)" }],
+        { duration: 650, easing: "cubic-bezier(.25,1.3,.45,1)", fill: "forwards" }), signal);
+      if (signal.aborted) return;
       // Shake off the snow it came up through.
       {
         const [a, b] = feet();
@@ -762,7 +788,7 @@ const Ledges = (() => {
         const room = Math.min(wid * 2.2, Math.max(0, (l.rect?.width || 0) - wid * 1.2));
         const kinds = room > wid * 1.4 ? ["cartwheel", "flip", "hop"] : ["flip", "hop"];
         const kind = kinds[Math.floor(Math.random() * kinds.length)];
-        const t = await elfTrick(kind, { box, elf, face, wid, hgt, dir, room, rect: l.rect, who });
+        const t = await elfTrick(kind, { box, elf, face, wid, hgt, dir, room, rect: l.rect, who, signal });
         broom = t.broom;
         if (g !== gen) return;
         if (t.moved) {
@@ -771,7 +797,8 @@ const Ledges = (() => {
           box.style.height = hgt + "px";
         }
       }
-      await sleep(180);
+      await sleep(180, signal);
+      if (signal.aborted) return;
       if (l.rect) burst(l.rect.left + x, l.rect.top - hgt * 0.5, 9);
       if (broom) {
         const r = broom.getBoundingClientRect();
@@ -779,8 +806,8 @@ const Ledges = (() => {
         broom.animate([{ opacity: 1 }, { opacity: 0, transform: `${broom.style.getPropertyValue("--flip") ? "scaleX(-1) " : ""}scale(.3)` }],
           { duration: 320, easing: "ease-in", fill: "forwards" });
       }
-      await elf.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(.2) translateY(30%)", opacity: 0 }],
-        { duration: 320, easing: "ease-in", fill: "forwards" }).finished;
+      await played(elf.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(.2) translateY(30%)", opacity: 0 }],
+        { duration: 320, easing: "ease-in", fill: "forwards" }), signal);
     } catch (_) {
       // Aborted when the stage was torn down.
     } finally {
@@ -831,10 +858,14 @@ const Ledges = (() => {
 
   function clear() {
     gen++;
+    lifetime.abort();
+    lifetime = new AbortController();
     sweeps = 0;
     queue = [];
     clearTimeout(pumpT);
     pumpT = null;
+    if (motionRaf) cancelAnimationFrame(motionRaf);
+    motionRaf = 0;
     nextStart = 0;
     [0, 1, 2].forEach((i) => free.add(i));
     list.forEach((l) => l.hit?.remove());

@@ -176,6 +176,7 @@ function stopAll() {
   Snow.clear();
   advent()?.hide();
   Decor.clear();
+  root?.getAnimations?.().forEach((anim) => anim.cancel());
   host?.remove();
   host = root = layer = null;
 }
@@ -241,7 +242,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     ensureStage();
     dropCane(rand(window.innerWidth * 0.25, window.innerWidth * 0.75), rand(60, 140));
   } else if (msg.act === "advent" && advent()) {
-    advent().summon(msg.now); // msg.now: an optional date to preview (tests, screenshots)
+    advent().summon();
     run("advent");
   } else if (Object.hasOwn(ACTS, msg.act)) {
     run(msg.act);

@@ -39,12 +39,12 @@ chrome.runtime.onInstalled.addListener((details) => {
   if (!days) return;
   chrome.storage.local.get({ santaReview: null }, (d) => {
     if (chrome.runtime.lastError || d.santaReview) return;
-    chrome.storage.local.set({ santaReview: { after: Date.now() + days * 864e5, done: false } });
+    ignoreFailure(chrome.storage.local.set({ santaReview: { after: Date.now() + days * 864e5, done: false } }));
   });
   // And the clock for the one-time Jingle Jinx sign (likewise never restarted).
   chrome.storage.local.get({ santaJingle: null }, (d) => {
     if (chrome.runtime.lastError || d.santaJingle) return;
-    chrome.storage.local.set({ santaJingle: { after: Date.now() + SANTA_JINGLE_DAYS * 864e5, done: false } });
+    ignoreFailure(chrome.storage.local.set({ santaJingle: { after: Date.now() + SANTA_JINGLE_DAYS * 864e5, done: false } }));
   });
 });
 chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); stampInstall("startup"); });
@@ -55,7 +55,7 @@ chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); stam
 function stampInstall(reason) {
   chrome.storage.local.get({ [SANTA_INSTALLED_KEY]: 0 }, (d) => {
     if (chrome.runtime.lastError || Number(d?.[SANTA_INSTALLED_KEY])) return;
-    chrome.storage.local.set({ [SANTA_INSTALLED_KEY]: reason === "install" ? Date.now() : 1 });
+    ignoreFailure(chrome.storage.local.set({ [SANTA_INSTALLED_KEY]: reason === "install" ? Date.now() : 1 }));
   });
 }
 chrome.alarms?.onAlarm.addListener((alarm) => {
@@ -164,7 +164,7 @@ function tidyAdvent() {
     if (chrome.runtime.lastError || !d[SANTA_ADVENT_KEY]) return;
     const now = new Date();
     const s = d[SANTA_ADVENT_KEY];
-    if (!santaAdventSeason(now) || s.year !== now.getFullYear()) chrome.storage.local.remove(SANTA_ADVENT_KEY);
+    if (!santaAdventSeason(now) || s.year !== now.getFullYear()) ignoreFailure(chrome.storage.local.remove(SANTA_ADVENT_KEY));
   });
 }
 
@@ -204,9 +204,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     appearanceQueue = appearanceQueue.then(async () => {
       try {
         const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+        const current = santaAdventState(old, new Date());
+        const claimed = Boolean(current && !current.signShown);
         const s = santaAdventSignStamp(old, Date.now());
         if (s) await saveAdvent(s, Date.now());
-        reply({ ok: Boolean(s) });
+        reply({ ok: Boolean(s), claimed });
       } catch { reply({ ok: false }); }
     });
     return true;

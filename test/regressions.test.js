@@ -235,6 +235,7 @@ test("actReview duplicate click guard opens only one tab and cleans up", async (
       style: { cssText: props.style || "" },
       animate: () => ({ finished: Promise.resolve(), onfinish: null, oncancel: null, cancel() {} }),
       addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); },
+      removeEventListener: (ev, fn) => { listeners[ev] = (listeners[ev] || []).filter((v) => v !== fn); },
       click: () => (listeners.click || []).forEach((fn) => fn({ stopPropagation() {} })),
       remove: () => { removed = true; },
     };
@@ -269,4 +270,91 @@ test("actReview duplicate click guard opens only one tab and cleans up", async (
   assert.equal(yes.disabled, true);
   assert.equal(no.disabled, true);
   assert.equal(removed, true);
+});
+
+test("corrupt settings normalize without enabling invalid toggles or unbounded snooze", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(read('settings.js'), ctx);
+  const s = ctx.mergeSantaSettings({santaEnabled:'false',santaSound:1,santaFreq:Infinity,santaSize:-1,santaSnoozeUntil:Infinity,santaCanesCaught:-4,santaPausedSites:[null,3,' Example.COM ','example.com'],santaActs:{advent:false,walk:'yes'},santaDecor:{lightStyle:'invalid',lightMode:'invalid',trees:'false'}});
+  assert.equal(s.santaEnabled,true);
+  assert.equal(s.santaSound,false);
+  assert.equal(s.santaFreq,3);
+  assert.equal(s.santaSize,2);
+  assert.equal(s.santaSnoozeUntil,0);
+  assert.equal(s.santaCanesCaught,0);
+  assert.deepEqual(Array.from(s.santaPausedSites),['example.com']);
+  assert.equal(s.santaActs.advent,false);
+  assert.equal(s.santaActs.walk,true);
+  assert.equal(s.santaDecor.trees,false);
+  assert.equal(s.santaDecor.lightStyle,'classic');
+  assert.equal(s.santaDecor.lightMode,'twinkle');
+  assert.equal(ctx.mergeSantaSettings(null).santaFreq,3);
+});
+
+function reviewWorker(store = {}) {
+  const callbacks = {};
+  const event = {addListener() {}};
+  const ctx = vm.createContext({importScripts(p) {vm.runInContext(read(p),ctx);}, chrome:{
+    action:{setBadgeText(){},setBadgeBackgroundColor(){}},alarms:{clear(){},onAlarm:event},
+    runtime:{onInstalled:{addListener(fn){callbacks.install=fn;}},onStartup:{addListener(fn){callbacks.startup=fn;}},onMessage:event},
+    storage:{onChanged:event,sync:{get(d,cb){cb(d);}},local:{
+      get(d,cb){const v={...d,...store}; if(cb)return cb(v); if(ctx.readFails)return Promise.reject(Error('read'));return Promise.resolve(v);},
+      set(v){if(ctx.writeFails)return Promise.reject(Error('write'));Object.assign(store,v);return Promise.resolve();},remove(){},
+    }},
+  }});
+  vm.runInContext(read('background.js'),ctx);
+  return {ctx,store,callbacks};
+}
+
+test("review update clock, storage failures, worker/browser restart and malformed state fail closed", async () => {
+  let h=reviewWorker();
+  h.callbacks.install({reason:'update'});
+  assert.ok(Math.abs(h.store.santaReview.after-Date.now()-2*864e5)<1000);
+  const after=h.store.santaReview.after;
+  h.callbacks.install({reason:'update'});
+  assert.equal(h.store.santaReview.after,after);
+  h.store.santaReview.after=1;
+  h.ctx.readFails=true;
+  assert.equal(await h.ctx.claimReview(Date.now()),false);
+  h.ctx.readFails=false;h.ctx.writeFails=true;
+  assert.equal(await h.ctx.claimReview(Date.now()),false);
+  assert.equal(h.store.santaReview.done,false);
+  h.ctx.writeFails=false;
+  assert.equal(await h.ctx.claimReview(Date.now()),true);
+  const completed=JSON.stringify(h.store.santaReview);
+  h=reviewWorker(h.store);
+  h.callbacks.startup();h.callbacks.install({reason:'update'});
+  assert.equal(await h.ctx.claimReview(Date.now()),false);
+  assert.equal(JSON.stringify(h.store.santaReview),completed);
+  for(const value of [null,{},false,'invalid',{after:'1',done:false},{after:NaN},{after:Infinity}]) {
+    h.store.santaReview=value;
+    assert.equal(await h.ctx.claimReview(Date.now()),false);
+  }
+  const otherProfile=reviewWorker();
+  otherProfile.callbacks.install({reason:'install'});
+  assert.ok(otherProfile.store.santaReview.after>Date.now()+4.99*864e5);
+});
+
+for (const act of ['actReview','actJingle']) {
+  test(`${act} cancellation during entrance settles promptly without retaining the 25s wait`, async () => {
+    const ctx=vm.createContext({window:{innerWidth:1200},sizeScale:()=>1,rand:(a)=>a,url:(p)=>p,Sound:{sign(){}},
+      el:()=>({animate:()=>({}),remove(){}}), played:(_a,s)=>new Promise(r=>s.addEventListener('abort',r,{once:true})),
+      setTimeout(){throw Error('Canceled entrance must not arm a new timer');},clearTimeout(){}});
+    vm.runInContext(read('content/acts.js'),ctx);
+    const c=new AbortController();const running=ctx[act](c.signal);c.abort();await running;
+  });
+}
+
+test("candy cleanup cancels detached falling animations and remains idempotent", () => {
+  let cancels=0,removed=0;
+  const animation={cancel(){cancels++;}};
+  const node={animate:()=>animation,getAnimations:()=>[animation],addEventListener(){},remove(){removed++;}};
+  const ctx=vm.createContext({el:()=>node,window:{innerHeight:800},Snow:{heightAt:()=>0},rand:(a)=>a,clearTimeout(){}});
+  vm.runInContext(read('content/effects.js'),ctx);
+  ctx.dropCane(100,100);
+  const record=vm.runInContext('[...activeCanes][0]',ctx);
+  record.cleanup();record.cleanup();
+  assert.equal(cancels,1);
+  assert.equal(removed,1);
+  assert.equal(vm.runInContext('activeCanes.size',ctx),0);
 });
