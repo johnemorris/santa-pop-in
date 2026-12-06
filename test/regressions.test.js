@@ -158,3 +158,115 @@ test("aborted blower cleanup cannot clear the replacement blower's ownership", a
   assert.equal(nozzle, null);
   assert.equal(fades, 0, "Abort never starts a new melting timer");
 });
+
+test("review eligibility scheduling, atomic one-time claimReview, and malformed state", async () => {
+  let onInstalled, onMessage;
+  const localStore = {};
+  const sessionStore = { santaLastShown: 0 };
+  const event = { addListener() {} };
+  const ctx = vm.createContext({
+    importScripts(p) { vm.runInContext(read(p), ctx); },
+    chrome: {
+      action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+      windows: { get: async () => ({ focused: true, state: "normal" }) },
+      runtime: {
+        onInstalled: { addListener(fn) { onInstalled = fn; } },
+        onMessage: { addListener(fn) { onMessage = fn; } },
+        onStartup: event,
+      },
+      storage: {
+        onChanged: event,
+        sync: { get(_d, cb) { cb?.({ santaEnabled: true, santaSnoozeUntil: 0 }); } },
+        session: {
+          async get(k) { return { [k]: sessionStore[k] }; },
+          async set(v) { Object.assign(sessionStore, v); },
+        },
+        local: {
+          get(d, cb) {
+            const res = { ...d, ...localStore };
+            if (cb) return cb(res);
+            return Promise.resolve(res);
+          },
+          set(v, cb) {
+            Object.assign(localStore, v);
+            if (cb) return cb();
+            return Promise.resolve();
+          },
+        },
+      },
+      alarms: { clear() {}, create() {}, onAlarm: event },
+    },
+  });
+  vm.runInContext(read("background.js"), ctx);
+
+  // Fresh install sets 5-day eligibility
+  onInstalled({ reason: "install" });
+  assert.equal(localStore.santaReview.done, false);
+  const installAfter = localStore.santaReview.after;
+  assert.ok(installAfter >= Date.now() + 4.9 * 864e5);
+
+  // Subsequent update must NOT reset existing santaReview
+  onInstalled({ reason: "update" });
+  assert.equal(localStore.santaReview.after, installAfter);
+
+  const ask = () => new Promise((r) => onMessage({ type: "santa-may-show", gapMs: 0 }, { tab: { active: true, windowId: 1 }, frameId: 0 }, r));
+  assert.equal((await ask()).review, false, "Not eligible before after timestamp");
+
+  // Once eligible, concurrent claims award review: true at most once
+  localStore.santaReview.after = Date.now() - 1000;
+  const [r1, r2] = await Promise.all([ask(), ask()]);
+  assert.equal([r1.review, r2.review].filter(Boolean).length, 1);
+  assert.equal(localStore.santaReview.done, true);
+  assert.equal((await ask()).review, false, "Never claims twice");
+
+  // Malformed or missing state fails closed
+  localStore.santaReview = {};
+  assert.equal((await ask()).review, false);
+});
+
+test("actReview duplicate click guard opens only one tab and cleans up", async () => {
+  const opened = [];
+  const buttons = [];
+  let removed = false;
+  const makeNode = (_tag, props = {}) => {
+    const listeners = {};
+    const node = {
+      ...props,
+      style: { cssText: props.style || "" },
+      animate: () => ({ finished: Promise.resolve(), onfinish: null, oncancel: null, cancel() {} }),
+      addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); },
+      click: () => (listeners.click || []).forEach((fn) => fn({ stopPropagation() {} })),
+      remove: () => { removed = true; },
+    };
+    if (props.type === "button") buttons.push(node);
+    return node;
+  };
+  const ctx = vm.createContext({
+    window: { innerWidth: 1200, open: (...a) => opened.push(a) },
+    sizeScale: () => 1, rand: (a) => a, url: (p) => p,
+    el: makeNode, Sound: { sign() {} },
+    played: () => Promise.resolve(),
+    sleep: () => Promise.resolve(),
+    spawnSpeechBubble() {},
+    SANTA_REVIEW_URL: "https://chromewebstore.google.com/detail/santa-pop-in/gakhblepkjfbehjcmddijolcmhhjdaoh/reviews",
+    setTimeout, clearTimeout,
+  });
+  vm.runInContext(read("content/acts.js"), ctx);
+
+  const ac = new AbortController();
+  const running = ctx.actReview(ac.signal);
+  await new Promise((r) => setTimeout(r, 10));
+  const [yes, no] = buttons;
+  assert.ok(yes && no);
+  yes.click();
+  yes.click(); // repeated click must be ignored
+  no.click();  // follow-up click must be ignored
+  await running;
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0][0], ctx.SANTA_REVIEW_URL);
+  assert.equal(opened[0][1], "_blank");
+  assert.equal(opened[0][2], "noopener");
+  assert.equal(yes.disabled, true);
+  assert.equal(no.disabled, true);
+  assert.equal(removed, true);
+});

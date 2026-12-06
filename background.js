@@ -75,7 +75,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 async function claimReview(now) {
   try {
     const { santaReview: r } = await chrome.storage.local.get({ santaReview: null });
-    if (!r || r.done || now < r.after) return false;
+    if (!r || r.done || typeof r.after !== "number" || !Number.isFinite(r.after) || now < r.after) return false;
     await chrome.storage.local.set({ santaReview: { ...r, done: true, shownAt: now } });
     return true;
   } catch {
@@ -90,7 +90,7 @@ async function claimJingle(now, jingleOk) {
   try {
     if (!jingleOk || new Date(now).getMonth() !== 11) return false;
     const { santaJingle: j } = await chrome.storage.local.get({ santaJingle: null });
-    if (!j || j.done || now < j.after) return false;
+    if (!j || j.done || typeof j.after !== "number" || !Number.isFinite(j.after) || now < j.after) return false;
     await chrome.storage.local.set({ santaJingle: { ...j, done: true, shownAt: now } });
     return true;
   } catch {
