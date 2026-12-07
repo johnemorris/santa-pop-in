@@ -190,7 +190,19 @@ function summonAct(msg, reply) {
   else if (msg.act === "advent" && advent()) { advent().summon(); run("advent"); }
   else if (msg.act === "gift" && advent()) {
     advent().forceDelivery().then((r) => {
-      if (r?.ok) { run("advent"); reply({ ok: true }); }
+      if (r?.ok) {
+        // Eligibility can be lost during the worker roundtrip (tab hidden,
+        // fullscreen, ownership moved). run() would silently no-op and the
+        // reservation would linger, so release this tab's token and clear
+        // the pending job instead — the gift stays undelivered and eligible.
+        if (!canAnimateHere() || document.fullscreenElement) {
+          releaseDelivery(r.job);
+          advent()?.setNext(null);
+          reply({ ok: false, gift: "busy", message: "Santa can't drop off today's gift on this tab right now — try again in a moment." });
+          return;
+        }
+        run("advent"); reply({ ok: true });
+      }
       else reply({ ok: false, gift: r?.status || "busy", message: r?.message || "Santa can't drop off today's gift right now." });
     }).catch(() => reply({ ok: false, message: "Santa can't drop off today's gift right now." }));
     return;
