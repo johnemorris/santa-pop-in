@@ -220,6 +220,27 @@ const CSS = `
     0%, 100% { translate: 0 0; }
     50%      { translate: 0 -2.2%; }
   }
+  /* Free arms swing opposite the same-side leg: leg planted forward (0%) -> arm back;
+     leg at full backswing (50%) -> arm forward. Angles hang around 85deg (straight down). */
+  @keyframes elfArmSwing {
+    0%   { transform: rotate(105deg); }
+    50%  { transform: rotate(65deg); }
+    100% { transform: rotate(105deg); }
+  }
+  /* Arms holding a box overhead can't swing; a small bob keeps them alive without losing the grip. */
+  @keyframes elfArmBobNear {
+    0%, 100% { transform: rotate(-67deg); }
+    50%      { transform: rotate(-73deg); }
+  }
+  @keyframes elfArmBobFar {
+    0%, 100% { transform: rotate(-107deg); }
+    50%      { transform: rotate(-113deg); }
+  }
+  .elfbox.arm-swing .elf-arm.near { animation: elfArmSwing var(--beat, .5s) linear infinite; }
+  .elfbox.arm-swing .elf-arm.far { animation: elfArmSwing var(--beat, .5s) linear infinite; animation-delay: calc(var(--beat, .5s) / -2); }
+  .elfbox.advent-carrier.carrying .elf-arm.near { animation: elfArmBobNear var(--beat, .5s) ease-in-out infinite; }
+  .elfbox.advent-carrier.carrying .elf-arm.far { animation: elfArmBobFar var(--beat, .5s) ease-in-out infinite; animation-delay: calc(var(--beat, .5s) / -2); }
+  .elfbox.still .elf-arm { animation: none !important; }
   .pilehit { position: fixed; bottom: 0; pointer-events: auto; cursor: pointer; z-index: 1; }
   .decor { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
   svg.garland { position: fixed; inset: 0; pointer-events: none; transition: opacity .35s, filter .35s;

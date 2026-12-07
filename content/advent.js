@@ -347,14 +347,16 @@ function adventLook(day) {
 // first placed in (see adventPileLayout), back ones a bit higher and smaller.
 const ADVENT_PILE_CENTER = { cx: 100, y: 0, s: 1.06, z: 6 };
 const ADVENT_PILE_HOMES = [
-  { cx: 26, y: 0, s: 0.9, z: 4 }, // front left
-  { cx: 174, y: 0, s: 0.9, z: 4 }, // front right
-  { cx: 60, y: 20, s: 0.8, z: 2 }, // back left
-  { cx: 140, y: 20, s: 0.8, z: 2 }, // back right
+  { cx: 24, y: 0, s: 0.9, z: 4 }, // front left
+  { cx: 176, y: 0, s: 0.9, z: 4 }, // front right
+  { cx: 52, y: 24, s: 0.8, z: 2 }, // back left
+  { cx: 148, y: 24, s: 0.8, z: 2 }, // back right
 ];
-// The five spots in the order a new present takes them: the closest available spot under the
-// tree — front and center, then the front row, then the back row.
-const ADVENT_PILE_SPOT_RANK = [{ c: 1 }, { h: 1 }, { h: 0 }, { h: 3 }, { h: 2 }];
+// Spots are taken closest-first by tier — front and center, then the front row, then the back
+// row — choosing at random (seeded by day, so it is stable) among the free spots in the
+// closest tier, so presents land tossed around the tree rather than in a fixed march.
+const ADVENT_PILE_SPOT_TIERS = [[{ c: 1 }], [{ h: 1 }, { h: 0 }], [{ h: 3 }, { h: 2 }]];
+const adventSpotHash = (d, salt = 0) => { let x = (d * 2654435761 + salt * 40503) >>> 0; x ^= x >> 13; x = (x * 1274126177) >>> 0; return ((x ^ (x >> 16)) >>> 0) / 4294967296; };
 const ADVENT_PILE_MAX = SANTA_ADVENT_SHOWN_MAX; // 5 // presents shown; older ones wait out of sight until one is opened
 const ADVENT_PILE_LIP = 3.5; // how far a box's top face rises behind its lid (units)
 
@@ -393,10 +395,15 @@ function adventPileLayout(days, today, span = 200, prior = {}) {
       putGround(d, p.h); taken.add(spotKey(p));
     }
   }
-  // 2. A present with no spot to keep takes the closest spot still free.
+  // 2. A present with no spot to keep takes a spot in the closest tier still free,
+  // chosen at random among that tier's free spots (seeded by day: tossed, but stable).
   for (const d of shown) {
     if (spots[d]) continue;
-    const free = ADVENT_PILE_SPOT_RANK.find((sp) => !taken.has(spotKey(sp)));
+    let free = null;
+    for (const tier of ADVENT_PILE_SPOT_TIERS) {
+      const open = tier.filter((sp) => !taken.has(spotKey(sp)));
+      if (open.length) { free = open[Math.floor(adventSpotHash(d) * open.length)]; break; }
+    }
     if (free?.c) { spots[d] = { c: 1 }; taken.add("c"); }
     else if (free) { putGround(d, free.h); taken.add(spotKey(free)); }
     else putRider(d, chainTop(shown.find((x) => spots[x]?.c) ?? shown[0])); // more shown than spots: never under the cap
@@ -407,11 +414,19 @@ function adventPileLayout(days, today, span = 200, prior = {}) {
   const halfW = (L, s, tilt) => ((L.w / 2 + 2) * Math.cos(rad(tilt)) + (L.h + ADVENT_PILE_LIP) * Math.abs(Math.sin(rad(tilt)))) * s;
   const fit = (cx, hw) => Math.max(3 + hw, Math.min(span - 3 - hw, cx));
   const byDay = new Map();
+  // Narrow spans compress the spots toward each other; shrink presents a little too, so
+  // they keep peeking past one another instead of landing in perfect overlap.
+  const spanScale = sx < 1 ? Math.sqrt(sx) : 1;
   for (const d of shown) {
     if (spots[d].on) continue;
     const L = look.get(d);
     const desc = spots[d].c ? ADVENT_PILE_CENTER : ADVENT_PILE_HOMES[spots[d].h];
-    const it = { day: d, cx: fit(desc.cx * sx, halfW(L, desc.s, L.tilt)), y: desc.y, s: desc.s, z: desc.z, tilt: L.tilt,
+    const s = +(desc.s * spanScale).toFixed(3);
+    // A seeded toss: each present sits a little off its spot's exact center, the same
+    // way every render, so no two presents ever line up into a perfect eclipse.
+    const jx = (adventSpotHash(d, 1) * 2 - 1) * 8;
+    const jy = desc.y > 0 ? adventSpotHash(d, 2) * 5 : 0;
+    const it = { day: d, cx: fit((desc.cx + jx) * sx, halfW(L, s, L.tilt)), y: desc.y + jy, s, z: desc.z, tilt: L.tilt,
       home: spots[d].c ? -1 : spots[d].h, bow: L.bow && !riderOf.has(d), carries: riderOf.has(d), rider: false, look: L };
     byDay.set(d, it);
     items.push(it);
@@ -931,7 +946,7 @@ const Advent = (() => {
   function renderPile(dropDay = 0) {
     if (bulk) return; // open-all: the boxes go when their ornaments have flown
     const days = treeWrap?.isConnected ? pileDays() : [];
-    for (const [d, p] of pile) if (!days.includes(d) && p !== opening) { removeP(p); pile.delete(d); }
+    for (const [d, p] of pile) if (!days.includes(d) && p !== opening && !p.carrying) { removeP(p); pile.delete(d); }
     if (opening) return; // re-laid out when the present being opened is gone
     clearPile();
     updateSign(days.length);
@@ -1145,7 +1160,7 @@ const Advent = (() => {
   // ------- opening: the lid pops, the reveal runs, then an elf carries the empty box away
   async function openPresent(day) {
     const p = pile.get(day);
-    if (!canAnimateHere() || !p || opening || reveal || bulk) return;
+    if (!canAnimateHere() || !p || p.carrying || opening || reveal || bulk) return;
     opening = p;
     const older = !santaAdventShowsJoke(day, now()); // a missed day: no joke, a quick elf
     const ctl = new AbortController();
@@ -1188,17 +1203,21 @@ const Advent = (() => {
     for (let i = 0; i < 8; i++) later(() => { if (!ctl.signal.aborted) glint(boxTop.x + rand(-20, 20) * k, boxTop.y - rand(0, 24) * k, true); }, i * 70);
     const pos = res?.pos || (day === SANTA_ADVENT_STAR_DAY ? SANTA_ADVENT_STAR_POS : santaAdventSlotPos(santaAdventSlot(state()?.hung, day)));
     let carry = null;
+    const startCarry = () => { if (!carry) { p.carrying = true; carry = carryAway(p, ctl.signal, older); } };
     try {
       await adventReveal(day, { signal: ctl.signal, from: boxTop, unit: k, pos, joke: !older,
-        onPlaced: () => { if (!carry) carry = carryAway(p, ctl.signal, older); } });
+        onPlaced: startCarry });
     } catch {}
-    if (!carry && pile.get(day) === p && !ctl.signal.aborted) carry = fadeBox(p, ctl.signal);
-    try { await carry; } catch {}
-    removeP(p);
-    if (pile.get(day) === p) pile.delete(day);
+    if (!carry && pile.get(day) === p && !ctl.signal.aborted) { p.carrying = true; carry = fadeBox(p, ctl.signal); }
+    // The ornament is placed: release the opening gate now, so the next present can be
+    // clicked while the elf is still carrying this empty box away.
     if (opening === p) opening = null;
     if (flying === day) { flying = 0; paintTree(); }
     if (reveal === ctl) reveal = null;
+    renderPile();
+    try { await carry; } catch {}
+    removeP(p);
+    if (pile.get(day) === p) pile.delete(day);
     renderPile();
   }
 
@@ -1233,11 +1252,13 @@ const Advent = (() => {
     sprite.face.style.setProperty("--beat", `${Ledges.beatFor(speed, hgt, borrowed.who)}s`);
     try {
       face.style.transform = "scaleX(-1)";
+      box.classList.add("arm-swing"); // empty-handed: arms swing opposite the legs
       await played(box.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${standLeft}px)` }],
         { duration: ms(from - standLeft), easing: "linear", fill: "forwards" }), signal);
       if (signal.aborted) return;
       // Pick it up: the box rises onto the elf's hands (shoulder pivot at half height,
       // raised hands reach ~0.76 of the sprite), arms raising onto it as it lifts.
+      box.classList.remove("arm-swing");
       box.classList.add("still");
       const lift = { x: 0, y: -(hgt * 0.74) };
       const liftMs = quick ? 380 : 650;
@@ -1246,9 +1267,16 @@ const Advent = (() => {
       await played(p.node.animate([{ transform: "none" }, { transform: `translate(${lift.x}px,${lift.y}px) rotate(-4deg)` }],
         { duration: liftMs, easing: "ease-out", fill: "forwards" }), signal);
       if (signal.aborted) return;
+      // Hand the arms from the lift animation to the CSS carrying bob: park the grip
+      // pose inline, then cancel the WAAPI fills that would override the bob.
+      sprite.nearArm.style.transform = "rotate(-70deg)";
+      sprite.farArm.style.transform = "rotate(-110deg)";
+      sprite.nearArm.getAnimations().forEach((a) => a.cancel());
+      sprite.farArm.getAnimations().forEach((a) => a.cancel());
       await sleep(quick ? 100 : 220, signal);
       // Turn round and run off the right edge with it.
       box.classList.remove("still");
+      box.classList.add("carrying"); // arms up on the box: a small bob instead of a swing
       face.style.transform = "";
       const runLeft = standLeft + wid * 0.52; // facing right now: keep the body under the box
       const to = W + wid + 20;
@@ -1551,10 +1579,11 @@ const Advent = (() => {
     sprite.face.style.setProperty("--beat", `${Ledges.beatFor(150, hgt, borrowed.who)}s`);
     const { box, face, wid, nearArm, farArm } = sprite;
     // Bringing the sign in: arms reach back onto it the whole way. Taking it
-    // away: arms swing naturally forward on the walk in, then reach back to
+    // away: arms swing opposite the legs on the walk in, then reach back to
     // grab the sign once he turns.
-    nearArm.style.transform = away ? "rotate(25deg)" : "rotate(150deg)";
-    farArm.style.transform = away ? "rotate(40deg)" : "rotate(165deg)";
+    nearArm.style.transform = away ? "rotate(85deg)" : "rotate(150deg)";
+    farArm.style.transform = away ? "rotate(85deg)" : "rotate(165deg)";
+    if (away) box.classList.add("arm-swing");
     box.style.left = "0px";
     box.style.top = `${Math.round(window.innerHeight - b.bottom - hgt + 2)}px`;
     const off = -wid - b.W - 30; // fully off the left edge
@@ -1572,11 +1601,12 @@ const Advent = (() => {
         box.classList.add("still");
         await played(sg.node.animate([{ transform: "rotate(-4deg)" }, { transform: "rotate(1.5deg)", offset: 0.6 }, { transform: "none" }], { duration: 320, fill: "forwards" }), signal);
         if (signal.aborted) return;
-        nearArm.style.transform = "rotate(80deg)";
-        farArm.style.transform = "rotate(100deg)";
+        nearArm.style.transform = "rotate(85deg)";
+        farArm.style.transform = "rotate(85deg)";
         await sleep(160, signal);
         if (signal.aborted) return;
         box.classList.remove("still");
+        box.classList.add("arm-swing"); // sign set down: arms free, swing on the way out
         face.style.transform = "scaleX(-1)"; // turn round (body now at 76%): keep it in place, then off left
         const from = stand - wid * 0.52;
         await played(box.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${-wid - 10}px)` }], { duration: ms(from + wid), easing: "ease-in", fill: "forwards" }), signal);
@@ -1587,11 +1617,12 @@ const Advent = (() => {
         await played(box.animate([{ transform: `translateX(${-wid - 10}px)` }, { transform: `translateX(${stand}px)` }], { duration: ms(stand + wid), easing: "ease-out", fill: "forwards" }), signal);
         if (signal.aborted) return;
         box.classList.add("still");
+        box.classList.remove("arm-swing");
         face.style.transform = "scaleX(-1)";
         const at = stand - wid * 0.52;
         box.animate([{ transform: `translateX(${at}px)` }], { duration: 1, fill: "forwards" });
-        nearArm.animate([{ transform: "rotate(25deg)" }, { transform: "rotate(150deg)" }], { duration: 300, easing: "ease-out", fill: "forwards" });
-        farArm.animate([{ transform: "rotate(40deg)" }, { transform: "rotate(165deg)" }], { duration: 300, easing: "ease-out", fill: "forwards" });
+        nearArm.animate([{ transform: "rotate(85deg)" }, { transform: "rotate(150deg)" }], { duration: 300, easing: "ease-out", fill: "forwards" });
+        farArm.animate([{ transform: "rotate(85deg)" }, { transform: "rotate(165deg)" }], { duration: 300, easing: "ease-out", fill: "forwards" });
         await sleep(320, signal);
         if (signal.aborted) return;
         box.classList.remove("still");
