@@ -366,11 +366,24 @@ const Snow = (() => {
       }
       f.phase += dt * (f.flutter || 1.5);
       f.rot += f.spin * dt;
+      if (f.swept) {
+        // Flurry settles into a gentle fall; the broom's push fades out.
+        f.vy += ((f.fall || 34) - f.vy) * Math.min(1, dt * 2.4);
+        f.drift *= Math.max(0, 1 - dt * 1.6);
+      }
       const py = f.y;
       f.y += f.vy * dt;
       f.x += (Math.sin(f.phase) * f.sway + Math.sin(f.phase * 2.3 + t * 0.9) * 5 + (f.drift || 0) + breeze) * dt;
-      if (!f.evap && Ledges.catchFlake(f, py)) { flakes.splice(i, 1); continue; }
+      if (!f.evap && !f.swept && Ledges.catchFlake(f, py)) { flakes.splice(i, 1); continue; }
       if (f.y >= H - heightAt(f.x) - f.r) {
+        if (f.swept) {
+          // Swept snow melts where it lands: it reaches the ground but
+          // never adds to the pile.
+          f.y = H - heightAt(f.x) - f.r;
+          f.a -= dt * 4;
+          if (f.a <= 0) flakes.splice(i, 1);
+          continue;
+        }
         if (!f.evap && f.x >= 0 && f.x <= W) deposit(f.x, f.r * 1.1 * weight(f.x));
         flakes.splice(i, 1);
       }
@@ -518,18 +531,18 @@ const Snow = (() => {
     if (ctx) draw();
   }
 
-  // Loose snow knocked off a surface (a sweeping elf's broom): real flakes
-  // with a gentle fall, so they drift down to the next surface or the ground
-  // pile instead of vanishing where they were swept.
-  function drop(x, y, n, driftX = 0) {
+  // Loose snow knocked off a surface (a sweeping elf's broom): a flurry of
+  // flakes flying off the surface, then a gentle fall beneath the elf's
+  // feet to the ground, where they melt away without piling up.
+  function drop(x, y, n, driftX = 0, spread = 7) {
     if (!n) return;
     wake();
     for (let i = 0; i < n; i++) {
       const kind = pickFlakeKind(false);
       flakes.push({
-        x: x + rand(-7, 7), y: y + rand(-2, 2), sy: y, r: kind === 4 ? rand(1.6, 3.2) : rand(1.3, 3), a: rand(0.85, 1),
-        vy: rand(22, 42), phase: Math.random() * 6.28, sway: rand(10, 20),
-        drift: driftX + rand(-8, 8), flutter: rand(1.1, 1.9),
+        x: x + rand(-spread, spread), y: y + rand(-3, 1), sy: y, r: kind === 4 ? rand(1.6, 3.2) : rand(1.3, 3), a: rand(0.85, 1),
+        vy: rand(-24, 4), fall: rand(24, 44), swept: true, phase: Math.random() * 6.28, sway: rand(10, 20),
+        drift: driftX + rand(-16, 16), flutter: rand(1.1, 1.9),
         rot: Math.random() * Math.PI, spin: kind === 4 ? rand(-0.4, 0.4) : rand(-1.2, 1.2), kind,
       });
     }

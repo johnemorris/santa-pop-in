@@ -790,21 +790,15 @@ const Ledges = (() => {
             moved += l.h[i];
             l.h[i] = 0;
           }
-          // The broom pushes the snow ahead of it: it piles up in front of
-          // the broom, and whatever will not fit there (or reaches the end
-          // of the card) cascades off as falling flakes.
-          let vol = moved;
-          for (let k = 1; k <= 4 && vol > 0; k++) {
-            const ci = dir > 0 ? b + k : a - k;
-            if (ci < 0 || ci >= l.h.length) break;
-            const add = Math.min(vol, Math.max(0, 42 - l.h[ci]));
-            l.h[ci] += add;
-            vol -= add;
-          }
-          if (vol > 0) {
-            dropAcc += vol;
-            const n = Math.floor(dropAcc / 7);
-            if (n > 0) { dropAcc -= n * 7; Snow.drop(r.left + front + dir * 6, r.top - 2, Math.min(14, n), dir * 14); }
+          // Swept snow flies off the surface as a flurry at the broom and
+          // falls beneath the elf's feet — it never piles up ahead of it.
+          if (moved > 0) {
+            dropAcc += moved;
+            const n = Math.floor(dropAcc / 5);
+            if (n > 0) {
+              dropAcc -= n * 5;
+              Snow.drop(r.left + (x + front) / 2, r.top - 3, Math.min(18, n), dir * 16, Math.abs(front - x) / 2 + 6);
+            }
           }
           if (moved > 0.5 || Math.random() < 0.25) {
             Snow.kick(r.left + front, r.top - 3, -dir, Math.min(3, 1 + Math.floor(moved / 8)));
