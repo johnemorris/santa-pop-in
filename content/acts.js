@@ -564,7 +564,7 @@ function cloudSVG() {
 
 // Snow per second for each click count: 1 click hides the cloud, then the
 // more you click before stopping, the harder it snows (light ... blizzard).
-const CLOUD_RATES = [7, 0, 16, 28, 45, 70, 100, 140];
+const CLOUD_RATES = [7, 0, 16, 28, 45, 70, 100, 120]; // top levels tuned so three clouds stay under the flake cap
 
 // From this snow level up it's a blizzard: two smaller companion clouds slide
 // out from behind the main one (one each side, a few seconds apart) and each

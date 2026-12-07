@@ -409,7 +409,7 @@ test("blizzard companion clouds fit the window and new flake shapes mix in", () 
   assert.ok(heavy[3] + heavy[4] > light[3] + light[4]);
   assert.ok(light[0] + light[1] + light[2] > 700, "the classic crystals still lead in light snow");
   assert.equal(get("FLAKE_KINDS"), 5);
-  assert.ok(get("MAX_FLAKES") <= 1100, "flake cap holds across every cloud");
+  assert.ok(get("MAX_FLAKES") <= 4400, "flake cap holds across every cloud");
 });
 
 test("wind gust through the pines is rare and follows the frequency slider", () => {
@@ -440,8 +440,8 @@ test("multi-cloud snow shares a global cap, gusts are bounded, and clear release
   vm.runInContext(source,ctx);const snow=vm.runInContext('Snow',ctx);
   const clouds=[snow.emit(()=>({x0:100,x1:101,y:0}),140),snow.emit(()=>({x0:500,x1:501,y:0}),84),snow.emit(()=>({x0:900,x1:901,y:0}),84)];
   const advance=(n)=>{for(let i=0;i<n;i++){now+=16;const batch=[...frames.values()];frames.clear();for(const fn of batch)fn(now);}};
-  advance(400);
-  assert.equal(snow.inspect().flakes.length,1100);
+  advance(900);
+  assert.equal(snow.inspect().flakes.length,4400);
   for(const x of [100,500,900]) assert.ok(snow.inspect().flakes.some(f=>Math.abs(f.x-x)<150),'All clouds receive some capacity');
   snow.gust(Array.from({length:1000},()=>({x:80,y:100})),1);
   assert.equal(snow.inspect().puffs.length,420);

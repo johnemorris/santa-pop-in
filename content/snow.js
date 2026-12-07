@@ -108,11 +108,14 @@ function flakeSprites() {
   return flakeSpriteCache;
 }
 
-// Most flakes falling at once, across every cloud. At the cap, the lowest
-// flakes settle into the pile early to make room, so emission never pauses
-// (a pause reads as a gap band under the clouds) while the simulation stays
-// bounded even with three clouds.
-const MAX_FLAKES = 1100;
+// Most flakes falling at once, across every cloud. The cap scales with the
+// window height (a taller window holds a longer fall, so it needs more
+// flakes for the column to reach the ground) and is sized above the
+// blizzard's steady state, so recycling is only a safety valve: at the cap
+// the lowest flake settles into the pile early instead of emission pausing
+// (a pause reads as a gap band; recycling at steady state would truncate
+// the column mid-air).
+const MAX_FLAKES = 4400;
 
 const Snow = (() => {
   const COL = 4; // px per height column
@@ -321,9 +324,10 @@ const Snow = (() => {
       const s = em.rate > 0 && em.span();
       if (!s || s.x1 < 0 || s.x0 > W) continue;
       let n = em.rate * dt;
+      const capNow = Math.min(MAX_FLAKES, Math.max(1600, Math.round(H * 3.8)));
       while (n > 0) {
         if (Math.random() < n) {
-          if (flakes.length >= MAX_FLAKES) {
+          if (flakes.length >= capNow) {
             // At the cap: settle the lowest flake into the pile now (it was
             // about to land anyway) so the stream from the clouds never gaps.
             let low = 0;
@@ -335,7 +339,9 @@ const Snow = (() => {
           const kind = pickFlakeKind(em.heavy);
           flakes.push({
             x: rand(s.x0, s.x1), y: s.y, sy: s.y, r: kind === 4 ? rand(1.6, 3.2) : rand(1.3, 3), a: rand(0.8, 1),
-            vy: kind === 4 ? rand(48, 78) : rand(30, 55), phase: Math.random() * 6.28, sway: rand(14, 30),
+            // Blizzard flakes fall faster: the storm drives them down, and a
+            // shorter fall keeps the three-cloud steady state under the cap.
+            vy: (kind === 4 ? rand(48, 78) : rand(30, 55)) * (em.heavy ? 1.6 : 1), phase: Math.random() * 6.28, sway: rand(14, 30),
             drift: rand(-14, 14), flutter: rand(1.1, 1.9),
             rot: Math.random() * Math.PI, spin: kind === 4 ? rand(-0.4, 0.4) : rand(-1.2, 1.2), kind,
           });
