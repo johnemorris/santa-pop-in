@@ -1072,8 +1072,9 @@ const Advent = (() => {
       carried = el("div", { className: "carried-present" }, actor);
       carried.innerHTML = carryArt.svg;
       const pw = Math.round((spotIt.look.w + 6) * carryF);
-      const carryLeft = Math.round(width * 0.82 - pw + 6);
-      const carryBottom = Math.round(rigH * 0.26);
+      // Present centered on his clasped hands, resting just above them.
+      const carryLeft = Math.round(width * 0.59 - pw / 2);
+      const carryBottom = Math.round(rigH * 0.42) - 6;
       carried.style.left = `${carryLeft}px`;
       carried.style.bottom = `${carryBottom}px`;
       // No overlay arms or grip dots: his own front hand overlaps the

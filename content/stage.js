@@ -115,15 +115,15 @@ const CSS = `
   /* Delivery Santa: the walking sprite with the sack clipped out of the
      torso (notch on the back side) — bagless without a second sprite. */
   .rig-carry .leg-back {
-    clip-path: polygon(18% 72%, 47% 72%, 47% 100%, 18% 100%);
-    transform-origin: 34% 74%;
+    clip-path: polygon(16% 70%, 45% 70%, 45% 100%, 16% 100%);
+    transform-origin: 31% 72%;
   }
   .rig-carry .leg-front {
-    clip-path: polygon(47% 72%, 88% 72%, 88% 100%, 47% 100%);
-    transform-origin: 64% 74%;
+    clip-path: polygon(45% 70%, 88% 70%, 88% 100%, 45% 100%);
+    transform-origin: 65% 72%;
   }
   .rig-carry .torso {
-    clip-path: polygon(34% 20%, 100% 0%, 100% 78%, 60% 76%, 34% 74%, 35% 50%);
+    clip-path: polygon(0% 0%, 100% 0%, 100% 78%, 60% 76%, 30% 74%, 0% 74%);
   }
   .rig-carry.waddle { animation-duration: 0.72s; }
   .rig-carry.waddle .leg-back  { animation: walkBackToFront 0.72s linear infinite; }
