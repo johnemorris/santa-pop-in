@@ -133,6 +133,7 @@ function paint(data) {
   snoozeUntil = Number(merged.santaSnoozeUntil) || 0;
   renderPauseState();
   renderCanes(merged.santaCanesCaught);
+  renderGiftButton();
 }
 
 renderCountdown();
@@ -144,13 +145,60 @@ const pageBanner = $("#pageBanner");
 const pageBannerText = $("#pageBannerText");
 const reloadTabBtn = $("#reloadTabBtn");
 const tryButtons = [...document.querySelectorAll("[data-try]")];
+const giftDropBtn = $("#giftDropBtn");
 let activeTabId = null;
+let pageReachable = true;
+let rawAdvent = null;
+
+// The gift drop-off button forces today's real delivery (it is not a
+// preview): once today's gift is under the tree it stays disabled until
+// tomorrow. On Dec 25 the day's event is Santa's wave instead.
+function renderGiftButton() {
+  if (!giftDropBtn) return;
+  const now = new Date();
+  const day = santaAdventDay(now);
+  const christmas = santaAdventChristmas(now);
+  const s = santaAdventState(rawAdvent, now);
+  let label = "Gift drop-off";
+  let title = "Have Santa drop off today's gift now";
+  let disabled = false;
+  if (!pageReachable) {
+    disabled = true;
+    title = "Santa can't run on this page";
+  } else if (!acts.advent) {
+    disabled = true;
+    title = "Turn on the Advent calendar first";
+  } else if (christmas) {
+    if (s?.waved) {
+      label = "Wave done";
+      disabled = true;
+      title = "Santa already waved today";
+    } else {
+      label = "Christmas wave";
+      title = "Bring Santa out for his Christmas wave now";
+    }
+  } else if (!day) {
+    disabled = true;
+    title = "Advent gifts run Dec 1–24";
+  } else if (s?.opened?.[day] || s?.shown?.[day]) {
+    label = "Gift delivered";
+    disabled = true;
+    title = "Today's gift is already under the tree";
+  }
+  giftDropBtn.textContent = label;
+  giftDropBtn.disabled = disabled;
+  giftDropBtn.title = title;
+  giftDropBtn.setAttribute("aria-label", title ? `${label}: ${title}` : label);
+}
 
 function setTryEnabled(on) {
+  pageReachable = on;
   tryButtons.forEach((b) => {
+    if (b === giftDropBtn) return;
     b.disabled = !on;
     b.title = on ? "" : "Santa can't run on this page";
   });
+  renderGiftButton();
 }
 function showPageBanner(text, { reload = false } = {}) {
   if (!pageBanner) return;
@@ -232,7 +280,19 @@ chrome.storage.sync.get(null, (data) => {
   paint(data);
 });
 
+chrome.storage.local?.get({ [SANTA_ADVENT_KEY]: null }, (data) => {
+  if (!chrome.runtime.lastError) rawAdvent = data?.[SANTA_ADVENT_KEY] || null;
+  renderGiftButton();
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local") {
+    if (changes[SANTA_ADVENT_KEY]) {
+      rawAdvent = changes[SANTA_ADVENT_KEY].newValue || null;
+      renderGiftButton();
+    }
+    return;
+  }
   if (area !== "sync") return;
   if (changes.santaCanesCaught) renderCanes(changes.santaCanesCaught.newValue);
   if (changes.santaSnoozeUntil) {
@@ -291,6 +351,7 @@ actBoxes.forEach((b) =>
   b.addEventListener("change", () => {
     acts[b.dataset.act] = b.checked;
     saveSettings({ santaActs: acts });
+    renderGiftButton();
   })
 );
 
@@ -325,12 +386,20 @@ document.querySelectorAll("[data-try]").forEach((btn) =>
       return;
     }
     if (!tab?.id) return;
+    if (btn === giftDropBtn) {
+      btn.disabled = true;
+      btn.textContent = "Santa's coming…";
+    }
     chrome.tabs.sendMessage(tab.id, { type: "santa-summon", act: btn.dataset.try }, (resp) => {
       if (chrome.runtime.lastError) {
         msg.textContent = "Santa can't visit this page. Try a regular website (reload it if it was open before the update).";
         checkPageReachability(tab);
       } else if (resp && resp.paused) {
         msg.textContent = "Santa is paused or snoozing right now. Resume first to try!";
+        renderGiftButton();
+      } else if (resp?.message) {
+        msg.textContent = resp.message;
+        renderGiftButton();
       } else {
         window.close();
       }

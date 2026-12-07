@@ -1802,6 +1802,39 @@ const Advent = (() => {
     if (wantsTree() && !treeWrap?.isConnected) sync();
     else renderPile();
   }
+  // The popup's Gift drop-off button: claim today's real delivery from the
+  // worker and hand it to the act. Unlike the Try-it preview (summon), this
+  // consumes the day — but only once Santa visibly sets the present down,
+  // exactly like a scheduled delivery.
+  async function forceDelivery() {
+    if (!on()) return { ok: false, status: "off", message: "Turn on the Advent calendar first, then Santa can drop off today's gift." };
+    if (opening || bulk || reveal) return { ok: false, status: "busy", message: "Finish opening this present first — then Santa can drop off today's gift." };
+    if (forced || next) return { ok: false, status: "busy", message: "Santa is already on his way with today's gift." };
+    const d = now();
+    const day = santaAdventDay(d);
+    const christmas = santaAdventChristmas(d);
+    if (!christmas && !day) return { ok: false, status: "season", message: "Advent gifts run Dec 1–24." };
+    const s = state();
+    if (christmas && s?.waved) return { ok: false, status: "done", message: "Santa already waved today." };
+    if (day && (s?.opened?.[day] || s?.shown?.[day])) return { ok: false, status: "delivered", message: "Today's gift is already under the tree." };
+    if (wantsTree() && !treeWrap?.isConnected) sync();
+    else renderPile();
+    const r = await new Promise((resolve) => {
+      try { chrome.runtime.sendMessage({ type: "santa-advent-force" }, (resp) => resolve(chrome.runtime.lastError ? null : resp)); }
+      catch { resolve(null); }
+    });
+    if (!r?.ok || !r.job?.day) {
+      const status = r?.status || "busy";
+      const message = status === "delivered" ? "Today's gift is already under the tree."
+        : status === "done" ? "Santa already waved today."
+        : status === "season" ? "Advent gifts run Dec 1–24."
+        : "Santa is already on his way with today's gift.";
+      return { ok: false, status, message };
+    }
+    preview = 0;
+    setNext(r.job);
+    return { ok: true, job: r.job };
+  }
   function setNext(job) {
     next = job && job.day ? job : null;
     if (!next || next.wave) release();
@@ -1889,7 +1922,7 @@ const Advent = (() => {
 
   return {
     covers, sync, treeBox,
-    wantsTree, wantsPresent, paintTree, act, summon, setNext, holdToday, hide, restore, suspend, resumeActivity,
+    wantsTree, wantsPresent, paintTree, act, summon, forceDelivery, setNext, holdToday, hide, restore, suspend, resumeActivity,
     magicSignOut: () => Boolean(sign),
     settingsChanged, forget, revealOrnamentAndJoke, isShowing: () => pile.size > 0,
     pileDays, overCone, isDragging: () => dragging, openAll, hasSign: () => Boolean(sign),

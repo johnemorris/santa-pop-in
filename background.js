@@ -124,6 +124,31 @@ async function claimAdvent(now, tabId) {
   } catch { return null; }
 }
 
+// The user pressed "Gift drop-off": claim today's delivery right now. This
+// skips the appearance gap and the review/Jingle precedence (the user asked
+// for the gift, not a random appearance), but the reservation still commits
+// only at visible placement, and a delivered day stays delivered.
+async function forceAdvent(now, tabId) {
+  try {
+    const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+    const date = new Date(now);
+    const state = santaAdventState(old, date);
+    if (!state) return { ok: false, status: "season" };
+    if (santaAdventChristmas(date)) {
+      if (state.waved) return { ok: false, status: "done" };
+      const job = await claimAdvent(now, tabId);
+      return job ? { ok: true, job } : { ok: false, status: "busy" };
+    }
+    const day = santaAdventDay(date);
+    if (!day) return { ok: false, status: "season" };
+    if (state.opened[day] || state.shown[day]) return { ok: false, status: "delivered" };
+    const { santaDelivery: pending } = await chrome.storage.session.get("santaDelivery");
+    if (pending && pending.expires > now && pending.day === day && pending.year === state.year) return { ok: false, status: "busy" };
+    const job = await claimAdvent(now, tabId);
+    return job ? { ok: true, job } : { ok: false, status: "busy" };
+  } catch { return { ok: false, status: "busy" }; }
+}
+
 async function openAdvent(now, day) {
   try {
     const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
@@ -327,6 +352,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     appearanceQueue = appearanceQueue.then(async () => {
       const r = await placeAdvent(Date.now(), msg.day, msg.x, msg.y);
       reply(r == null ? { ok: false } : { ok: true, pos: r.pos, locked: r.locked });
+    });
+    return true;
+  }
+  if (msg?.type === "santa-advent-force") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false, status: "tab" }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      try {
+        if (!await foregroundTab(sender.tab)) return reply({ ok: false, status: "tab" });
+        reply(await forceAdvent(Date.now(), sender.tab.id));
+      } catch { reply({ ok: false, status: "busy" }); }
     });
     return true;
   }

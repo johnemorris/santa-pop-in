@@ -226,10 +226,36 @@ test("worker hands out the advent present with an approved appearance, records o
   fakeNow = at(12, 10);
   r = await send({ type: "santa-may-show", gapMs: 0, advent: false, jingleOk: true });
   assert.equal(r.jingle, false, "not before its date");
-  // Christmas Day: Santa comes out once to wave.
+  // Gift drop-off (forced): bypasses the appearance gap and the review ask,
+  // reserves like a scheduled delivery, and a delivered day stays delivered.
+  fakeNow = at(12, 7);
+  session.santaLastShown = fakeNow; // the gap would block a normal appearance
+  local.santaReview = { after: 0, done: false }; // the review ask is due too
+  r = await send({ type: "santa-advent-force" });
+  assert.equal(r.ok, true, "the user asked for the gift, not a random appearance");
+  assert.equal(r.job.day, 7);
+  assert.equal(local.santaAdvent?.shown?.[7], undefined, "forcing reserves; placement still commits");
+  assert.equal(local.santaReview.done, false, "forcing does not spend the review ask");
+  r = await send({ type: "santa-advent-force" });
+  assert.deepEqual([r.ok, r.status], [false, "busy"], "one delivery at a time");
+  assert.equal((await send({ type: "santa-advent-delivered", day: 7, token: (await send({ type: "santa-advent-force" })).job?.token })).ok, false, "a busy reply carries no token to commit with");
+  r = await send({ type: "santa-advent-release", token: session.santaDelivery.token });
+  assert.equal(r.ok, true);
+  r = await send({ type: "santa-advent-force" });
+  assert.equal(r.ok, true, "an interrupted forced delivery can be forced again");
+  assert.equal((await send({ type: "santa-advent-delivered", day: 7, token: r.job.token })).ok, true);
+  assert.equal(local.santaAdvent.shown[7], fakeNow);
+  r = await send({ type: "santa-advent-force" });
+  assert.deepEqual([r.ok, r.status], [false, "delivered"], "already dropped off: disabled until tomorrow");
+  assert.equal((await send({ type: "santa-advent-force" }, { frameId: 0 })).ok, false, "only page tabs");
+  local.santaReview = { after: 0, done: true };
+
+  // Christmas Day: Santa comes out once to wave, and the button forces that wave.
   fakeNow = at(12, 25);
-  r = await send({ type: "santa-may-show", gapMs: 0, advent: true });
-  assert.deepEqual([r.advent.day, r.advent.wave], [25, true]);
+  r = await send({ type: "santa-advent-force" });
+  assert.deepEqual([r.ok, r.job.day, r.job.wave], [true, 25, true]);
+  r = await send({ type: "santa-advent-force" });
+  assert.deepEqual([r.ok, r.status], [false, "done"], "he waves once");
   r = await send({ type: "santa-may-show", gapMs: 0, advent: true });
   assert.equal(r.advent, null);
 });

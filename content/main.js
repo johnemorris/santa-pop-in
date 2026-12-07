@@ -188,6 +188,13 @@ function summonAct(msg, reply) {
   if (msg.act === "blower") { if (!Snow.hasPile()) Snow.seed(); onPileClick(null); }
   else if (msg.act === "cane") { ensureStage(); dropCane(rand(window.innerWidth * .25, window.innerWidth * .75), rand(60,140)); }
   else if (msg.act === "advent" && advent()) { advent().summon(); run("advent"); }
+  else if (msg.act === "gift" && advent()) {
+    advent().forceDelivery().then((r) => {
+      if (r?.ok) { run("advent"); reply({ ok: true }); }
+      else reply({ ok: false, gift: r?.status || "busy", message: r?.message || "Santa can't drop off today's gift right now." });
+    }).catch(() => reply({ ok: false, message: "Santa can't drop off today's gift right now." }));
+    return;
+  }
   else if (Object.hasOwn(ACTS, msg.act)) run(msg.act);
   reply({ ok: true });
 }

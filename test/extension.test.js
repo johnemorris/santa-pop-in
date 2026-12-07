@@ -301,6 +301,80 @@ test("popup.js page banner: stale tab offers reload, browser page explains up fr
   assert.equal(blocked.tryBtn.disabled, true);
 });
 
+test("popup.js gift drop-off button: forces today's delivery, disabled once delivered", async () => {
+  const fakeNow = new Date(2026, 11, 7, 10).getTime();
+  class FakeDate extends Date {
+    constructor(...a) { super(...(a.length ? a : [fakeNow])); }
+    static now() { return fakeNow; }
+  }
+  async function popupWith({ adventState = null, adventOn = true, giftReply = { ok: true } } = {}) {
+    const elements = new Map();
+    const makeEl = (id, extra = {}) => {
+      const classes = new Set(); const listeners = {};
+      const el = { id, value: "", textContent: "", checked: false, disabled: false, hidden: false, inert: false, href: "", title: "", dataset: {},
+        parentElement: { classList: { toggle: () => {} } },
+        classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : f ? classes.add(c) : classes.delete(c)), contains: (c) => classes.has(c) },
+        addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); }, setAttribute() {}, dispatch: (ev) => (listeners[ev] || []).forEach((fn) => fn({ target: el, preventDefault() {} })), ...extra };
+      elements.set(`#${id}`, el); return el;
+    };
+    for (const id of ["enabled", "freq", "freqText", "body", "sound", "countdown", "pauseSiteBtn", "snoozeBtn", "pauseNote", "caneStat", "lightOpts", "lightStyle", "lightMode", "tryMsg", "tipLink", "brandLink", "reviewLink", "pageBanner", "pageBannerText", "reloadTabBtn"]) makeEl(id);
+    const giftBtn = makeEl("giftDropBtn", { dataset: { try: "gift" } });
+    const sent = [];
+    let closed = false;
+    const ctx = {
+      Date: FakeDate,
+      document: { querySelector: (sel) => elements.get(sel), querySelectorAll: (sel) => (sel === "[data-try]" ? [giftBtn] : []) },
+      window: { close: () => { closed = true; } }, URL, setTimeout,
+      chrome: {
+        tabs: {
+          query: async () => [{ id: 7, url: "https://example.com/page" }],
+          create: async () => {},
+          sendMessage: (_id, msg, cb) => { sent.push(msg); cb(msg.type === "santa-ping" ? { ok: true } : giftReply); },
+          reload: async () => {},
+        },
+        storage: {
+          sync: { get: (_d, cb) => cb({ santaEnabled: true, santaActs: { advent: adventOn } }), set: () => {} },
+          local: { get: (_d, cb) => cb({ santaAdvent: adventState }) },
+          onChanged: { addListener: () => {} },
+        },
+        runtime: {},
+      },
+    };
+    vm.createContext(ctx);
+    vm.runInContext(read("settings.js"), ctx);
+    vm.runInContext(read("popup.js"), ctx);
+    await new Promise((r) => setTimeout(r, 30));
+    return { elements, giftBtn, sent, closed: () => closed };
+  }
+
+  // Not yet delivered today: enabled, and clicking forces the real drop-off.
+  const ready = await popupWith();
+  assert.equal(ready.giftBtn.disabled, false);
+  assert.equal(ready.giftBtn.textContent, "Gift drop-off");
+  ready.giftBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(ready.sent.filter((m) => m.type === "santa-summon").map((m) => m.act), ["gift"]);
+  assert.equal(ready.closed(), true, "Santa is on his way: the popup closes");
+
+  // Already delivered today: disabled until tomorrow.
+  const done = await popupWith({ adventState: { v: 1, year: 2026, opened: {}, hung: {}, pos: {}, shown: { 7: fakeNow }, waved: 0 } });
+  assert.equal(done.giftBtn.disabled, true);
+  assert.equal(done.giftBtn.textContent, "Gift delivered");
+
+  // Advent switched off: disabled with the reason on the button.
+  const off = await popupWith({ adventOn: false });
+  assert.equal(off.giftBtn.disabled, true);
+  assert.match(off.giftBtn.title, /Turn on the Advent calendar/);
+
+  // The tab says the gift is already there (state raced): the popup explains
+  // instead of closing.
+  const raced = await popupWith({ giftReply: { ok: false, gift: "delivered", message: "Today's gift is already under the tree." } });
+  raced.giftBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(raced.closed(), false);
+  assert.match(raced.elements.get("#tryMsg").textContent, /already under the tree/);
+});
+
 test("content scripts lifecycle: stopAll during blower, hover translucency, cloud single-click, and cane-pop decor stability", async () => {
   const animations = [];
   const docListeners = {};
