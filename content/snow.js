@@ -108,9 +108,11 @@ function flakeSprites() {
   return flakeSpriteCache;
 }
 
-// Most flakes falling at once, across every cloud. Past this, new flakes wait
-// for old ones to land, bounding the simulation even with three clouds.
-const MAX_FLAKES = 700;
+// Most flakes falling at once, across every cloud. At the cap, the lowest
+// flakes settle into the pile early to make room, so emission never pauses
+// (a pause reads as a gap band under the clouds) while the simulation stays
+// bounded even with three clouds.
+const MAX_FLAKES = 1100;
 
 const Snow = (() => {
   const COL = 4; // px per height column
@@ -320,11 +322,20 @@ const Snow = (() => {
       if (!s || s.x1 < 0 || s.x0 > W) continue;
       let n = em.rate * dt;
       while (n > 0) {
-        if (Math.random() < n && flakes.length < MAX_FLAKES) {
+        if (Math.random() < n) {
+          if (flakes.length >= MAX_FLAKES) {
+            // At the cap: settle the lowest flake into the pile now (it was
+            // about to land anyway) so the stream from the clouds never gaps.
+            let low = 0;
+            for (let i = 1; i < flakes.length; i++) if (flakes[i].y > flakes[low].y) low = i;
+            const gone = flakes[low];
+            if (!gone.evap && gone.x >= 0 && gone.x <= W) deposit(gone.x, gone.r * 1.1 * weight(gone.x));
+            flakes.splice(low, 1);
+          }
           const kind = pickFlakeKind(em.heavy);
           flakes.push({
             x: rand(s.x0, s.x1), y: s.y, sy: s.y, r: kind === 4 ? rand(1.6, 3.2) : rand(1.3, 3), a: rand(0.8, 1),
-            vy: kind === 4 ? rand(38, 62) : rand(30, 55), phase: Math.random() * 6.28, sway: rand(14, 30),
+            vy: kind === 4 ? rand(48, 78) : rand(30, 55), phase: Math.random() * 6.28, sway: rand(14, 30),
             drift: rand(-14, 14), flutter: rand(1.1, 1.9),
             rot: Math.random() * Math.PI, spin: kind === 4 ? rand(-0.4, 0.4) : rand(-1.2, 1.2), kind,
           });
@@ -333,9 +344,11 @@ const Snow = (() => {
       }
     }
 
-    // A gentle breeze that wanders back and forth, so flakes fan out as they fall.
+    // A slight shifting wind: layered wander with a slow gust envelope, so
+    // the fall fans out, calms, and now and then leans haphazardly sideways.
     const t = now / 1000;
-    const breeze = 13 * Math.sin(t * 0.37) + 8 * Math.sin(t * 0.13 + 1.3);
+    const gustEnv = Math.max(0.15, 0.55 + 0.45 * Math.sin(t * 0.043 + 0.8) + 0.25 * Math.sin(t * 0.011));
+    const breeze = gustEnv * (13 * Math.sin(t * 0.37) + 9 * Math.sin(t * 0.83 + 1.3) + 6 * Math.sin(t * 1.7 + 4.0));
     Ledges.frame(emitters.length > 0);
 
     for (let i = flakes.length - 1; i >= 0; i--) {
@@ -349,7 +362,7 @@ const Snow = (() => {
       f.rot += f.spin * dt;
       const py = f.y;
       f.y += f.vy * dt;
-      f.x += (Math.sin(f.phase) * f.sway + (f.drift || 0) + breeze) * dt;
+      f.x += (Math.sin(f.phase) * f.sway + Math.sin(f.phase * 2.3 + t * 0.9) * 5 + (f.drift || 0) + breeze) * dt;
       if (!f.evap && Ledges.catchFlake(f, py)) { flakes.splice(i, 1); continue; }
       if (f.y >= H - heightAt(f.x) - f.r) {
         if (!f.evap && f.x >= 0 && f.x <= W) deposit(f.x, f.r * 1.1 * weight(f.x));

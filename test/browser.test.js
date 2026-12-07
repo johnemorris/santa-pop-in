@@ -715,7 +715,7 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await world('for(let i=0;i<2;i++)root.querySelector(".actor.click").click()');await page.waitForTimeout(450);assert.equal(await page.locator('.companion').count(),0);
       await world('for(let i=0;i<2;i++)root.querySelector(".actor.click").click()');await page.waitForTimeout(450);assert.equal(await page.locator('.companion').count(),1);
       await page.waitForTimeout(7200);assert.equal(await page.locator('.companion').count(),2);
-      s=await snowSnapshot();assert.equal(s.emitters,3);assert.ok(s.flakes>0&&s.flakes<=700);assert.deepEqual([...s.kinds].sort(),[0,1,2,3,4]);
+      s=await snowSnapshot();assert.equal(s.emitters,3);assert.ok(s.flakes>0&&s.flakes<=1100);assert.deepEqual([...s.kinds].sort(),[0,1,2,3,4]);
       const bright=v=>Number(v.match(/brightness\(([\d.]+)\)/)[1]);
       const tones=await world('[...root.querySelector(".actor.click").children].map(e=>getComputedStyle(e.classList.contains("companion")?e.firstElementChild:e).filter)');
       assert.ok(bright(tones[0])<bright(tones[1])&&bright(tones[1])<bright(tones[2]));
