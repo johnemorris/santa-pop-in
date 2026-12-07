@@ -56,7 +56,7 @@ async function actPeek(signal) {
 
 async function actWalk(signal) {
   const W = window.innerWidth;
-  const width = Math.round(120 * sizeScale() * rand(0.9, 1.15));
+  const width = Math.round(140 * sizeScale() * rand(0.95, 1.1));
   const ltr = Math.random() < 0.5;
 
   const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(W / 2) * 0.5}px;` });

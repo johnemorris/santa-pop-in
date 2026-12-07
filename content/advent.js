@@ -950,8 +950,8 @@ const Advent = (() => {
     if (opening) return; // re-laid out when the present being opened is gone
     // Rebuild the pile, but never clear a box an elf is carrying: its node is mid-lift.
     for (const [d, p] of [...pile]) if (!p.carrying) { removeP(p); pile.delete(d); }
-    updateSign(days.length);
     if (!days.length) {
+      updateSign(0);
       lastShown = new Set();
       if (Object.keys(pileSpots).length) { pileSpots = {}; persistPileSpots(pileSpots); }
       return;
@@ -971,6 +971,9 @@ const Advent = (() => {
       }
     }
     lastShown = new Set(items.map((it) => it.day));
+    // The sign is positioned beside the pile, so it is measured only once the
+    // pile is placed again — measuring mid-rebuild shifted it during delivery.
+    updateSign(days.length);
   }
 
   function placePresent(it, t, ground, drop) {
@@ -1048,7 +1051,7 @@ const Advent = (() => {
     renderPile();
     const sc = sizeScale();
     const W = window.innerWidth;
-    const width = Math.round(120 * sc);
+    const width = Math.round(150 * sc); // a head taller than the elves he passes
     const { cx } = frontSpot(job.day);
     // Delivery Santa walks in front of the tree (z 30): he enters from the
     // left edge, sets the present down at its spot, then exits to the right.
@@ -1122,7 +1125,7 @@ const Advent = (() => {
   async function christmasWave(signal) {
     const sc = sizeScale();
     const W = window.innerWidth;
-    const width = Math.round(120 * sc);
+    const width = Math.round(150 * sc);
     const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(W * 0.6) * 0.5}px;z-index:31;` });
     addShadow(actor);
     const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
@@ -1528,6 +1531,10 @@ const Advent = (() => {
     const t = treeBox();
     let minLeft = Infinity;
     for (const p of pile.values()) {
+      // Placement, not the live rect: entrance/drop animations transform the
+      // node for a few hundred ms, and the sign must not chase them.
+      const l = parseFloat(p.node.style.left);
+      if (Number.isFinite(l)) { minLeft = Math.min(minLeft, l); continue; }
       const r = p.node.firstElementChild?.getBoundingClientRect();
       if (r?.width) minLeft = Math.min(minLeft, r.left);
     }
