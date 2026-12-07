@@ -169,6 +169,9 @@ test("popup.js inert state, pause/snooze controls, and settings persistence", as
   const lightStyle = makeEl("lightStyle");
   const lightMode = makeEl("lightMode");
   const tryMsg = makeEl("tryMsg");
+  const pageBanner = makeEl("pageBanner");
+  const pageBannerText = makeEl("pageBannerText");
+  const reloadTabBtn = makeEl("reloadTabBtn");
   const tipLink = makeEl("tipLink");
   const brandLink = makeEl("brandLink");
   const reviewLink = makeEl("reviewLink");
@@ -197,6 +200,7 @@ test("popup.js inert state, pause/snooze controls, and settings persistence", as
         query: async () => [{ id: 1, url: "https://example.com/page" }],
         create: async (opts) => { createdTabs.push(opts); },
         sendMessage: (_id, _msg, cb) => cb({ ok: true }),
+        reload: async () => {},
       },
       storage: {
         sync: {
@@ -239,6 +243,62 @@ test("popup.js inert state, pause/snooze controls, and settings persistence", as
   assert.equal(createdTabs.length,1,"Rapid popup review clicks open exactly one tab");
   assert.equal(createdTabs[0].active,true);
   assert.equal(createdTabs[0].url,"https://chromewebstore.google.com/detail/gakhblepkjfbehjcmddijolcmhhjdaoh/reviews");
+  // Reachable page (ping answered): no banner shown.
+  assert.equal(pageBanner.hidden, true);
+});
+
+test("popup.js page banner: stale tab offers reload, browser page explains up front", async () => {
+  async function popupWith({ url, pingOk }) {
+    const elements = new Map();
+    const makeEl = (id, extra = {}) => {
+      const classes = new Set(); const listeners = {};
+      const el = { id, value: "", textContent: "", checked: false, disabled: false, hidden: false, inert: false, href: "", title: "", dataset: {},
+        parentElement: { classList: { toggle: () => {} } },
+        classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : f ? classes.add(c) : classes.delete(c)), contains: (c) => classes.has(c) },
+        addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); }, setAttribute() {}, dispatch: (ev) => (listeners[ev] || []).forEach((fn) => fn({ target: el, preventDefault() {} })), ...extra };
+      elements.set(`#${id}`, el); return el;
+    };
+    for (const id of ["enabled", "freq", "freqText", "body", "sound", "countdown", "pauseSiteBtn", "snoozeBtn", "pauseNote", "caneStat", "lightOpts", "lightStyle", "lightMode", "tryMsg", "tipLink", "brandLink", "reviewLink", "pageBanner", "pageBannerText", "reloadTabBtn"]) makeEl(id);
+    const tryBtn = makeEl("try-walk", { dataset: { try: "walk" } });
+    const reloaded = [];
+    const runtime = {};
+    const ctx = {
+      document: { querySelector: (sel) => elements.get(sel), querySelectorAll: (sel) => (sel === "[data-try]" ? [tryBtn] : []) },
+      window: { close: () => {} }, URL, setTimeout,
+      chrome: {
+        tabs: {
+          query: async () => [{ id: 7, url }],
+          create: async () => {},
+          sendMessage: (_id, _msg, cb) => { runtime.lastError = pingOk ? undefined : { message: "Receiving end does not exist" }; cb(pingOk ? { ok: true } : undefined); },
+          reload: async (id) => { reloaded.push(id); },
+        },
+        storage: { sync: { get: (_d, cb) => cb({ santaEnabled: true }), set: () => {} }, onChanged: { addListener: () => {} } },
+        runtime,
+      },
+    };
+    vm.createContext(ctx);
+    vm.runInContext(read("settings.js"), ctx);
+    vm.runInContext(read("popup.js"), ctx);
+    await new Promise((r) => setTimeout(r, 30));
+    return { elements, tryBtn, reloaded, runtime };
+  }
+
+  // Stale tab (http page, ping unanswered): banner up front, reload offered, Try disabled.
+  const stale = await popupWith({ url: "https://example.com/page", pingOk: false });
+  assert.equal(stale.elements.get("#pageBanner").hidden, false);
+  assert.match(stale.elements.get("#pageBannerText").textContent, /isn't on this tab yet/);
+  assert.equal(stale.elements.get("#reloadTabBtn").hidden, false);
+  assert.equal(stale.tryBtn.disabled, true);
+  stale.elements.get("#reloadTabBtn").dispatch("click");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(stale.reloaded, [7]);
+
+  // Browser page (chrome://newtab): can't-run wording immediately, no reload offer.
+  const blocked = await popupWith({ url: "chrome://newtab/", pingOk: false });
+  assert.equal(blocked.elements.get("#pageBanner").hidden, false);
+  assert.match(blocked.elements.get("#pageBannerText").textContent, /can't run on this page/);
+  assert.equal(blocked.elements.get("#reloadTabBtn").hidden, true);
+  assert.equal(blocked.tryBtn.disabled, true);
 });
 
 test("content scripts lifecycle: stopAll during blower, hover translucency, cloud single-click, and cane-pop decor stability", async () => {

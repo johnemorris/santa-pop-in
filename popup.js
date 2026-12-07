@@ -137,8 +137,60 @@ function paint(data) {
 
 renderCountdown();
 
-// Detect current tab hostname for per-site pause.
+// Detect current tab hostname for per-site pause, and whether Santa can
+// run on this page at all. The banner shows up front — before anyone
+// clicks a Try button and wonders why nothing happened.
+const pageBanner = $("#pageBanner");
+const pageBannerText = $("#pageBannerText");
+const reloadTabBtn = $("#reloadTabBtn");
+const tryButtons = [...document.querySelectorAll("[data-try]")];
+let activeTabId = null;
+
+function setTryEnabled(on) {
+  tryButtons.forEach((b) => {
+    b.disabled = !on;
+    b.title = on ? "" : "Santa can't run on this page";
+  });
+}
+function showPageBanner(text, { reload = false } = {}) {
+  if (!pageBanner) return;
+  pageBannerText.textContent = text;
+  reloadTabBtn.hidden = !reload;
+  reloadTabBtn.disabled = false;
+  pageBanner.hidden = false;
+  setTryEnabled(false);
+}
+function hidePageBanner() {
+  if (pageBanner) pageBanner.hidden = true;
+  setTryEnabled(true);
+}
+function pingSanta(tabId) {
+  return new Promise((resolve) => {
+    chrome.tabs.sendMessage(tabId, { type: "santa-ping" }, (resp) => {
+      resolve(!chrome.runtime.lastError && Boolean(resp?.ok));
+    });
+  });
+}
+async function checkPageReachability(tab) {
+  const url = tab?.url || "";
+  const storePage = /chromewebstore\.google\.com|chrome\.google\.com\/webstore/i.test(url);
+  if ((url && !/^https?:/i.test(url)) || storePage) {
+    showPageBanner("🎅 Santa can't run on this page — Chrome keeps extensions out of browser pages like this one. Open any regular website and he'll pop right in.");
+    return;
+  }
+  if (await pingSanta(tab.id)) {
+    hidePageBanner();
+    return;
+  }
+  // No answer: either the tab predates the update (reload fixes it) or the
+  // URL is one Chrome hides from us. Offer the reload; if Santa still
+  // doesn't answer afterwards, the reload handler switches to the
+  // can't-run-here wording.
+  showPageBanner("🎅 Santa isn't on this tab yet — it was open before he updated. Reload the tab and he'll appear.", { reload: true });
+}
+
 chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+  activeTabId = tab?.id ?? null;
   try {
     if (tab?.url && /^https?:/i.test(tab.url)) {
       activeHost = new URL(tab.url).hostname.toLowerCase();
@@ -147,7 +199,30 @@ chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
     activeHost = "";
   }
   renderPauseState();
+  if (tab?.id) checkPageReachability(tab);
 }).catch(() => {});
+
+reloadTabBtn?.addEventListener("click", async () => {
+  if (!activeTabId) return;
+  reloadTabBtn.disabled = true;
+  reloadTabBtn.textContent = "Reloading…";
+  try {
+    await chrome.tabs.reload(activeTabId);
+  } catch {
+    reloadTabBtn.disabled = false;
+    reloadTabBtn.textContent = "Reload this tab";
+    return;
+  }
+  for (let i = 0; i < 8; i++) {
+    await new Promise((r) => setTimeout(r, 700));
+    if (await pingSanta(activeTabId)) {
+      hidePageBanner();
+      $("#tryMsg").textContent = "Santa's back on this page — try a button!";
+      return;
+    }
+  }
+  showPageBanner("🎅 Santa can't run on this page — Chrome keeps extensions out of browser pages like this one. Open any regular website and he'll pop right in.");
+});
 
 chrome.storage.sync.get(null, (data) => {
   if (chrome.runtime.lastError) {
@@ -253,6 +328,7 @@ document.querySelectorAll("[data-try]").forEach((btn) =>
     chrome.tabs.sendMessage(tab.id, { type: "santa-summon", act: btn.dataset.try }, (resp) => {
       if (chrome.runtime.lastError) {
         msg.textContent = "Santa can't visit this page. Try a regular website (reload it if it was open before the update).";
+        checkPageReachability(tab);
       } else if (resp && resp.paused) {
         msg.textContent = "Santa is paused or snoozing right now. Resume first to try!";
       } else {

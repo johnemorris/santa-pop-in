@@ -192,6 +192,7 @@ function summonAct(msg, reply) {
   reply({ ok: true });
 }
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg?.type === "santa-ping") { reply({ ok: true, active: isActiveHere() }); return; }
   if (msg?.type === "santa-activity") { applyActivity(msg); reply({ ok: true }); return; }
   if (msg?.type !== "santa-summon") return;
   // A popup/worker preview may arrive before the tab's first ownership snapshot.
