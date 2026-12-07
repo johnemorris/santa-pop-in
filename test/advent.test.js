@@ -524,9 +524,12 @@ test("advent tree is its own element in front of everything, never the decor tre
   assert.match(decor, /trees = \[createTree\("l"\), createTree\("r"\)\]/, "both decor trees always draw with Trees on");
   const z = (sel) => Number(new RegExp(`${sel.replace(/[.]/g, "\\.")} \\{[^}]*z-index: (\\d+)`).exec(stage)?.[1]);
   const tree = z(".advent-tree");
-  for (const other of [".actor", ".decor", "canvas.snow", ".elfbox", ".speech", ".glitter", ".cane-actor", ".note"]) {
+  for (const other of [".actor", ".decor", "canvas.snow", ".elfbox", ".glitter", ".cane-actor", ".note"]) {
     assert.ok(tree > z(other), `advent tree (${tree}) in front of ${other} (${z(other)})`);
   }
+  // Speech bubbles are the one exception: Santa's words stay readable in
+  // front of the tree (the delivery bubble used to hide behind it).
+  assert.ok(z(".speech") > tree, `speech (${z(".speech")}) in front of advent tree (${tree})`);
   assert.match(stage, /\.advent-tree \{[^}]*pointer-events: none/, "the tree never catches a click");
   assert.match(stage, /\.advent-tree\.faded \{ opacity: \.16/, "hover fade matches the decor trees");
   assert.doesNotMatch(advent, /setTimeout\(finish, 30000\)/, "no auto-hang");

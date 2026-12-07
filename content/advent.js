@@ -1541,8 +1541,11 @@ const Advent = (() => {
     const sprite = Ledges.carrierSprite(borrowed.who, hgt);
     sprite.face.style.setProperty("--beat", `${Ledges.beatFor(150, hgt, borrowed.who)}s`);
     const { box, face, wid, nearArm, farArm } = sprite;
-    nearArm.style.transform = "rotate(150deg)";
-    farArm.style.transform = "rotate(165deg)";
+    // Bringing the sign in: arms reach back onto it the whole way. Taking it
+    // away: arms swing naturally forward on the walk in, then reach back to
+    // grab the sign once he turns.
+    nearArm.style.transform = away ? "rotate(25deg)" : "rotate(150deg)";
+    farArm.style.transform = away ? "rotate(40deg)" : "rotate(165deg)";
     box.style.left = "0px";
     box.style.top = `${Math.round(window.innerHeight - b.bottom - hgt + 2)}px`;
     const off = -wid - b.W - 30; // fully off the left edge
@@ -1578,7 +1581,9 @@ const Advent = (() => {
         face.style.transform = "scaleX(-1)";
         const at = stand - wid * 0.52;
         box.animate([{ transform: `translateX(${at}px)` }], { duration: 1, fill: "forwards" });
-        await sleep(200, signal);
+        nearArm.animate([{ transform: "rotate(25deg)" }, { transform: "rotate(150deg)" }], { duration: 300, easing: "ease-out", fill: "forwards" });
+        farArm.animate([{ transform: "rotate(40deg)" }, { transform: "rotate(165deg)" }], { duration: 300, easing: "ease-out", fill: "forwards" });
+        await sleep(320, signal);
         if (signal.aborted) return;
         box.classList.remove("still");
         const d = at - off;

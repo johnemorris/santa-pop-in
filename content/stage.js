@@ -154,7 +154,7 @@ const CSS = `
     0%, 100% { transform: translate(0%, -2%) rotate(-18deg); }
     50%      { transform: translate(-4%, 1%) rotate(38deg); }
   }
-  .speech { position: fixed; pointer-events: none; z-index: 5; max-width: 190px;
+  .speech { position: fixed; pointer-events: none; z-index: 45; max-width: 190px;
             font: 700 12px/1.25 system-ui, -apple-system, sans-serif; color: #1e293b;
             background: #ffffff; border: 1.5px solid #fca5a5; border-radius: 12px;
             padding: 6px 10px; box-shadow: 0 6px 18px rgba(15,23,42,.16);
