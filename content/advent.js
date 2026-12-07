@@ -892,6 +892,10 @@ const Advent = (() => {
   }
   function checkHover() {
     hoverRaf = 0;
+    if (sign?.node?.isConnected && !sign.going) {
+      const r = sign.node.getBoundingClientRect();
+      sign.node.classList.toggle("faded", mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom);
+    }
     if (!treeWrap) return;
     const fade = !dragging && overCone(mx, my) && !covers(mx, my);
     treeWrap.classList.toggle("faded", fade);
@@ -1488,8 +1492,9 @@ const Advent = (() => {
   // ------- the magic sign: a one-time offer. The first time more than 5 presents wait, an elf
   // drags a small wooden sign out beside the pile (to its left, all on screen, never over a
   // present): "Push to magically open all gifts". That first display stamps state.signShown and
-  // the sign never comes out again, pushed or ignored. It goes (dragged away) once it is used or
-  // 5 or fewer are left. Elves off: it fades. A Try-it preview shows it without stamping.
+  // the sign never comes out again, pushed or declined ("No thanks" sends it away for good).
+  // It goes (dragged away) once it is used, declined, or 5 or fewer are left; hovering steps
+  // its board back like the tree. Elves off: it fades. A Try-it preview shows it without stamping.
   function signBox() {
     const t = treeBox();
     let minLeft = Infinity;
@@ -1520,15 +1525,19 @@ const Advent = (() => {
     const b = signBox();
     const node = el("div", { className: "advent-sign" });
     node.style.cssText = `left:${b.left}px;bottom:${b.bottom}px;width:${b.W}px;height:${b.H}px;`;
-    node.innerHTML = signSVG() + `<div class="as-text"></div><button class="as-btn" type="button"></button>`;
-    const text = node.querySelector(".as-text"), btn = node.querySelector(".as-btn");
+    node.innerHTML = signSVG() + `<div class="as-text"></div><button class="as-btn" type="button"></button><button class="as-no" type="button"></button>`;
+    const text = node.querySelector(".as-text"), btn = node.querySelector(".as-btn"), noBtn = node.querySelector(".as-no");
     text.textContent = "Push to magically open all gifts";
     text.style.cssText = `top:${Math.round(b.H * 0.13)}px;font-size:${(b.W * 0.074).toFixed(1)}px;`;
     btn.textContent = "Push";
     btn.style.cssText = `top:${Math.round(b.H * 0.42)}px;font-size:${(b.W * 0.085).toFixed(1)}px;padding:${Math.round(b.W * 0.018)}px ${Math.round(b.W * 0.12)}px;`;
     btn.title = "Open every present under the tree";
     btn.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); openAll(); });
-    return { node, btn, box: b, ready: false, going: false };
+    noBtn.textContent = "No thanks";
+    noBtn.style.cssText = `top:${Math.round(b.H * 0.66)}px;font-size:${(b.W * 0.066).toFixed(1)}px;padding:${Math.round(b.W * 0.012)}px ${Math.round(b.W * 0.09)}px;`;
+    noBtn.title = "Keep opening presents one at a time";
+    noBtn.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); dropSign(true); });
+    return { node, btn, noBtn, box: b, ready: false, going: false };
   }
   // An elf drags the sign along the ground: in from the left edge (dx < 0: the sign starts that
   // far to the left), or away off the left edge. The elf walks ahead with the sign trailing.
@@ -1632,6 +1641,7 @@ const Advent = (() => {
     if (!animated) { sign = null; sg.node.remove(); return; }
     sg.going = true;
     sg.btn.disabled = true;
+    if (sg.noBtn) sg.noBtn.disabled = true;
     try {
       if (signByElf()) await elfDragSign(sg, true);
       else if (!reduced()) await sg.node.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, fill: "forwards" }).finished;

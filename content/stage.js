@@ -318,6 +318,16 @@ const CSS = `
   .advent-sign .as-btn:active { transform: translateX(-50%) translateY(2px); box-shadow: 0 0 0 #6b4006; }
   .advent-sign .as-btn:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
   .advent-sign .as-btn:disabled { cursor: default; filter: saturate(.6); }
+  .advent-sign .as-no { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: auto; cursor: pointer;
+                         font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-weight: 700; color: #fff6dc;
+                         background: rgba(74,42,16,.55); border: 1.5px solid rgba(255,246,220,.65); border-radius: 999px; padding: 0; white-space: nowrap; }
+  .advent-sign .as-no:hover { background: rgba(74,42,16,.8); }
+  .advent-sign .as-no:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
+  .advent-sign .as-no:disabled { cursor: default; opacity: .6; }
+  /* Hovering the sign steps its board back (like the tree) so the pile and page show through;
+     the buttons stay solid so Push / No thanks remain easy to hit. */
+  .advent-sign svg, .advent-sign .as-text { transition: opacity .25s ease; }
+  .advent-sign.faded svg, .advent-sign.faded .as-text { opacity: .16; }
   .tree-far { position: fixed; bottom: 24px; height: min(140px, 18vh); opacity: .5;
               filter: blur(.5px) saturate(.6) brightness(1.1); pointer-events: none;
               transition: opacity .3s ease, filter .3s ease; }
