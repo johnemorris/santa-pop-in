@@ -496,19 +496,22 @@ function ropeSVG(height) {
   </svg>`;
 }
 
-// The original peppermint rope, restored — with a hook curled at the
-// bottom for Santa to sit on. Seat of the hook: viewBox (28, 170).
+// The original candy-cane rope turned into an upside-down candy cane:
+// a long shaft from the top edge curling into a J at the bottom. Santa
+// sits in the crook of the J, holding the shaft. Seat: viewBox (29, 174),
+// shaft at x=46.
 function hangCaneSVG(height) {
   const id = `hc${++ropeSeq}`;
-  return `<svg width="${Math.round(height * 60 / 200)}" height="${height}" viewBox="0 0 60 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  const d = "M48,-4 L48,140 A42,42 0 1 0 6,98";
+  return `<svg width="${Math.round(height * 84 / 212)}" height="${height}" viewBox="0 0 84 212" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <defs>
       <pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
         <rect width="10" height="10" fill="#ffffff"/>
         <rect width="5" height="10" fill="#d62828"/>
       </pattern>
     </defs>
-    <path d="M38,-4 L38,150 A20,20 0 1 0 18,130" fill="none" stroke="#aeb9cc" stroke-width="18" stroke-linecap="round"/>
-    <path d="M38,-4 L38,150 A20,20 0 1 0 18,130" fill="none" stroke="url(#${id})" stroke-width="14" stroke-linecap="round"/>
+    <path d="${d}" fill="none" stroke="#aeb9cc" stroke-width="19" stroke-linecap="round"/>
+    <path d="${d}" fill="none" stroke="url(#${id})" stroke-width="15" stroke-linecap="round"/>
   </svg>`;
 }
 
@@ -540,7 +543,7 @@ async function actDrop(signal) {
   const sc = sizeScale();
   const W = window.innerWidth;
   const santaW = Math.round(115 * sc);
-  const caneH = Math.round(200 * sc);
+  const caneH = Math.round(210 * sc);
   const rigH = Math.round(santaW * 305 / 260);
   const xPos = rand(Math.max(24, W * 0.14), Math.max(40, W * 0.86 - santaW));
 
@@ -552,13 +555,30 @@ async function actDrop(signal) {
   const swinger = el("div", { className: "sway", style: `position:relative;width:${santaW}px;` }, actor);
   const cane = el("div", { style: "position:absolute;left:50%;top:0;transform:translateX(-50%);z-index:0;filter:drop-shadow(0 3px 4px rgba(60,30,30,.18));" }, swinger);
   cane.innerHTML = hangCaneSVG(caneH);
-  // Seat Santa on the hook at the rope's bottom: his seat line (72% of
-  // the rig) rests in the hook's curve.
-  const seatY = Math.round(caneH * 170 / 200);
+  // Seat Santa in the crook of the J: his seat line (72% of the rig)
+  // rests in the curve, shifted so the shaft rises in front of his chest.
+  const seatY = Math.round(caneH * 182 / 212);
   const body = createRiggedSprite(url("images/santa-walk.webp"), santaW, "rig-hang", "", swinger);
   body.style.position = "relative";
   body.style.zIndex = "1";
-  body.style.marginTop = `${seatY - Math.round(rigH * 0.72)}px`;
+  // Padding, not margin: a rig margin collapses through the swinger and
+  // drags the cane and arms down with it.
+  swinger.style.paddingTop = `${seatY - Math.round(rigH * 0.72)}px`;
+  body.style.marginLeft = `${Math.round(-14 * sc)}px`;
+  // Both hands holding the shaft: arms from his shoulders up to grips
+  // stacked on the cane in front of his chest.
+  const shaftX = Math.round(santaW * 0.67);
+  const arms = el("div", { className: "carry-arm", style: `left:${Math.round(-14 * sc)}px;top:${seatY - Math.round(rigH * 0.72)}px;width:${santaW}px;height:${rigH}px;z-index:2;` }, swinger);
+  const g1 = { x: shaftX, y: Math.round(rigH * 0.34) };
+  const g2 = { x: shaftX, y: Math.round(rigH * 0.44) };
+  const s1 = { x: Math.round(santaW * 0.36), y: Math.round(rigH * 0.46) };
+  const s2 = { x: Math.round(santaW * 0.7), y: Math.round(rigH * 0.48) };
+  const aw = Math.round(12 * sc);
+  arms.innerHTML = `<svg width="${santaW}" height="${rigH}" viewBox="0 0 ${santaW} ${rigH}" aria-hidden="true">`
+    + `<path d="M${s1.x},${s1.y} Q${Math.round((s1.x + g1.x) / 2)},${g1.y + Math.round(rigH * 0.05)} ${g1.x},${g1.y}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round"/>`
+    + `<path d="M${s2.x},${s2.y} Q${Math.round((s2.x + g2.x) / 2)},${g2.y + Math.round(rigH * 0.05)} ${g2.x},${g2.y}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round"/>`
+    + `<circle cx="${g1.x}" cy="${g1.y}" r="${Math.round(7 * sc)}" fill="#ffffff"/><circle cx="${g1.x}" cy="${g1.y}" r="${Math.round(5 * sc)}" fill="#f2b28c"/>`
+    + `<circle cx="${g2.x}" cy="${g2.y}" r="${Math.round(7 * sc)}" fill="#ffffff"/><circle cx="${g2.x}" cy="${g2.y}" r="${Math.round(5 * sc)}" fill="#f2b28c"/></svg>`;
 
   const hiddenY = -(caneH + rigH + 40);
   const shownY = Math.round(-10 * sc);
