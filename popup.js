@@ -226,16 +226,29 @@ async function checkPageReachability(tab) {
     showPageBanner("🎅 Santa can't run on this page — Chrome keeps extensions out of browser pages like this one. Open any regular website and he'll pop right in.");
     return;
   }
-  if (await pingSanta(tab.id)) {
-    hidePageBanner();
-    return;
+  // Santa may still be arriving (slow page, content script injecting):
+  // give him a few seconds of pings before declaring the tab stale.
+  for (let i = 0; i < 6; i++) {
+    if (await pingSanta(tab.id)) {
+      hidePageBanner();
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 500));
   }
   // No answer: either the tab predates the update (reload fixes it) or the
   // URL is one Chrome hides from us. Offer the reload; if Santa still
   // doesn't answer afterwards, the reload handler switches to the
   // can't-run-here wording.
-  showPageBanner("🎅 Santa isn't on this tab yet — it was open before he updated. Reload the tab and he'll appear.", { reload: true });
+  showPageBanner("🎅 Santa isn't on this tab yet. Reload the tab and he'll appear.", { reload: true });
 }
+
+// If the tab finishes loading while the popup is open, ask again — a
+// banner shown mid-load must not stick after Santa arrives.
+chrome.tabs.onUpdated?.addListener((tabId, info) => {
+  if (tabId === activeTabId && info.status === "complete") {
+    chrome.tabs.get(tabId).then((tab) => checkPageReachability(tab)).catch(() => {});
+  }
+});
 
 chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
   activeTabId = tab?.id ?? null;
@@ -261,7 +274,7 @@ reloadTabBtn?.addEventListener("click", async () => {
     reloadTabBtn.textContent = "Reload this tab";
     return;
   }
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 14; i++) {
     await new Promise((r) => setTimeout(r, 700));
     if (await pingSanta(activeTabId)) {
       hidePageBanner();

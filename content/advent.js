@@ -686,6 +686,7 @@ const Advent = (() => {
   let forced = null; // Try-it: { day, deliver, preview } or { wave }
   let hold = 0; // today's present is on its way with Santa: not under the tree yet
   let preview = 0; // Try-it present (not in storage), shown with the pile
+  let placedNoDrop = 0; // delivery just set this day down by hand: render it in place, no drop-in
   let flying = 0; // day whose ornament is in the user's hand (just opened): not drawn on the tree yet
   let lifting = 0; // day of a placed ornament the user picked up to move: not drawn on the tree
   let dragging = false; // an ornament is being dragged: the tree never fades meanwhile
@@ -963,7 +964,7 @@ const Advent = (() => {
     const ground = 2 + Snow.heightAt(t.pileLeft + 100 * t.u) * 0.3;
     const before = lastShown;
     for (const it of items) {
-      const p = placePresent(it, t, ground, it.day === dropDay);
+      const p = placePresent(it, t, ground, it.day === dropDay && it.day !== placedNoDrop);
       // A box that was waiting out of sight comes forward into the space, as if from behind.
       if (p && before.size && !before.has(it.day) && it.day !== dropDay && !reduced() && canAnimateHere()) {
         p.node.animate([{ opacity: 0, transform: "translate(0,-10px) scale(.86)", filter: "brightness(.7)" },
@@ -1058,24 +1059,31 @@ const Advent = (() => {
     // (Casual walks and the sleigh stay behind the tree at the actor default.)
     const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(cx) * 0.5}px;z-index:31;` });
     addShadow(actor);
-    const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
-    // He carries today's actual present in his arms: the same art the pile
-    // will show, resting on his mittens at belly height, bobbing with the
-    // waddle. At the bend he lowers it to the ground and lets go.
+    // Bagless Santa for deliveries: he can't carry the sack and the gift.
+    const body = createRiggedSprite(url("images/santa-carry.webp"), width, "rig-carry", "waddle", actor);
+    // He carries today's actual present gripped in both hands against his
+    // belly: the same art the pile will show (same tilt), his front hand
+    // over its right edge, his back arm reaching around to its left edge.
     const rigH = Math.round(width * 305 / 260);
-    let carried = null, carryDrop = 0;
+    let carried = null, carryArt = null, carryF = 0;
     if (spotIt) {
-      const f = Math.max(ADVENT_PRESENT_MIN_F, tree.u * spotIt.s);
-      const art = adventPresentSVG(job.day, { f, tilt: 0, bow: spotIt.bow, look: spotIt.look, nx: spotIt.nx || 0 });
+      carryF = Math.max(ADVENT_PRESENT_MIN_F, tree.u * spotIt.s);
+      carryArt = adventPresentSVG(job.day, { f: carryF, tilt: spotIt.tilt, bow: spotIt.bow, look: spotIt.look, nx: spotIt.nx || 0 });
       carried = el("div", { className: "carried-present" }, actor);
-      carried.innerHTML = art.svg;
-      const pw = Math.round((spotIt.look.w + 6) * f);
-      const carryBottom = Math.round(rigH * 0.3);
-      carried.style.left = `${Math.round(width * 0.52)}px`;
+      carried.innerHTML = carryArt.svg;
+      const pw = Math.round((spotIt.look.w + 6) * carryF);
+      const carryLeft = Math.round(width * 0.82 - pw + 6);
+      const carryBottom = Math.round(rigH * 0.26);
+      carried.style.left = `${carryLeft}px`;
       carried.style.bottom = `${carryBottom}px`;
-      carryDrop = Math.max(10, carryBottom - 4);
-      el("span", { className: "mitten", style: `left:-7px;` }, carried);
-      el("span", { className: "mitten", style: `left:${pw - 9}px;` }, carried);
+      // Back arm reaching around to grip the present's left edge.
+      const arm = el("div", { className: "carry-arm", style: `left:0;bottom:0;width:${width}px;height:${rigH}px;` }, actor);
+      const sx = Math.round(width * 0.3), sy = Math.round(rigH * 0.42);
+      const hx = carryLeft + 2, hy = rigH - carryBottom - Math.round(pw * 0.32);
+      arm.innerHTML = `<svg width="${width}" height="${rigH}" viewBox="0 0 ${width} ${rigH}" aria-hidden="true"><path d="M${sx},${sy} Q${Math.round((sx + hx) / 2)},${hy + Math.round(rigH * 0.08)} ${hx},${hy}" fill="none" stroke="#d62828" stroke-width="${Math.round(15 * sc)}" stroke-linecap="round"/><circle cx="${hx}" cy="${hy}" r="${Math.round(8 * sc)}" fill="#ffffff"/></svg>`;
+      // Hands gripping both edges, over the present.
+      el("span", { className: "grip", style: `left:-5px;bottom:${Math.round(pw * 0.24)}px;` }, carried);
+      el("span", { className: "grip", style: `left:${pw - 8}px;bottom:${Math.round(pw * 0.24)}px;` }, carried);
     }
     const from = -width - 10;
     const exitX = W + 10;
@@ -1092,35 +1100,51 @@ const Advent = (() => {
       if (signal.aborted) return;
       body.classList.remove("waddle");
       carried?.classList.add("setting-down");
-      // He bends to set it down: Santa folds forward while the present
-      // lowers to the ground, then he lets go and straightens up.
+      // He bends and places the present exactly on its pile spot: the
+      // carried box travels to the pile node's own rect, so when the pile
+      // renders there is no drop, no snap — it is already there.
+      let dx = 0, dy = 0;
+      if (carried && spotIt && carryArt) {
+        const ground = 2 + Snow.heightAt(tree.pileLeft + 100 * tree.u) * 0.3;
+        const rad = (spotIt.tilt * Math.PI) / 180;
+        const hw = ((spotIt.look.w / 2 + 3) * Math.cos(rad) + (spotIt.look.h + ADVENT_PILE_LIP) * Math.abs(Math.sin(rad))) * carryF;
+        const cxT = Math.max(4 + hw, Math.min(tree.vw - 4 - hw, tree.pileLeft + spotIt.cx * tree.u));
+        const nodeLeft = Math.round(cxT - carryArt.ox);
+        const nodeBottom = Math.round(ground + spotIt.y * tree.u - (carryArt.height - carryArt.oy));
+        const targetTop = window.innerHeight - nodeBottom - carryArt.height;
+        const r = carried.getBoundingClientRect();
+        dx = nodeLeft - r.left;
+        dy = targetTop - r.top;
+      }
       const bend = body.animate(
         [
           { transform: "none" },
-          { transform: "translateY(9px) rotate(-7deg) scale(1.02,.93)", offset: 0.45 },
-          { transform: "translateY(9px) rotate(-7deg) scale(1.02,.93)", offset: 0.62 },
+          { transform: "translateY(16px) rotate(-15deg) scale(1.03,.92)", offset: 0.42 },
+          { transform: "translateY(16px) rotate(-15deg) scale(1.03,.92)", offset: 0.66 },
           { transform: "none" },
         ],
-        { duration: 950, easing: "ease-in-out" }
+        { duration: 1250, easing: "ease-in-out" }
       );
       const lower = carried?.animate(
         [
-          { transform: "translateY(0) rotate(0)" },
-          { transform: `translateY(${carryDrop}px) rotate(-3deg)`, offset: 0.55 },
-          { transform: `translateY(${carryDrop}px) rotate(0)`, offset: 0.68 },
-          { transform: `translateY(${carryDrop}px)`, opacity: 0 },
+          { transform: "translate(0,0)" },
+          { transform: `translate(${dx}px,${dy}px)`, offset: 0.6 },
+          { transform: `translate(${dx}px,${dy}px)` },
         ],
-        { duration: 950, easing: "ease-in-out", fill: "forwards" }
+        { duration: 1250, easing: "ease-in-out", fill: "forwards" }
       );
       await Promise.all([played(bend, signal), lower ? played(lower, signal) : Promise.resolve()]);
-      carried?.remove();
-      carried = null;
       if (signal.aborted) return;
+      placedNoDrop = job.day; // the box is already on its spot: no drop-in
       // Render the set-down before acknowledging it. Until the worker commits,
       // this local placeholder is not a delivered/opened progress stamp.
       if (job.preview || job.token) preview = job.day;
       hold = 0;
       renderPile(job.day);
+      placedNoDrop = 0;
+      carried?.remove();
+      carried = null;
+      actor.querySelector(".carry-arm")?.remove();
       if (!job.preview && job.token) {
         const saved = await new Promise((resolve) => {
           try { chrome.runtime.sendMessage({ type: "santa-advent-delivered", day: job.day, token: job.token }, (r) => resolve(!chrome.runtime.lastError && r?.ok)); }

@@ -109,13 +109,31 @@ const CSS = `
   @keyframes kickBack  { 0%, 100% { transform: rotate(17deg); } 50% { transform: rotate(-11deg); } }
   @keyframes kickFront { 0%, 100% { transform: rotate(-13deg); } 50% { transform: rotate(19deg); } }
 
-  /* The present Santa carries on delivery: rests on his mittens, bobbing
-     in time with the waddle; the bob stops while he sets it down. */
+  /* Delivery Santa (bagless sprite): same stride, clips tuned to his pose */
+  .rig-carry .leg-back {
+    clip-path: polygon(18% 72%, 47% 72%, 47% 100%, 18% 100%);
+    transform-origin: 34% 74%;
+  }
+  .rig-carry .leg-front {
+    clip-path: polygon(47% 72%, 88% 72%, 88% 100%, 47% 100%);
+    transform-origin: 64% 74%;
+  }
+  .rig-carry .torso {
+    clip-path: polygon(0% 0%, 100% 0%, 100% 78%, 60% 76%, 30% 74%, 0% 74%);
+  }
+  .rig-carry.waddle { animation-duration: 0.72s; }
+  .rig-carry.waddle .leg-back  { animation: walkBackToFront 0.72s linear infinite; }
+  .rig-carry.waddle .leg-front { animation: walkFrontToBack 0.72s linear infinite; }
+
+  /* The present Santa carries on delivery: gripped in both hands against
+     his belly, bobbing in time with the waddle; the bob stops while he
+     sets it down. */
   .carried-present { position: absolute; z-index: 2; pointer-events: none; animation: carryBob 0.72s ease-in-out infinite; }
   .carried-present.setting-down { animation: none; }
-  .carried-present .mitten {
-    position: absolute; bottom: -3px; width: 15px; height: 15px; border-radius: 50%;
-    background: #d62828; border: 2px solid #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25);
+  .carry-arm { position: absolute; z-index: 1; pointer-events: none; }
+  .carried-present .grip {
+    position: absolute; width: 13px; height: 13px; border-radius: 50%;
+    background: #f2b28c; border: 2px solid #e8a878; box-shadow: 0 1px 3px rgba(0,0,0,.35);
   }
   @keyframes carryBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 

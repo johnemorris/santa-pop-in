@@ -284,7 +284,9 @@ test("popup.js page banner: stale tab offers reload, browser page explains up fr
   }
 
   // Stale tab (http page, ping unanswered): banner up front, reload offered, Try disabled.
+  // The popup pings for a few seconds first (Santa may still be arriving), so wait it out.
   const stale = await popupWith({ url: "https://example.com/page", pingOk: false });
+  await new Promise((r) => setTimeout(r, 3200));
   assert.equal(stale.elements.get("#pageBanner").hidden, false);
   assert.match(stale.elements.get("#pageBannerText").textContent, /isn't on this tab yet/);
   assert.equal(stale.elements.get("#reloadTabBtn").hidden, false);
