@@ -502,11 +502,11 @@ function ropeSVG(height) {
 // shaft at x=46.
 function hangCaneSVG(height) {
   const id = `hc${++ropeSeq}`;
-  // Shaft down x=104, then a wide clockwise arc (center 52,128 r=52)
-  // through the bottom (52,180) up to the tip at (4,110): a J crook
-  // wider than Santa, so the curve and tip show beside him.
-  const d = "M104,-4 L104,128 A52,52 0 1 1 4,110";
-  return `<svg width="${Math.round(height * 132 / 200)}" height="${height}" viewBox="-12 0 132 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  // Shaft down x=104, then a clockwise arc (center 64,148 r=40) through
+  // the seat bottom (64,188) up to the tip at (30,124): the crook forms
+  // a swing seat, tip rising at Santa's left hip.
+  const d = "M104,-4 L104,148 A40,40 0 1 1 30,124";
+  return `<svg width="${Math.round(height * 122 / 200)}" height="${height}" viewBox="-6 0 122 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <defs>
       <pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
         <rect width="10" height="10" fill="#ffffff"/>
@@ -560,29 +560,28 @@ async function actDrop(signal) {
   cane.innerHTML = hangCaneSVG(caneH);
   // Seat Santa in the crook of the J: his seat line (72% of the rig)
   // rests in the curve, shifted so the shaft rises in front of his chest.
-  const seatY = Math.round(caneH * 180 / 200);
+  const seatY = Math.round(caneH * 188 / 200);
   const body = createRiggedSprite(url("images/santa-walk.webp"), santaW, "rig-hang", "", swinger);
   body.style.position = "relative";
   body.style.zIndex = "1";
   // Padding, not margin: a rig margin collapses through the swinger and
   // drags the cane and arms down with it.
   swinger.style.paddingTop = `${seatY - Math.round(rigH * 0.72)}px`;
-  body.style.marginLeft = "0px";
-  // Both hands holding the shaft at his right side: arms reach over to
-  // grips stacked on the cane.
-  const shaftX = Math.round(santaW * 0.93);
-  const arms = el("div", { className: "carry-arm", style: `left:0px;top:${seatY - Math.round(rigH * 0.72)}px;width:${santaW}px;height:${rigH}px;z-index:2;` }, swinger);
-  const g1 = { x: shaftX, y: Math.round(rigH * 0.3) };
-  const g2 = { x: shaftX, y: Math.round(rigH * 0.42) };
-  const s1 = { x: Math.round(santaW * 0.6), y: Math.round(rigH * 0.46) };
-  const s2 = { x: Math.round(santaW * 0.78), y: Math.round(rigH * 0.5) };
+  body.style.marginLeft = `${Math.round(10 * sc)}px`;
+  // Right hand holds the shaft up high; left arm waves free.
+  const shaftX = Math.round(santaW * 0.84);
+  const arms = el("div", { className: "carry-arm", style: `left:${Math.round(10 * sc)}px;top:${seatY - Math.round(rigH * 0.72)}px;width:${santaW}px;height:${rigH}px;z-index:2;` }, swinger);
+  const grip = { x: shaftX, y: Math.round(rigH * 0.15) };
+  const rShoulder = { x: Math.round(santaW * 0.72), y: Math.round(rigH * 0.44) };
+  const lShoulder = { x: Math.round(santaW * 0.3), y: Math.round(rigH * 0.44) };
+  const waveHand = { x: Math.round(santaW * 0.04), y: Math.round(rigH * 0.26) };
   const aw = Math.round(10 * sc);
-  const elbow = (s, g) => `M${s.x},${s.y} L${Math.round(s.x + (g.x - s.x) * 0.45)},${Math.round(s.y + (g.y - s.y) * 0.25 + rigH * 0.07)} L${g.x},${g.y}`;
   arms.innerHTML = `<svg width="${santaW}" height="${rigH}" viewBox="0 0 ${santaW} ${rigH}" aria-hidden="true">`
-    + `<path d="${elbow(s1, g1)}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round" stroke-linejoin="round"/>`
-    + `<path d="${elbow(s2, g2)}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round" stroke-linejoin="round"/>`
-    + `<circle cx="${g1.x}" cy="${g1.y}" r="${Math.round(7 * sc)}" fill="#ffffff"/><circle cx="${g1.x}" cy="${g1.y}" r="${Math.round(5 * sc)}" fill="#f2b28c"/>`
-    + `<circle cx="${g2.x}" cy="${g2.y}" r="${Math.round(7 * sc)}" fill="#ffffff"/><circle cx="${g2.x}" cy="${g2.y}" r="${Math.round(5 * sc)}" fill="#f2b28c"/></svg>`;
+    + `<path d="M${rShoulder.x},${rShoulder.y} L${Math.round(rShoulder.x + (grip.x - rShoulder.x) * 0.5)},${Math.round(rShoulder.y + (grip.y - rShoulder.y) * 0.45)} L${grip.x},${grip.y}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round" stroke-linejoin="round"/>`
+    + `<circle cx="${grip.x}" cy="${grip.y}" r="${Math.round(7 * sc)}" fill="#ffffff"/><circle cx="${grip.x}" cy="${grip.y}" r="${Math.round(5 * sc)}" fill="#f2b28c"/>`
+    + `<g class="wave-arm" style="transform-origin:${lShoulder.x}px ${lShoulder.y}px">`
+    + `<path d="M${lShoulder.x},${lShoulder.y} L${Math.round(lShoulder.x + (waveHand.x - lShoulder.x) * 0.55)},${Math.round(lShoulder.y + (waveHand.y - lShoulder.y) * 0.4)} L${waveHand.x},${waveHand.y}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round" stroke-linejoin="round"/>`
+    + `<circle cx="${waveHand.x}" cy="${waveHand.y}" r="${Math.round(6 * sc)}" fill="#ffffff"/><circle cx="${waveHand.x}" cy="${waveHand.y}" r="${Math.round(4.5 * sc)}" fill="#f2b28c"/></g></svg>`;
 
   const hiddenY = -(caneH + rigH + 40);
   const shownY = Math.round(-10 * sc);

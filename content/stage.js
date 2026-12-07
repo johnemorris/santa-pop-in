@@ -106,8 +106,11 @@ const CSS = `
   .rig-hang .torso {
     clip-path: polygon(0% 0%, 100% 0%, 100% 75.5%, 80% 76%, 58% 74%, 28% 72%, 0% 72%);
   }
-  @keyframes kickBack  { 0%, 100% { transform: rotate(17deg); } 50% { transform: rotate(-11deg); } }
-  @keyframes kickFront { 0%, 100% { transform: rotate(-13deg); } 50% { transform: rotate(19deg); } }
+  /* Seated dangle: legs biased forward off the seat, kicking from there. */
+  @keyframes kickBack  { 0%, 100% { transform: rotate(-26deg); } 50% { transform: rotate(-6deg); } }
+  @keyframes kickFront { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(-26deg); } }
+  .wave-arm { animation: waveArm 1.2s ease-in-out infinite alternate; }
+  @keyframes waveArm { from { transform: rotate(-9deg); } to { transform: rotate(11deg); } }
 
   /* Delivery Santa (bagless sprite): same stride, clips tuned to his pose */
   .rig-carry .leg-back {
