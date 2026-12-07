@@ -1709,6 +1709,7 @@ const Advent = (() => {
     const waiting = pileDays();
     if (!waiting.length) return;
     sign.btn.disabled = true;
+    if (sign.noBtn) sign.noBtn.disabled = true;
     bulk = new Set(waiting); // keep the tree and the pile as they are until the flights take over
     const res = await new Promise((resolve) => {
       try {
@@ -1717,7 +1718,7 @@ const Advent = (() => {
     });
     if (signal.aborted) return;
     const days = (res?.days || []).map(Number).sort((a, b) => a - b);
-    if (!days.length) { bulk = null; if (sign) sign.btn.disabled = false; paintTree(); renderPile(); return; }
+    if (!days.length) { bulk = null; if (sign) { sign.btn.disabled = false; if (sign.noBtn) sign.noBtn.disabled = false; } paintTree(); renderPile(); return; }
     if (days.includes(preview)) preview = 0;
     bulk = new Set(days);
     const starIn = days.includes(SANTA_ADVENT_STAR_DAY);
@@ -1814,6 +1815,13 @@ const Advent = (() => {
   // consumes the day — but only once Santa visibly sets the present down,
   // exactly like a scheduled delivery.
   async function forceDelivery() {
+    // Re-read settings before the enabled check: enabling Advent in the
+    // popup writes storage, and this tab's onChanged update may not have
+    // landed yet — a just-enabled Advent must not report as disabled.
+    try {
+      const data = await chrome.storage.sync.get(null);
+      if (data) settings.santaActs = mergeSantaSettings(data).santaActs;
+    } catch {}
     if (!on()) return { ok: false, status: "off", message: "Turn on the Advent calendar first, then Santa can drop off today's gift." };
     if (opening || bulk || reveal) return { ok: false, status: "busy", message: "Finish opening this present first — then Santa can drop off today's gift." };
     if (forced || next) return { ok: false, status: "busy", message: "Santa is already on his way with today's gift." };
