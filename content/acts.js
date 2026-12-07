@@ -502,8 +502,11 @@ function ropeSVG(height) {
 // shaft at x=46.
 function hangCaneSVG(height) {
   const id = `hc${++ropeSeq}`;
-  const d = "M48,-4 L48,140 A42,42 0 1 0 6,98";
-  return `<svg width="${Math.round(height * 84 / 212)}" height="${height}" viewBox="0 0 84 212" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  // Shaft down x=104, then a wide clockwise arc (center 52,128 r=52)
+  // through the bottom (52,180) up to the tip at (4,110): a J crook
+  // wider than Santa, so the curve and tip show beside him.
+  const d = "M104,-4 L104,128 A52,52 0 1 1 4,110";
+  return `<svg width="${Math.round(height * 132 / 200)}" height="${height}" viewBox="-12 0 132 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <defs>
       <pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
         <rect width="10" height="10" fill="#ffffff"/>
@@ -543,7 +546,7 @@ async function actDrop(signal) {
   const sc = sizeScale();
   const W = window.innerWidth;
   const santaW = Math.round(115 * sc);
-  const caneH = Math.round(210 * sc);
+  const caneH = Math.round(200 * sc);
   const rigH = Math.round(santaW * 305 / 260);
   const xPos = rand(Math.max(24, W * 0.14), Math.max(40, W * 0.86 - santaW));
 
@@ -557,26 +560,27 @@ async function actDrop(signal) {
   cane.innerHTML = hangCaneSVG(caneH);
   // Seat Santa in the crook of the J: his seat line (72% of the rig)
   // rests in the curve, shifted so the shaft rises in front of his chest.
-  const seatY = Math.round(caneH * 182 / 212);
+  const seatY = Math.round(caneH * 180 / 200);
   const body = createRiggedSprite(url("images/santa-walk.webp"), santaW, "rig-hang", "", swinger);
   body.style.position = "relative";
   body.style.zIndex = "1";
   // Padding, not margin: a rig margin collapses through the swinger and
   // drags the cane and arms down with it.
   swinger.style.paddingTop = `${seatY - Math.round(rigH * 0.72)}px`;
-  body.style.marginLeft = `${Math.round(-14 * sc)}px`;
-  // Both hands holding the shaft: arms from his shoulders up to grips
-  // stacked on the cane in front of his chest.
-  const shaftX = Math.round(santaW * 0.67);
-  const arms = el("div", { className: "carry-arm", style: `left:${Math.round(-14 * sc)}px;top:${seatY - Math.round(rigH * 0.72)}px;width:${santaW}px;height:${rigH}px;z-index:2;` }, swinger);
-  const g1 = { x: shaftX, y: Math.round(rigH * 0.34) };
-  const g2 = { x: shaftX, y: Math.round(rigH * 0.44) };
-  const s1 = { x: Math.round(santaW * 0.36), y: Math.round(rigH * 0.46) };
-  const s2 = { x: Math.round(santaW * 0.7), y: Math.round(rigH * 0.48) };
-  const aw = Math.round(12 * sc);
+  body.style.marginLeft = "0px";
+  // Both hands holding the shaft at his right side: arms reach over to
+  // grips stacked on the cane.
+  const shaftX = Math.round(santaW * 0.93);
+  const arms = el("div", { className: "carry-arm", style: `left:0px;top:${seatY - Math.round(rigH * 0.72)}px;width:${santaW}px;height:${rigH}px;z-index:2;` }, swinger);
+  const g1 = { x: shaftX, y: Math.round(rigH * 0.3) };
+  const g2 = { x: shaftX, y: Math.round(rigH * 0.42) };
+  const s1 = { x: Math.round(santaW * 0.6), y: Math.round(rigH * 0.46) };
+  const s2 = { x: Math.round(santaW * 0.78), y: Math.round(rigH * 0.5) };
+  const aw = Math.round(10 * sc);
+  const elbow = (s, g) => `M${s.x},${s.y} L${Math.round(s.x + (g.x - s.x) * 0.45)},${Math.round(s.y + (g.y - s.y) * 0.25 + rigH * 0.07)} L${g.x},${g.y}`;
   arms.innerHTML = `<svg width="${santaW}" height="${rigH}" viewBox="0 0 ${santaW} ${rigH}" aria-hidden="true">`
-    + `<path d="M${s1.x},${s1.y} Q${Math.round((s1.x + g1.x) / 2)},${g1.y + Math.round(rigH * 0.05)} ${g1.x},${g1.y}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round"/>`
-    + `<path d="M${s2.x},${s2.y} Q${Math.round((s2.x + g2.x) / 2)},${g2.y + Math.round(rigH * 0.05)} ${g2.x},${g2.y}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round"/>`
+    + `<path d="${elbow(s1, g1)}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round" stroke-linejoin="round"/>`
+    + `<path d="${elbow(s2, g2)}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round" stroke-linejoin="round"/>`
     + `<circle cx="${g1.x}" cy="${g1.y}" r="${Math.round(7 * sc)}" fill="#ffffff"/><circle cx="${g1.x}" cy="${g1.y}" r="${Math.round(5 * sc)}" fill="#f2b28c"/>`
     + `<circle cx="${g2.x}" cy="${g2.y}" r="${Math.round(7 * sc)}" fill="#ffffff"/><circle cx="${g2.x}" cy="${g2.y}" r="${Math.round(5 * sc)}" fill="#f2b28c"/></svg>`;
 
