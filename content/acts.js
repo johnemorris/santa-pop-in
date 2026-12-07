@@ -245,7 +245,10 @@ async function actSign(signal) {
 
   const actor = el("div", {
     className: "actor",
-    style: `left:${xPos}px;bottom:0;`,
+    // Santa presenting the countdown sign stands in front of the Advent tree
+    // (z 30), like the review/Jingle sign acts. Sleigh and casual walks stay
+    // behind it at the default actor z.
+    style: `left:${xPos}px;bottom:0;z-index:44;`,
   });
   const wrap = el("div", { className: "sign-wrap" }, actor);
 

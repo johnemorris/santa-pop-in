@@ -90,6 +90,9 @@ function applyActivity(state) {
   ownsActivity = active;
   if (!isActiveHere() || document.fullscreenElement) return stopAll();
   if (!active || document.visibilityState !== "visible") {
+    // Persistent decorations and the Advent tree belong to the page, not to
+    // the animation owner: keep them following the user from tab to tab.
+    Decor.render();
     if (changed || current || timerId) stopTransient();
     layer?.classList.add("suspended");
     return;

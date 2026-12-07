@@ -187,18 +187,33 @@ async function appearanceClock(reset = false) {
   await chrome.storage.session.set({ santaAppearanceClock: clock });
   return clock;
 }
+async function popupOpen(windowId) {
+  // While the action popup is open it holds OS focus, so the browser window
+  // reports focused:false even though the user is right there. Popup contexts
+  // carry no windowId, but a popup always attaches to the last-focused
+  // window, so: popup open + this is the last-focused normal window.
+  try {
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ["POPUP"] });
+    if (!contexts.length) return false;
+    const last = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+    return last?.id === windowId;
+  } catch { return false; }
+}
+async function windowForeground(win) {
+  return Boolean(win && win.state !== "minimized" && (win.focused || await popupOpen(win.id)));
+}
 async function foregroundTab(tab) {
   // sender.tab is a snapshot; re-read it after queued requests/tab switches.
   const live = await chrome.tabs.get(tab.id);
   const win = await chrome.windows.get(live.windowId);
-  return Boolean(live.active && win.focused && win.state !== "minimized");
+  return Boolean(live.active && await windowForeground(win));
 }
 let lifecycleQueue = Promise.resolve();
 let lifecycleRevision = Date.now();
 async function refreshOwnership() {
   const { santaActivityOwner: previous = null } = await chrome.storage.session.get("santaActivityOwner");
-  const win = await chrome.windows.getLastFocused();
-  const [tab] = win?.focused && win.state !== "minimized" ? await chrome.tabs.query({ active: true, windowId: win.id }) : [];
+  const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+  const [tab] = await windowForeground(win) ? await chrome.tabs.query({ active: true, windowId: win.id }) : [];
   const owner = tab?.id ?? null;
   const clock = await appearanceClock();
   const revision = ++lifecycleRevision;
