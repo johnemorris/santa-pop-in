@@ -1012,18 +1012,21 @@ const Advent = (() => {
     const W = window.innerWidth;
     const width = Math.round(120 * sc);
     const { cx } = frontSpot(job.day);
-    const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(cx) * 0.5}px;` });
+    // In front of the tree (z 31 > tree 30) so the whole delivery stays visible:
+    // he enters from the left, sets the present down at its spot, and exits right.
+    const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(cx) * 0.5}px;z-index:31;` });
     addShadow(actor);
     const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
-    const from = W + 10;
-    const stopX = Math.min(W - width * 0.55, cx + 18 * sc); // actor's left edge, present just in front of him
+    const from = -width - 10;
+    const exitX = W + 10;
+    const stopX = Math.max(8, Math.min(W - width * 0.55, cx - width + 30 * sc)); // stops short of the spot, present at his front feet
     const stopBells = Sound.walk(signal);
-    const ms = (d) => (Math.abs(d) / 85) * 1000;
+    const ms = (d) => (Math.abs(d) / 110) * 1000;
     let placed = false;
     try {
       const walkIn = actor.animate(
-        [{ transform: `translateX(${from}px) scaleX(-1)` }, { transform: `translateX(${stopX}px) scaleX(-1)` }],
-        { duration: ms(from - stopX), easing: "ease-out", fill: "forwards" }
+        [{ transform: `translateX(${from}px)` }, { transform: `translateX(${stopX}px)` }],
+        { duration: ms(stopX - from), easing: "ease-out", fill: "forwards" }
       );
       await played(walkIn, signal);
       if (signal.aborted) return;
@@ -1043,8 +1046,8 @@ const Advent = (() => {
       if (signal.aborted) return;
       body.classList.add("waddle");
       const walkOut = actor.animate(
-        [{ transform: `translateX(${stopX}px)` }, { transform: `translateX(${from}px)` }],
-        { duration: ms(from - stopX), easing: "ease-in", fill: "forwards" }
+        [{ transform: `translateX(${stopX}px)` }, { transform: `translateX(${exitX}px)` }],
+        { duration: ms(exitX - stopX), easing: "ease-in", fill: "forwards" }
       );
       await played(walkOut, signal);
     } finally {
@@ -1065,17 +1068,18 @@ const Advent = (() => {
     const sc = sizeScale();
     const W = window.innerWidth;
     const width = Math.round(120 * sc);
-    const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(W * 0.6) * 0.5}px;` });
+    const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(W * 0.6) * 0.5}px;z-index:31;` });
     addShadow(actor);
     const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
-    const from = W + 10;
+    const from = -width - 10;
+    const exitX = W + 10;
     const stopX = Math.max(8, Math.min(W - width * 0.55, treeBox().left - width * 0.6)); // beside the tree, so it shows
     const stopBells = Sound.walk(signal);
-    const ms = (d) => (Math.abs(d) / 85) * 1000;
+    const ms = (d) => (Math.abs(d) / 110) * 1000;
     try {
       await played(actor.animate(
-        [{ transform: `translateX(${from}px) scaleX(-1)` }, { transform: `translateX(${stopX}px) scaleX(-1)` }],
-        { duration: ms(from - stopX), easing: "ease-out", fill: "forwards" }
+        [{ transform: `translateX(${from}px)` }, { transform: `translateX(${stopX}px)` }],
+        { duration: ms(stopX - from), easing: "ease-out", fill: "forwards" }
       ), signal);
       if (signal.aborted) return;
       body.classList.remove("waddle");
@@ -1090,8 +1094,8 @@ const Advent = (() => {
       if (signal.aborted) return;
       body.classList.add("waddle");
       await played(actor.animate(
-        [{ transform: `translateX(${stopX}px)` }, { transform: `translateX(${from}px)` }],
-        { duration: ms(from - stopX), easing: "ease-in", fill: "forwards" }
+        [{ transform: `translateX(${stopX}px)` }, { transform: `translateX(${exitX}px)` }],
+        { duration: ms(exitX - stopX), easing: "ease-in", fill: "forwards" }
       ), signal);
     } finally {
       stopBells();
