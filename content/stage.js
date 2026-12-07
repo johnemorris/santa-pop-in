@@ -202,16 +202,19 @@ const CSS = `
     0%, 100% { transform: translate(-7%, 1%) rotate(-6deg); }
     50%      { transform: translate(7%, -1%) rotate(6deg); }
   }
-  /* One leg's gait: planted and sweeping back at ground speed (0-50%), then lifting and
-     swinging through (50-100%). The far leg runs half a cycle behind. --beat is matched to
-     the elf's ground speed (Ledges.beatFor) so the planted foot travels with the ground
-     instead of sliding under the body. */
+  /* One leg's gait (sprite faces right; positive rotation swings the foot
+     backward): planted at full front reach, sweeping back at ground speed
+     to full backswing/toe-off (0-50%), then lifting and swinging forward
+     through the air to land in front again (50-100%). The far leg runs half
+     a cycle behind. --beat is matched to the elf's ground speed
+     (Ledges.beatFor) so the planted foot travels with the ground instead of
+     sliding under the body. */
   @keyframes elfStride {
-    0%   { transform: rotate(24deg) translateY(0); }
-    50%  { transform: rotate(-24deg) translateY(0); }
-    62%  { transform: rotate(-14deg) translateY(-5%); }
-    82%  { transform: rotate(12deg) translateY(-6%); }
-    100% { transform: rotate(24deg) translateY(0); }
+    0%   { transform: rotate(-24deg) translateY(0); }
+    50%  { transform: rotate(24deg) translateY(0); }
+    62%  { transform: rotate(14deg) translateY(-5%); }
+    82%  { transform: rotate(-12deg) translateY(-6%); }
+    100% { transform: rotate(-24deg) translateY(0); }
   }
   @keyframes elfBob {
     0%, 100% { translate: 0 0; }
