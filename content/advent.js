@@ -1036,7 +1036,7 @@ const Advent = (() => {
     const prior = pileSpots;
     const it = adventPileLayout(days, day, t.span, prior).items.find((i) => i.day === day);
     const cxu = it ? it.cx : ADVENT_PILE_CENTER.cx * (t.span / 200);
-    return { cx: Math.min(t.vw - 40, t.pileLeft + cxu * t.u) };
+    return { cx: Math.min(t.vw - 40, t.pileLeft + cxu * t.u), it, t };
   }
 
   // ------- the act: Santa walks out and sets the present down under the tree
@@ -1052,13 +1052,31 @@ const Advent = (() => {
     const sc = sizeScale();
     const W = window.innerWidth;
     const width = Math.round(150 * sc); // a head taller than the elves he passes
-    const { cx } = frontSpot(job.day);
+    const { cx, it: spotIt, t: tree } = frontSpot(job.day);
     // Delivery Santa walks in front of the tree (z 30): he enters from the
     // left edge, sets the present down at its spot, then exits to the right.
     // (Casual walks and the sleigh stay behind the tree at the actor default.)
     const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(cx) * 0.5}px;z-index:31;` });
     addShadow(actor);
     const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
+    // He carries today's actual present in his arms: the same art the pile
+    // will show, resting on his mittens at belly height, bobbing with the
+    // waddle. At the bend he lowers it to the ground and lets go.
+    const rigH = Math.round(width * 305 / 260);
+    let carried = null, carryDrop = 0;
+    if (spotIt) {
+      const f = Math.max(ADVENT_PRESENT_MIN_F, tree.u * spotIt.s);
+      const art = adventPresentSVG(job.day, { f, tilt: 0, bow: spotIt.bow, look: spotIt.look, nx: spotIt.nx || 0 });
+      carried = el("div", { className: "carried-present" }, actor);
+      carried.innerHTML = art.svg;
+      const pw = Math.round((spotIt.look.w + 6) * f);
+      const carryBottom = Math.round(rigH * 0.3);
+      carried.style.left = `${Math.round(width * 0.52)}px`;
+      carried.style.bottom = `${carryBottom}px`;
+      carryDrop = Math.max(10, carryBottom - 4);
+      el("span", { className: "mitten", style: `left:-7px;` }, carried);
+      el("span", { className: "mitten", style: `left:${pw - 9}px;` }, carried);
+    }
     const from = -width - 10;
     const exitX = W + 10;
     const stopX = Math.max(8, Math.min(W - width * 0.55, cx - width + 30 * sc)); // stops short of the spot, present at his front feet
@@ -1073,11 +1091,30 @@ const Advent = (() => {
       await played(walkIn, signal);
       if (signal.aborted) return;
       body.classList.remove("waddle");
-      // He bends to set it down...
-      await played(body.animate(
-        [{ transform: "none" }, { transform: "translateY(7px) scale(1.02,.94)", offset: 0.5 }, { transform: "none" }],
-        { duration: 700, easing: "ease-in-out" }
-      ), signal);
+      carried?.classList.add("setting-down");
+      // He bends to set it down: Santa folds forward while the present
+      // lowers to the ground, then he lets go and straightens up.
+      const bend = body.animate(
+        [
+          { transform: "none" },
+          { transform: "translateY(9px) rotate(-7deg) scale(1.02,.93)", offset: 0.45 },
+          { transform: "translateY(9px) rotate(-7deg) scale(1.02,.93)", offset: 0.62 },
+          { transform: "none" },
+        ],
+        { duration: 950, easing: "ease-in-out" }
+      );
+      const lower = carried?.animate(
+        [
+          { transform: "translateY(0) rotate(0)" },
+          { transform: `translateY(${carryDrop}px) rotate(-3deg)`, offset: 0.55 },
+          { transform: `translateY(${carryDrop}px) rotate(0)`, offset: 0.68 },
+          { transform: `translateY(${carryDrop}px)`, opacity: 0 },
+        ],
+        { duration: 950, easing: "ease-in-out", fill: "forwards" }
+      );
+      await Promise.all([played(bend, signal), lower ? played(lower, signal) : Promise.resolve()]);
+      carried?.remove();
+      carried = null;
       if (signal.aborted) return;
       // Render the set-down before acknowledging it. Until the worker commits,
       // this local placeholder is not a delivered/opened progress stamp.

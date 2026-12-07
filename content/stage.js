@@ -19,6 +19,12 @@ const CSS = `
   @keyframes santaStride { 0%, 100% { transform: rotate(-38deg); } 50% { transform: rotate(34deg); } }
   .gallop { animation: gallop 0.36s ease-in-out infinite; transform-origin: 60% 80%; }
   .bob    { animation: bob 3.4s ease-in-out infinite; }
+  /* The snow cloud conceals itself on hover so the page shows through;
+     clicks and drags still land on it. */
+  .actor.cloudy { cursor: grab; }
+  .actor.cloudy.dragging { cursor: grabbing; }
+  .actor.cloudy .bob { transition: opacity .25s ease; }
+  .actor.cloudy:hover .bob { opacity: .14; }
   .rumble { animation: rumble 0.09s linear infinite; }
   .sway   { animation: sway 2.2s ease-in-out infinite; transform-origin: 50% 0%; }
   .sign-rock { animation: signRock 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
@@ -85,6 +91,33 @@ const CSS = `
   .rig-walk.waddle { animation-duration: 0.72s; }
   .rig-walk.waddle .leg-back  { animation: walkBackToFront 0.72s linear infinite; }
   .rig-walk.waddle .leg-front { animation: walkFrontToBack 0.72s linear infinite; }
+
+  /* Santa hanging on the candy cane: legs dangle and kick back and forth */
+  .rig-hang .leg-back {
+    clip-path: polygon(22% 70%, 58.5% 70%, 58.5% 100%, 22% 100%);
+    transform-origin: 48% 72%;
+    animation: kickBack 1.15s ease-in-out infinite;
+  }
+  .rig-hang .leg-front {
+    clip-path: polygon(58.5% 70%, 100% 70%, 100% 100%, 58.5% 100%);
+    transform-origin: 67% 72%;
+    animation: kickFront 1.15s ease-in-out infinite;
+  }
+  .rig-hang .torso {
+    clip-path: polygon(0% 0%, 100% 0%, 100% 75.5%, 80% 76%, 58% 74%, 28% 72%, 0% 72%);
+  }
+  @keyframes kickBack  { 0%, 100% { transform: rotate(17deg); } 50% { transform: rotate(-11deg); } }
+  @keyframes kickFront { 0%, 100% { transform: rotate(-13deg); } 50% { transform: rotate(19deg); } }
+
+  /* The present Santa carries on delivery: rests on his mittens, bobbing
+     in time with the waddle; the bob stops while he sets it down. */
+  .carried-present { position: absolute; z-index: 2; pointer-events: none; animation: carryBob 0.72s ease-in-out infinite; }
+  .carried-present.setting-down { animation: none; }
+  .carried-present .mitten {
+    position: absolute; bottom: -3px; width: 15px; height: 15px; border-radius: 50%;
+    background: #d62828; border: 2px solid #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25);
+  }
+  @keyframes carryBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 
   /* Leaf-blower Santa: legs cross beneath coat hem & diagonal blower tube */
   .rig-blower .leg-back {
@@ -158,7 +191,7 @@ const CSS = `
             font: 700 12px/1.25 system-ui, -apple-system, sans-serif; color: #1e293b;
             background: #ffffff; border: 1.5px solid #fca5a5; border-radius: 12px;
             padding: 6px 10px; box-shadow: 0 6px 18px rgba(15,23,42,.16);
-            text-align: center; white-space: nowrap; }
+            text-align: center; white-space: normal; }
   .speech::after { content: ""; position: absolute; left: 50%; bottom: -6px;
                    width: 10px; height: 10px; background: #ffffff;
                    border-right: 1.5px solid #fca5a5; border-bottom: 1.5px solid #fca5a5;

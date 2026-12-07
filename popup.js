@@ -412,6 +412,10 @@ if (SANTA_TIP_URL) {
   $("#tipLink").hidden = false;
 }
 $("#brandLink").href = SANTA_BRAND_URL;
+// Permanent Jingle Jinx reference: anyone who saw the name on screen (the
+// one-time sign, a coworker's screen) can find him from the controls.
+const jingleLink = $("#jingleLink");
+if (jingleLink) jingleLink.href = "https://chromewebstore.google.com/detail/leebbhclncnnphdampckcfmhpkhdekkp";
 const reviewLink = $("#reviewLink");
 if (reviewLink) {
   reviewLink.href = SANTA_REVIEW_URL;

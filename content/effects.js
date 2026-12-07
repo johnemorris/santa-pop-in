@@ -24,7 +24,7 @@ function spawnSpeechBubble(target, customText) {
   const r = target.getBoundingClientRect();
   const text = customText || pickQuote();
   let x = Math.max(95, Math.min(window.innerWidth - 95, r.left + r.width / 2));
-  const y = Math.max(46, r.top - 10);
+  const y = Math.max(text.length > 34 ? 66 : 46, r.top - 10);
   // Keep the bubble clear of the Advent tree: Santa speaks beside it, not from behind it.
   const tree = target.ownerDocument?.querySelector("santa-pop-in")?.shadowRoot?.querySelector(".advent-tree")?.getBoundingClientRect();
   if (tree?.width && x + 95 > tree.left && x - 95 < tree.right && y > tree.top) {

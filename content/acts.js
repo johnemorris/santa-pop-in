@@ -496,49 +496,128 @@ function ropeSVG(height) {
   </svg>`;
 }
 
+// A big candy cane for Santa to hang on: white shaft with red stripes,
+// hook curving over the top. The seat of the hook sits at viewBox y≈95.
+function hangCaneSVG(height) {
+  const d = "M62,215 L62,95 A30,30 0 1 0 32,65";
+  const id = `hc${++ropeSeq}`;
+  return `<svg width="${Math.round(height * 90 / 220)}" height="${height}" viewBox="0 0 90 220" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <pattern id="${id}" width="13" height="13" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="13" height="13" fill="#ffffff"/>
+        <rect width="6.5" height="13" fill="#d62828"/>
+      </pattern>
+    </defs>
+    <path d="${d}" fill="none" stroke="#b9c4d6" stroke-width="20" stroke-linecap="round"/>
+    <path d="${d}" fill="none" stroke="url(#${id})" stroke-width="17" stroke-linecap="round"/>
+  </svg>`;
+}
+
+const HANG_SAYINGS = [
+  "Ho ho ho! Caught me hanging around!",
+  "I checked the list twice. You're… mostly nice.",
+  "These boots were made for jingling!",
+  "That chimney was smaller than it looked.",
+  "I parked the reindeer on the roof. Don't tell.",
+  "Leg day? Every day is leg day at the North Pole.",
+  "I'm not stuck, I'm resting. There's a difference.",
+  "Mrs. Claus says I snore like a sleigh bell.",
+  "I came, I saw, I ate the cookies.",
+  "North Pole Wi-Fi is terrible. That's why I visit.",
+  "Careful — my pockets are full of candy canes!",
+  "Ho ho ho? More like ho ho—hold my cocoa!",
+];
+let lastSaying = -1;
+function nextSaying() {
+  let i = Math.floor(Math.random() * HANG_SAYINGS.length);
+  if (i === lastSaying) i = (i + 1) % HANG_SAYINGS.length;
+  lastSaying = i;
+  return HANG_SAYINGS[i];
+}
+
+// Santa hangs on a candy cane, kicking his feet. Click him and he laughs,
+// tells you something, and candy canes rain out of his pockets.
 async function actDrop(signal) {
   const sc = sizeScale();
   const W = window.innerWidth;
   const santaW = Math.round(115 * sc);
-  const ropeH = Math.round(120 * sc);
+  const caneH = Math.round(330 * sc);
+  const caneTop = Math.round(-60 * sc); // shaft continues off the top edge
+  const rigH = Math.round(santaW * 305 / 260);
   const xPos = rand(Math.max(24, W * 0.14), Math.max(40, W * 0.86 - santaW));
 
   const actor = el("div", {
-    className: "actor",
+    className: "actor click",
+    title: "Click Santa!",
     style: `left:${xPos}px;top:0;`,
   });
-  const swinger = el("div", { className: "sway", style: "display:flex;flex-direction:column;align-items:center;" }, actor);
-  const rope = el("div", {}, swinger);
-  rope.innerHTML = ropeSVG(ropeH);
-  const body = el(
-    "img",
-    {
-      src: url("images/santa-walk.webp"),
-      alt: "",
-      style: `width:${santaW}px;height:auto;margin-top:${Math.round(-12 * sc)}px;`,
-    },
-    swinger
-  );
+  const swinger = el("div", { className: "sway", style: `position:relative;width:${santaW}px;` }, actor);
+  const cane = el("div", { style: `position:absolute;left:50%;top:${caneTop}px;transform:translateX(-50%);z-index:0;filter:drop-shadow(0 3px 4px rgba(60,30,30,.18));` }, swinger);
+  cane.innerHTML = hangCaneSVG(caneH);
+  // Seat Santa in the crook of the hook: his seat line (72% of the rig)
+  // rests at the hook's lower arc, low enough that his head and speech
+  // bubble clear the top edge.
+  const seatY = caneTop + Math.round(caneH * 95 / 220);
+  const body = createRiggedSprite(url("images/santa-walk.webp"), santaW, "rig-hang", "", swinger);
+  body.style.position = "relative";
+  body.style.zIndex = "1";
+  body.style.marginTop = `${seatY - Math.round(rigH * 0.72)}px`;
 
-  const hiddenY = -(ropeH + Math.round(160 * sc));
-  const shownY = Math.round(-22 * sc);
+  const hiddenY = -(caneH + rigH + 80);
+  const shownY = Math.round(60 * sc);
   const trip = actor.animate(
     [
       { transform: `translateY(${hiddenY}px)`, easing: "cubic-bezier(.22,1.25,.36,1)" },
-      { transform: `translateY(${shownY}px)`, offset: 0.2 },
+      { transform: `translateY(${shownY}px)`, offset: 0.16 },
       { transform: `translateY(${shownY + 8}px)`, offset: 0.5 },
-      { transform: `translateY(${shownY}px)`, offset: 0.8, easing: "cubic-bezier(.55,0,.75,.2)" },
+      { transform: `translateY(${shownY}px)`, offset: 0.84, easing: "cubic-bezier(.55,0,.75,.2)" },
       { transform: `translateY(${hiddenY}px)` },
     ],
-    { duration: 6800, fill: "forwards" }
+    { duration: 8200, fill: "forwards" }
   );
+
+  let laughing = false;
+  const laugh = () => {
+    if (laughing || signal.aborted || !body.isConnected) return;
+    laughing = true;
+    trip.pause();
+    body.animate(
+      [
+        { transform: "rotate(0) translateY(0)" },
+        { transform: "rotate(-4deg) translateY(2px)", offset: 0.25 },
+        { transform: "rotate(4deg) translateY(0)", offset: 0.5 },
+        { transform: "rotate(-3deg) translateY(2px)", offset: 0.75 },
+        { transform: "rotate(0) translateY(0)" },
+      ],
+      { duration: 650, easing: "ease-in-out" }
+    );
+    spawnSpeechBubble(body, nextSaying());
+    // Candy canes spill out of his pockets.
+    const r = body.getBoundingClientRect();
+    const n = 4 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      setTimeout(() => {
+        if (signal.aborted || !body.isConnected) return;
+        const px = r.left + r.width * (i % 2 ? rand(0.58, 0.72) : rand(0.24, 0.38));
+        dropCane(px, r.top + r.height * 0.6);
+      }, i * rand(70, 130));
+    }
+    setTimeout(() => {
+      laughing = false;
+      if (!signal.aborted && trip.playState === "paused") trip.play();
+    }, 950);
+  };
+  actor.addEventListener("click", (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    laugh();
+  });
 
   sleep(1800, signal).then(() => {
     if (signal.aborted || !body.isConnected) return;
-    if (Math.random() < 0.7) spawnSpeechBubble(body);
+    if (Math.random() < 0.7) spawnSpeechBubble(body, nextSaying());
   });
 
-  makeDanceable(actor, body, () => trip, signal, HOP_FRAMES, 1200);
   await played(trip, signal);
   actor.remove();
 }
@@ -589,7 +668,7 @@ function companionLayout(W) {
   const count = W >= 640 ? 2 : W >= 420 ? 1 : 0;
   // Slight overlap: main half-width 60 + companion half-width ~46 = ~106 to
   // just touch, so a spread under that tucks the companions into the bank.
-  const spread = Math.round(Math.min(88, Math.max(56, W * 0.07)));
+  const spread = Math.round(Math.min(72, Math.max(48, W * 0.055)));
   return { count, spread };
 }
 
@@ -608,8 +687,8 @@ async function actCloud(signal) {
   const from = ltr ? -130 : W + 10;
   const to = ltr ? W + 10 : -130;
   const actor = el("div", {
-    className: "actor click",
-    title: "Click once to send the cloud away. Click several times for more snow!",
+    className: "actor click cloudy",
+    title: "Drag the cloud where you want the snow. Click once to send it away, several times for more snow!",
     style: `top:${rand(6, 14)}vh;filter:drop-shadow(0 4px 6px rgba(40,60,90,.16));opacity:.97;`,
   });
   const body = el("div", { className: "bob" }, actor);
@@ -629,6 +708,7 @@ async function actCloud(signal) {
 
   // Blizzard companions: created on demand, steered every frame while they exist.
   const companions = [];
+  let dragging = false;
   let compRaf = null, compLast = 0;
   const steer = (now) => {
     const dt = Math.min(0.05, (now - compLast) / 1000 || 0);
@@ -642,7 +722,10 @@ async function actCloud(signal) {
       const ease = t * t * (3 - 2 * t);
       c.out = c.back ? Math.max(0, c.from * (1 - ease)) : c.from + (1 - c.from) * ease;
       const want = companionOffset(c.side, spread * c.out, left, W);
-      c.x += (want - c.x) * Math.min(1, dt * 5);
+      // Track the main cloud exactly: the eased `out` already makes the
+      // pull-out gradual, and a lagging lerp here read as the companion
+      // sliding out the wrong way before syncing up.
+      c.x = want;
       const vis = Math.min(1, c.out * 1.6) * (c.back ? 1 - ease : 1);
       c.wrap.style.transform = `translate(${c.x.toFixed(1)}px, ${(c.drop * c.out).toFixed(1)}px) scale(${COMPANION_SCALE})`;
       c.wrap.style.opacity = vis.toFixed(3);
@@ -652,8 +735,9 @@ async function actCloud(signal) {
       c.emitter.rate = dismissed ? 0 : emitter.rate * COMPANION_SNOW * Math.min(1, c.out * 1.5);
       if (t < 1 || Math.abs(want - c.x) > 0.3) moving = true;
     }
-    // Keep steering while anything is in motion or the main cloud is drifting.
-    compRaf = companions.length && (moving || trip.playState === "running") ? requestAnimationFrame(steer) : null;
+    // Keep steering while anything is in motion, the main cloud is drifting,
+    // or the user is dragging it (companions ride along).
+    compRaf = companions.length && (moving || dragging || trip.playState === "running") ? requestAnimationFrame(steer) : null;
   };
   const wakeSteer = () => { if (!compRaf) { compLast = performance.now(); compRaf = requestAnimationFrame(steer); } };
   const addCompanion = (side) => {
@@ -694,9 +778,42 @@ async function actCloud(signal) {
   reducedMotion?.addEventListener?.("change", onMotionChange);
 
   let clicks = 0, burst = null, level = 0, dismissed = false;
+
+  // Drag the cloud forward or back: press, move past a small threshold, and
+  // the drift pauses while the cloud follows the pointer; release resumes
+  // the drift from the new spot. A drag never counts as a click.
+  let dragStartX = 0, dragBaseTime = 0, justDragged = false;
+  const tripDur = ((W + 140) / 30) * 1000;
+  const tripVel = (to - from) / tripDur; // px per ms of trip time
+  actor.addEventListener("pointerdown", (e) => {
+    if (dismissed || signal.aborted || e.button > 0) return;
+    dragStartX = e.clientX;
+    dragBaseTime = trip.currentTime || 0;
+    justDragged = false;
+    try { actor.setPointerCapture(e.pointerId); } catch {}
+  });
+  actor.addEventListener("pointermove", (e) => {
+    if (dismissed || signal.aborted || !(e.buttons & 1)) return;
+    const dx = e.clientX - dragStartX;
+    if (!dragging && Math.abs(dx) < 6) return;
+    if (!dragging) { dragging = true; trip.pause(); actor.classList.add("dragging"); }
+    trip.currentTime = Math.max(0, Math.min(tripDur, dragBaseTime + dx / tripVel));
+    wakeSteer();
+  });
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    justDragged = true;
+    actor.classList.remove("dragging");
+    if (!dismissed && !signal.aborted) trip.play();
+  };
+  actor.addEventListener("pointerup", endDrag);
+  actor.addEventListener("pointercancel", endDrag);
+
   actor.addEventListener("click", (e) => {
     e.stopPropagation();
     e.preventDefault();
+    if (justDragged) { justDragged = false; return; }
     if (dismissed || signal.aborted) return;
     clicks++;
     // From the second click on, snow responds right away instead of waiting
