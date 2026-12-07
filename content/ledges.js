@@ -15,9 +15,10 @@ const Ledges = (() => {
   const ELF_RATIO = 227 / 200; // elf sprite width / height
   const TRICK_CHANCE = 0.35; // share of elves that show off before vanishing
   // Minimum cloud-to-surface distance for accumulation: a surface closer
-  // than this to the cloud's snow line cannot hold snow at all (flakes melt
-  // on contact instead of piling or spilling). A surface farther down piles
-  // up to this far below the cloud, then spills over the card's edges.
+  // than this to the cloud's snow line cannot hold snow at all — flakes act
+  // as if the surface is not there and fall on to the next surface (a lower
+  // card or the ground pile). A surface farther down piles up to this far
+  // below the cloud, then spills over the card's edges.
   const CLOUD_GAP = 90;
   const CORNER_MIN = 14; // px kept bare at each end of the top, even when no rounding is detected
   const SIDE_GAP = 24; // px; cards this close, tops level, count as side by side (one surface)
@@ -275,11 +276,12 @@ const Ledges = (() => {
       const i = Math.floor((f.x - r.left) / COL);
       const top = r.top - l.h[i];
       if (prevY < top && f.y >= top) {
-        // Too close to the cloud: this surface cannot accumulate snow, so the
-        // flake melts on contact — no pile, and no phantom spillover stream
-        // off the edges while the pile is still zero.
+        // Too close to the cloud: this surface cannot accumulate snow, so
+        // the flake falls straight through it to the next surface — no
+        // pile here, and no phantom spillover stream off the edges while
+        // the pile is still zero.
         const room = f.sy != null ? r.top - f.sy - CLOUD_GAP : Infinity;
-        if (room <= 2) { f.evap = true; return false; }
+        if (room <= 2) continue;
         // A rounded corner holds no snow, and a heap that has grown up to the
         // cloud gap stops growing: either way the flake slides off the card's
         // nearer side. Only the hill right under the flake counts, not some
