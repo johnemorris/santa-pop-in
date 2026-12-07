@@ -333,7 +333,7 @@ const Snow = (() => {
             let low = 0;
             for (let i = 1; i < flakes.length; i++) if (flakes[i].y > flakes[low].y) low = i;
             const gone = flakes[low];
-            if (!gone.evap && gone.x >= 0 && gone.x <= W) deposit(gone.x, gone.r * 1.1 * weight(gone.x));
+            if (!gone.evap && !gone.swept && gone.x >= 0 && gone.x <= W) deposit(gone.x, gone.r * 1.1 * weight(gone.x));
             flakes.splice(low, 1);
           }
           const kind = pickFlakeKind(em.heavy);
