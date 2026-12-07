@@ -948,7 +948,8 @@ const Advent = (() => {
     const days = treeWrap?.isConnected ? pileDays() : [];
     for (const [d, p] of pile) if (!days.includes(d) && p !== opening && !p.carrying) { removeP(p); pile.delete(d); }
     if (opening) return; // re-laid out when the present being opened is gone
-    clearPile();
+    // Rebuild the pile, but never clear a box an elf is carrying: its node is mid-lift.
+    for (const [d, p] of [...pile]) if (!p.carrying) { removeP(p); pile.delete(d); }
     updateSign(days.length);
     if (!days.length) {
       lastShown = new Set();
