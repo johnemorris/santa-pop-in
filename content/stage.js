@@ -281,6 +281,10 @@ const CSS = `
   .elfbox.advent-carrier { overflow: visible; z-index: 39; }
   .elfbox.advent-carrier .elf.trick .elf-face { animation: elfBob calc(var(--beat, .5s) / 2) ease-in-out infinite; }
   .elfbox.advent-carrier .elf.trick img.leg { animation: elfStride var(--beat, .5s) linear infinite !important; }
+  /* The shorthand above resets animation-delay to 0, which would put both
+     carrier legs in phase (sweeping together). Restore the far leg's
+     half-cycle offset so the legs stride independently. */
+  .elfbox.advent-carrier .elf.trick img.leg.far { animation-delay: calc(var(--beat, .5s) / -2) !important; }
   .elfbox.advent-carrier.still .elf.trick .elf-face { animation: none; }
   .elfbox.advent-carrier.still .elf.trick img.leg { animation: none !important; }
   .advent-orn.waiting .advent-bob { animation: advBob 1.8s ease-in-out infinite; transform-origin: 0 0; }

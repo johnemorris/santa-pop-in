@@ -14,7 +14,11 @@ const Ledges = (() => {
   const LIP = 1.5; // snow right at a card edge slides off
   const ELF_RATIO = 227 / 200; // elf sprite width / height
   const TRICK_CHANCE = 0.35; // share of elves that show off before vanishing
-  const CLOUD_GAP = 25; // a pile stops growing this far below the cloud, then spills over the card's edges
+  // Minimum cloud-to-surface distance for accumulation: a surface closer
+  // than this to the cloud's snow line cannot hold snow at all (flakes melt
+  // on contact instead of piling or spilling). A surface farther down piles
+  // up to this far below the cloud, then spills over the card's edges.
+  const CLOUD_GAP = 90;
   const CORNER_MIN = 14; // px kept bare at each end of the top, even when no rounding is detected
   const SIDE_GAP = 24; // px; cards this close, tops level, count as side by side (one surface)
   const CORNER_MAX = 40; // px; a bigger "radius" is a pill or circle child, not the card's corner
@@ -271,10 +275,15 @@ const Ledges = (() => {
       const i = Math.floor((f.x - r.left) / COL);
       const top = r.top - l.h[i];
       if (prevY < top && f.y >= top) {
-        // A rounded corner holds no snow, and a heap that has grown to within 50 px of the
-        // cloud stops growing: either way the flake slides off the card's nearer side.
-        // Only the hill right under the flake counts, not some other heap on the card.
+        // Too close to the cloud: this surface cannot accumulate snow, so the
+        // flake melts on contact — no pile, and no phantom spillover stream
+        // off the edges while the pile is still zero.
         const room = f.sy != null ? r.top - f.sy - CLOUD_GAP : Infinity;
+        if (room <= 2) { f.evap = true; return false; }
+        // A rounded corner holds no snow, and a heap that has grown up to the
+        // cloud gap stops growing: either way the flake slides off the card's
+        // nearer side. Only the hill right under the flake counts, not some
+        // other heap on the card.
         let peak = 0;
         for (let j = Math.max(0, i - 6); j <= Math.min(l.h.length - 1, i + 6); j++) peak = Math.max(peak, l.h[j]);
         if (f.x < x0 + 1 || f.x > x1 - 1 || peak + f.r >= room) {

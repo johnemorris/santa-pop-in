@@ -572,8 +572,8 @@ const CLOUD_RATES = [7, 0, 16, 28, 45, 70, 100, 140];
 const BLIZZARD_LEVEL = 4;
 const COMPANION_SCALE = 0.76;
 const COMPANION_SNOW = 0.6; // each companion's snow, as a share of the main cloud's
-const COMPANION_STAGGER = 3200; // ms between the first and second companion emerging
-const COMPANION_EMERGE = 3600; // ms for a companion to slide all the way out
+const COMPANION_STAGGER = 1500; // ms between the first and second companion emerging
+const COMPANION_EMERGE = 2600; // ms for a companion to slide all the way out
 // Each cloud carries its own tone: the main cloud darkens most, the companions
 // stay a step or two lighter, and every level pushes the whole bank bluer.
 const COMPANION_TONES = [0.07, 0.14]; // brightness added back, per companion
@@ -587,7 +587,9 @@ function cloudTone(level, lighten = 0) {
 // so narrow windows get fewer, closer clouds.
 function companionLayout(W) {
   const count = W >= 640 ? 2 : W >= 420 ? 1 : 0;
-  const spread = Math.round(Math.min(112, Math.max(64, W * 0.085)));
+  // Slight overlap: main half-width 60 + companion half-width ~46 = ~106 to
+  // just touch, so a spread under that tucks the companions into the bank.
+  const spread = Math.round(Math.min(88, Math.max(56, W * 0.07)));
   return { count, spread };
 }
 
@@ -645,7 +647,9 @@ async function actCloud(signal) {
       c.wrap.style.transform = `translate(${c.x.toFixed(1)}px, ${(c.drop * c.out).toFixed(1)}px) scale(${COMPANION_SCALE})`;
       c.wrap.style.opacity = vis.toFixed(3);
       if (c.back) c.wrap.style.filter = `blur(${(5 * ease).toFixed(2)}px)`; // dissolve like the main cloud
-      c.emitter.rate = dismissed ? 0 : emitter.rate * COMPANION_SNOW * Math.max(0, c.out - 0.35) / 0.65;
+      // Snow starts as soon as the companion peeks out and ramps with it, so
+      // the split never reads as a pause followed by a sudden pour.
+      c.emitter.rate = dismissed ? 0 : emitter.rate * COMPANION_SNOW * Math.min(1, c.out * 1.5);
       if (t < 1 || Math.abs(want - c.x) > 0.3) moving = true;
     }
     // Keep steering while anything is in motion or the main cloud is drifting.
@@ -663,7 +667,7 @@ async function actCloud(signal) {
     inner.innerHTML = cloudSVG();
     const c = { side, wrap, inner, out: 0, from: 0, x: 0, start: performance.now(), dur: COMPANION_EMERGE, back: false, lighten: COMPANION_TONES[idx] ?? 0.1, drop: COMPANION_DROPS[idx] ?? 0 };
     c.emitter = Snow.emit(() => {
-      if (!wrap.isConnected || c.out < 0.35) return null;
+      if (!wrap.isConnected || c.out < 0.05) return null;
       const r = wrap.getBoundingClientRect();
       return { x0: r.left + r.width * 0.18, x1: r.right - r.width * 0.18, y: r.bottom - 8 };
     }, 0);
@@ -695,6 +699,9 @@ async function actCloud(signal) {
     e.preventDefault();
     if (dismissed || signal.aborted) return;
     clicks++;
+    // From the second click on, snow responds right away instead of waiting
+    // out the burst debounce; the burst end still settles the final level.
+    if (clicks >= 2) emitter.rate = CLOUD_RATES[Math.min(CLOUD_RATES.length - 1, (level || 0) + clicks)];
     body.animate([{ transform: "scale(1)" }, { transform: "scale(.94)" }, { transform: "scale(1)" }], { duration: 180 });
     clearTimeout(burst);
     burst = setTimeout(() => {
