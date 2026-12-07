@@ -763,14 +763,17 @@ const Ledges = (() => {
         if (lifted > 0.5 && l.rect) {
           Snow.kick(l.rect.left + x - dir * wid * 0.25, l.rect.top - 4, -dir, Math.min(5, 2 + Math.floor(lifted / 20)));
           Snow.kick(l.rect.left + x, l.rect.top - 4, dir, 2);
+          Snow.drop(l.rect.left + x, l.rect.top - 4, Math.min(8, 2 + Math.floor(lifted / 12)), dir * 8);
         }
         Snow.redraw();
         place();
       }
-      // One elf does the whole card in about 4-5 seconds; each has its own pace.
-      const speed = Math.max(95, Math.abs(x1 - x0) / 4.6) * who.speed * (0.9 + Math.random() * 0.2);
+      // Sweep pace sits between Santa's stroll (85px/s) and his delivery
+      // walk (110): a little faster than Santa, each elf at its own pace.
+      const speed = 102 * (0.7 + 0.3 * who.speed) * (0.95 + Math.random() * 0.1);
       face.style.setProperty("--beat", `${beatFor(speed, hgt, who)}s`);
       let last = performance.now();
+      let dropAcc = 0; // swept volume waiting to become falling flakes
       await new Promise((resolve) => {
         const step = (now) => {
           if (g !== gen || !place()) return resolve();
@@ -787,8 +790,24 @@ const Ledges = (() => {
             moved += l.h[i];
             l.h[i] = 0;
           }
+          // The broom pushes the snow ahead of it: it piles up in front of
+          // the broom, and whatever will not fit there (or reaches the end
+          // of the card) cascades off as falling flakes.
+          let vol = moved;
+          for (let k = 1; k <= 4 && vol > 0; k++) {
+            const ci = dir > 0 ? b + k : a - k;
+            if (ci < 0 || ci >= l.h.length) break;
+            const add = Math.min(vol, Math.max(0, 42 - l.h[ci]));
+            l.h[ci] += add;
+            vol -= add;
+          }
+          if (vol > 0) {
+            dropAcc += vol;
+            const n = Math.floor(dropAcc / 7);
+            if (n > 0) { dropAcc -= n * 7; Snow.drop(r.left + front + dir * 6, r.top - 2, Math.min(14, n), dir * 14); }
+          }
           if (moved > 0.5 || Math.random() < 0.25) {
-            Snow.kick(r.left + front, r.top - 3, -dir, Math.min(4, 1 + Math.floor(moved / 6)));
+            Snow.kick(r.left + front, r.top - 3, -dir, Math.min(3, 1 + Math.floor(moved / 8)));
           }
           Snow.redraw();
           if (done) resolve();

@@ -518,6 +518,23 @@ const Snow = (() => {
     if (ctx) draw();
   }
 
+  // Loose snow knocked off a surface (a sweeping elf's broom): real flakes
+  // with a gentle fall, so they drift down to the next surface or the ground
+  // pile instead of vanishing where they were swept.
+  function drop(x, y, n, driftX = 0) {
+    if (!n) return;
+    wake();
+    for (let i = 0; i < n; i++) {
+      const kind = pickFlakeKind(false);
+      flakes.push({
+        x: x + rand(-7, 7), y: y + rand(-2, 2), sy: y, r: kind === 4 ? rand(1.6, 3.2) : rand(1.3, 3), a: rand(0.85, 1),
+        vy: rand(22, 42), phase: Math.random() * 6.28, sway: rand(10, 20),
+        drift: driftX + rand(-8, 8), flutter: rand(1.1, 1.9),
+        rot: Math.random() * Math.PI, spin: kind === 4 ? rand(-0.4, 0.4) : rand(-1.2, 1.2), kind,
+      });
+    }
+  }
+
   window.addEventListener("resize", resize);
 
   function kick(x, y, dir, n = 3) {
@@ -561,5 +578,5 @@ const Snow = (() => {
     canvas.classList.toggle("back", over);
   }
 
-  return { suspend, emit, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, gust, evaporate, setHover, redraw, wake };
+  return { suspend, emit, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, drop, gust, evaporate, setHover, redraw, wake };
 })();
