@@ -278,10 +278,13 @@ const Ledges = (() => {
       if (prevY < top && f.y >= top) {
         // Too close to the cloud: this surface cannot accumulate snow, so
         // the flake falls straight through it to the next surface — no
-        // pile here, and no phantom spillover stream off the edges while
-        // the pile is still zero.
+        // pile here, and no detour around the edges. The fall-through band
+        // extends a little past the growth gap so a surface just barely
+        // far enough for a thin pile doesn't catch flakes only to slide
+        // them off its corners; accumulation starts once a real pile
+        // (40px+) fits under the cloud.
         const room = f.sy != null ? r.top - f.sy - CLOUD_GAP : Infinity;
-        if (room <= 2) continue;
+        if (room < 40) continue;
         // A rounded corner holds no snow, and a heap that has grown up to the
         // cloud gap stops growing: either way the flake slides off the card's
         // nearer side. Only the hill right under the flake counts, not some
