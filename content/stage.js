@@ -112,7 +112,8 @@ const CSS = `
   .wave-arm { animation: waveArm 1.2s ease-in-out infinite alternate; }
   @keyframes waveArm { from { transform: rotate(-9deg); } to { transform: rotate(11deg); } }
 
-  /* Delivery Santa (bagless sprite): same stride, clips tuned to his pose */
+  /* Delivery Santa: the walking sprite with the sack clipped out of the
+     torso (notch on the back side) — bagless without a second sprite. */
   .rig-carry .leg-back {
     clip-path: polygon(18% 72%, 47% 72%, 47% 100%, 18% 100%);
     transform-origin: 34% 74%;
@@ -122,7 +123,7 @@ const CSS = `
     transform-origin: 64% 74%;
   }
   .rig-carry .torso {
-    clip-path: polygon(0% 0%, 100% 0%, 100% 78%, 60% 76%, 30% 74%, 0% 74%);
+    clip-path: polygon(38% 16%, 100% 0%, 100% 78%, 60% 76%, 38% 74%, 36% 55%, 36% 32%);
   }
   .rig-carry.waddle { animation-duration: 0.72s; }
   .rig-carry.waddle .leg-back  { animation: walkBackToFront 0.72s linear infinite; }

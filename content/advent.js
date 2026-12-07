@@ -1060,7 +1060,7 @@ const Advent = (() => {
     const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(cx) * 0.5}px;z-index:31;` });
     addShadow(actor);
     // Bagless Santa for deliveries: he can't carry the sack and the gift.
-    const body = createRiggedSprite(url("images/santa-carry.webp"), width, "rig-carry", "waddle", actor);
+    const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-carry", "waddle", actor);
     // He carries today's actual present gripped in both hands against his
     // belly: the same art the pile will show (same tilt), his front hand
     // over its right edge, his back arm reaching around to its left edge.
@@ -1091,12 +1091,38 @@ const Advent = (() => {
     const stopBells = Sound.walk(signal);
     const ms = (d) => (Math.abs(d) / 110) * 1000;
     let placed = false;
+    // Tie the stride to his actual ground speed: as the walk eases out
+    // near the tree, the legs slow with him instead of marching in place.
+    let gaitSync = false;
+    const syncGait = () => {
+      if (gaitSync) return;
+      gaitSync = true;
+      let lastX = actor.getBoundingClientRect().left;
+      let lastT = performance.now();
+      const tick = (t) => {
+        if (!gaitSync || signal.aborted) return;
+        const x = actor.getBoundingClientRect().left;
+        const dt = Math.max(1, t - lastT);
+        const speed = Math.abs(x - lastX) / dt * 1000;
+        lastX = x; lastT = t;
+        const rate = Math.max(0, Math.min(1.15, speed / 110));
+        for (const a of body.getAnimations({ subtree: true })) a.playbackRate = rate;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    };
+    const stopGait = () => {
+      gaitSync = false;
+      for (const a of body.getAnimations({ subtree: true })) a.playbackRate = 1;
+    };
     try {
+      syncGait();
       const walkIn = actor.animate(
         [{ transform: `translateX(${from}px)` }, { transform: `translateX(${stopX}px)` }],
         { duration: ms(stopX - from), easing: "ease-out", fill: "forwards" }
       );
       await played(walkIn, signal);
+      stopGait();
       if (signal.aborted) return;
       body.classList.remove("waddle");
       carried?.classList.add("setting-down");
@@ -1116,11 +1142,12 @@ const Advent = (() => {
         dx = nodeLeft - r.left;
         dy = targetTop - r.top;
       }
+      body.style.transformOrigin = "50% 92%";
       const bend = body.animate(
         [
           { transform: "none" },
-          { transform: "translateY(16px) rotate(-15deg) scale(1.03,.92)", offset: 0.42 },
-          { transform: "translateY(16px) rotate(-15deg) scale(1.03,.92)", offset: 0.66 },
+          { transform: "translateY(14px) rotate(13deg) scale(1.03,.92)", offset: 0.42 },
+          { transform: "translateY(14px) rotate(13deg) scale(1.03,.92)", offset: 0.66 },
           { transform: "none" },
         ],
         { duration: 1250, easing: "ease-in-out" }
@@ -1159,12 +1186,15 @@ const Advent = (() => {
       await sleep(1300, signal);
       if (signal.aborted) return;
       body.classList.add("waddle");
+      syncGait();
       const walkOut = actor.animate(
         [{ transform: `translateX(${stopX}px)` }, { transform: `translateX(${exitX}px)` }],
         { duration: ms(exitX - stopX), easing: "ease-in", fill: "forwards" }
       );
       await played(walkOut, signal);
+      stopGait();
     } finally {
+      stopGait();
       stopBells();
       actor.remove();
       // A real delivery is committed only after placement. Interruption releases the
