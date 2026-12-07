@@ -52,10 +52,17 @@ function spawnSpeechBubble(target, customText) {
 // so Santa and the reindeer visibly stride/gallop with zero extra image files.
 function createRiggedSprite(src, width, rigClass, motionClass, parent) {
   const rig = el("div", { className: `rig ${rigClass} ${motionClass}`, style: `width:${width}px;` }, parent);
-  el("img", { className: "rig-sizer", src, alt: "" }, rig);
-  el("img", { className: "rig-part leg-back", src, alt: "" }, rig);
-  el("img", { className: "rig-part leg-front", src, alt: "" }, rig);
-  el("img", { className: "rig-part torso", src, alt: "" }, rig);
+  const parts = [
+    el("img", { className: "rig-sizer", src, alt: "" }, rig),
+    el("img", { className: "rig-part leg-back", src, alt: "" }, rig),
+    el("img", { className: "rig-part leg-front", src, alt: "" }, rig),
+    el("img", { className: "rig-part torso", src, alt: "" }, rig),
+  ];
+  // A missing sprite must never leave a ghost: fall back to the walking
+  // Santa (bag and all) rather than an invisible rig carrying a present.
+  if (src.includes("santa-carry")) {
+    for (const img of parts) img.addEventListener("error", () => { img.src = url("images/santa-walk.webp"); }, { once: true });
+  }
   return rig;
 }
 
