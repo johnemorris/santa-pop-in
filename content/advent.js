@@ -1060,7 +1060,7 @@ const Advent = (() => {
     const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(cx) * 0.5}px;z-index:31;` });
     addShadow(actor);
     // Bagless Santa for deliveries: he can't carry the sack and the gift.
-    const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-carry", "waddle", actor);
+    const body = createRiggedSprite(url("images/santa-carry.webp"), width, "rig-carry", "waddle", actor);
     // He carries today's actual present gripped in both hands against his
     // belly: the same art the pile will show (same tilt), his front hand
     // over its right edge, his back arm reaching around to its left edge.
@@ -1076,14 +1076,8 @@ const Advent = (() => {
       const carryBottom = Math.round(rigH * 0.26);
       carried.style.left = `${carryLeft}px`;
       carried.style.bottom = `${carryBottom}px`;
-      // Back arm reaching around to grip the present's left edge.
-      const arm = el("div", { className: "carry-arm", style: `left:0;bottom:0;width:${width}px;height:${rigH}px;` }, actor);
-      const sx = Math.round(width * 0.3), sy = Math.round(rigH * 0.42);
-      const hx = carryLeft + 2, hy = rigH - carryBottom - Math.round(pw * 0.32);
-      arm.innerHTML = `<svg width="${width}" height="${rigH}" viewBox="0 0 ${width} ${rigH}" aria-hidden="true"><path d="M${sx},${sy} Q${Math.round((sx + hx) / 2)},${hy + Math.round(rigH * 0.08)} ${hx},${hy}" fill="none" stroke="#d62828" stroke-width="${Math.round(15 * sc)}" stroke-linecap="round"/><circle cx="${hx}" cy="${hy}" r="${Math.round(8 * sc)}" fill="#ffffff"/></svg>`;
-      // Hands gripping both edges, over the present.
-      el("span", { className: "grip", style: `left:-5px;bottom:${Math.round(pw * 0.24)}px;` }, carried);
-      el("span", { className: "grip", style: `left:${pw - 8}px;bottom:${Math.round(pw * 0.24)}px;` }, carried);
+      // No overlay arms or grip dots: his own front hand overlaps the
+      // present's right edge and the box rests against his belly.
     }
     const from = -width - 10;
     const exitX = W + 10;

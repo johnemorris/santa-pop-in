@@ -502,10 +502,11 @@ function ropeSVG(height) {
 // shaft at x=46.
 function hangCaneSVG(height) {
   const id = `hc${++ropeSeq}`;
-  // Shaft down x=104, then a clockwise arc (center 64,148 r=40) through
-  // the seat bottom (64,188) up to the tip at (30,124): the crook forms
-  // a swing seat, tip rising at Santa's left hip.
-  const d = "M104,-4 L104,148 A40,40 0 1 1 30,124";
+  // Shaft down x=104, then a clockwise arc (center 78,162 r=26) through
+  // the seat bottom (78,188) up to the tip at (56,149): the crook forms
+  // a swing seat close under the shaft, so Santa's own raised hand lands
+  // on the shaft — no overlay arms.
+  const d = "M104,-4 L104,162 A26,26 0 1 1 56,149";
   return `<svg width="${Math.round(height * 122 / 200)}" height="${height}" viewBox="-6 0 122 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <defs>
       <pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -567,21 +568,9 @@ async function actDrop(signal) {
   // Padding, not margin: a rig margin collapses through the swinger and
   // drags the cane and arms down with it.
   swinger.style.paddingTop = `${seatY - Math.round(rigH * 0.72)}px`;
-  body.style.marginLeft = `${Math.round(10 * sc)}px`;
-  // Right hand holds the shaft up high; left arm waves free.
-  const shaftX = Math.round(santaW * 0.84);
-  const arms = el("div", { className: "carry-arm", style: `left:${Math.round(10 * sc)}px;top:${seatY - Math.round(rigH * 0.72)}px;width:${santaW}px;height:${rigH}px;z-index:2;` }, swinger);
-  const grip = { x: shaftX, y: Math.round(rigH * 0.15) };
-  const rShoulder = { x: Math.round(santaW * 0.72), y: Math.round(rigH * 0.44) };
-  const lShoulder = { x: Math.round(santaW * 0.3), y: Math.round(rigH * 0.44) };
-  const waveHand = { x: Math.round(santaW * 0.04), y: Math.round(rigH * 0.26) };
-  const aw = Math.round(10 * sc);
-  arms.innerHTML = `<svg width="${santaW}" height="${rigH}" viewBox="0 0 ${santaW} ${rigH}" aria-hidden="true">`
-    + `<path d="M${rShoulder.x},${rShoulder.y} L${Math.round(rShoulder.x + (grip.x - rShoulder.x) * 0.5)},${Math.round(rShoulder.y + (grip.y - rShoulder.y) * 0.45)} L${grip.x},${grip.y}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round" stroke-linejoin="round"/>`
-    + `<circle cx="${grip.x}" cy="${grip.y}" r="${Math.round(7 * sc)}" fill="#ffffff"/><circle cx="${grip.x}" cy="${grip.y}" r="${Math.round(5 * sc)}" fill="#f2b28c"/>`
-    + `<g class="wave-arm" style="transform-origin:${lShoulder.x}px ${lShoulder.y}px">`
-    + `<path d="M${lShoulder.x},${lShoulder.y} L${Math.round(lShoulder.x + (waveHand.x - lShoulder.x) * 0.55)},${Math.round(lShoulder.y + (waveHand.y - lShoulder.y) * 0.4)} L${waveHand.x},${waveHand.y}" fill="none" stroke="#d62828" stroke-width="${aw}" stroke-linecap="round" stroke-linejoin="round"/>`
-    + `<circle cx="${waveHand.x}" cy="${waveHand.y}" r="${Math.round(6 * sc)}" fill="#ffffff"/><circle cx="${waveHand.x}" cy="${waveHand.y}" r="${Math.round(4.5 * sc)}" fill="#f2b28c"/></g></svg>`;
+  // No overlay arms: the shaft is placed through Santa's own raised
+  // hand (62% of the rig), so the sprite itself does the holding.
+  body.style.marginLeft = `${Math.round(35 * sc)}px`;
 
   const hiddenY = -(caneH + rigH + 40);
   const shownY = Math.round(-10 * sc);

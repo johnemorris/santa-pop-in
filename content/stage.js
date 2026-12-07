@@ -123,7 +123,7 @@ const CSS = `
     transform-origin: 64% 74%;
   }
   .rig-carry .torso {
-    clip-path: polygon(38% 16%, 100% 0%, 100% 78%, 60% 76%, 38% 74%, 36% 55%, 36% 32%);
+    clip-path: polygon(34% 20%, 100% 0%, 100% 78%, 60% 76%, 34% 74%, 35% 50%);
   }
   .rig-carry.waddle { animation-duration: 0.72s; }
   .rig-carry.waddle .leg-back  { animation: walkBackToFront 0.72s linear infinite; }
