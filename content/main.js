@@ -1,4 +1,7 @@
 // Persistent visuals belong to the page; transient work belongs to Chrome's foreground tab.
+// After an extension reload, orphaned content scripts in open tabs lose
+// chrome.runtime entirely; reading .id off it throws. Always probe safely.
+const runtimeAlive = () => { try { return !!chrome.runtime?.id; } catch { return false; } };
 let timerId = null, snoozeWakeId = null;
 let remaining = 0, timerStartedAt = 0;
 let current = null;
@@ -26,7 +29,7 @@ function pauseTimer() {
   remaining = Math.max(0, remaining - (performance.now() - timerStartedAt));
 }
 function requestLifecycle(reset = false) {
-  if (!chrome.runtime.id) return stopAll();
+  if (!runtimeAlive()) return stopAll();
   try {
     chrome.runtime.sendMessage({ type: reset ? "santa-schedule" : "santa-lifecycle" }, (r) => {
       if (chrome.runtime.lastError || !r?.ok) return;
@@ -62,7 +65,7 @@ function releaseDelivery(job) {
 }
 async function fire() {
   timerId = null;
-  if (!chrome.runtime.id) return stopAll();
+  if (!runtimeAlive()) return stopAll();
   const epoch = scheduleEpoch;
   if (!canAnimateHere() || reducedMotion?.matches || current) return;
   const wantAdvent = Boolean(advent()?.wantsPresent());
@@ -103,7 +106,7 @@ function applyActivity(state) {
   resume();
 }
 function resume() {
-  if (!chrome.runtime.id) return stopAll();
+  if (!runtimeAlive()) return stopAll();
   if (!isActiveHere() || document.fullscreenElement) return;
   Decor.render();
   if (layer) layer.classList.toggle("suspended", !canAnimateHere());
@@ -151,7 +154,7 @@ function stopAll() {
   host?.remove(); host = root = layer = null;
 }
 // Keyboard focus (omnibox, toolbar, DevTools) is not browser-window ownership.
-window.addEventListener("focus", () => { if (!chrome.runtime.id) stopAll(); else requestLifecycle(); });
+window.addEventListener("focus", () => { if (!runtimeAlive()) stopAll(); else requestLifecycle(); });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") requestLifecycle();
   else stopTransient();

@@ -1105,8 +1105,8 @@ const Advent = (() => {
       const pw = Math.round((spotIt.look.w + 6) * carryF);
       // Present snug against his hands: the far hand hides behind the
       // box, his near hand grips its right edge.
-      const carryLeft = Math.round(width * 0.62 - pw + 6);
-      const carryBottom = Math.round(rigH * 0.33);
+      const carryLeft = Math.round(width * 0.6 - pw + 2);
+      const carryBottom = Math.round(rigH * 0.36);
       carried.style.left = `${carryLeft}px`;
       carried.style.bottom = `${carryBottom}px`;
       // No overlay arms or grip dots: his own front hand overlaps the
