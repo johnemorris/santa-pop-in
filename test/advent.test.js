@@ -370,7 +370,7 @@ test("advent presents: each day's look and spot are seeded, tossed (tilted, vari
   const at = (L, d) => L.items.find((i) => i.day === d);
   assert.equal(a.items.length, 4);
   assert.equal(at(a, 1).home, -1, "the first present placed takes front and center");
-  assert.equal(at(a, 4).home, 3, "Dec 4 takes the closest spot left (back right)");
+  assert.equal(at(a, 4).home, 6, "Dec 4 takes the closest spot left (front row)");
   assert.equal(a.items.filter((i) => i.rider).length, 0, "definite spots: nothing stacks");
   // Seeded spots: the same pile lands the same way; adding today's present moves nothing else.
   assert.deepEqual(layout([1, 2, 3, 4], 4), a);
@@ -420,9 +420,9 @@ test("advent pile: a placed present never moves when another is opened", () => {
   const pos = (L, d) => { const i = item(L, d); return [i.cx, i.y, i.home, i.on || 0]; };
   const upTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
   // Dec 5, nothing opened: definite spots taken closest-first as each present was placed —
-  // Dec 1 front and center, Dec 2-3 the front row, Dec 4-5 the back row.
+  // Dec 1 front and center, Dec 2-5 the front row (24 homes ring the tree now).
   const L = lay(upTo(5), 5);
-  assert.deepEqual(L.spots, { 1: { c: 1 }, 2: { h: 1 }, 3: { h: 0 }, 4: { h: 3 }, 5: { h: 2 } });
+  assert.deepEqual(L.spots, { 1: { c: 1 }, 2: { h: 1 }, 3: { h: 0 }, 4: { h: 6 }, 5: { h: 8 } });
   // Opening any present moves nothing else; the freed spot stays empty.
   for (const gone of [1, 2, 3, 4, 5]) {
     const rest = lay(upTo(5).filter((d) => d !== gone), 5, L.spots);
@@ -433,7 +433,7 @@ test("advent pile: a placed present never moves when another is opened", () => {
   // A present revealed from behind takes the freed spot (the closest one free); the shown stay put.
   const backlog = lay(upTo(10), 10);
   const revealed = lay(upTo(9), 10, backlog.spots);
-  assert.deepEqual(revealed.spots[5], { h: 2 }, "Dec 5 comes forward into the spot Dec 10 freed");
+  assert.deepEqual(revealed.spots[5], { h: 8 }, "Dec 5 comes forward into the closest spot still free");
   for (const d of [6, 7, 8, 9]) assert.deepEqual(pos(revealed, d), pos(backlog, d), `Dec ${d} stays put when Dec 10 is opened`);
   // Whoever holds a spot keeps it: a newcomer takes the closest spot still free.
   const incumbent = lay([7, 12], 0, { 12: { h: 2 } });
@@ -447,10 +447,10 @@ test("advent pile: a placed present never moves when another is opened", () => {
   // The spots survive a state round-trip, pruned to the presents still waiting.
   const sctx = settingsCtx();
   const saved = sctx.santaAdventSavePile({ v: 1, year: 2026, opened: { 5: 1 }, shown: { 5: 1 } }, L.spots, at(12, 5, 12), 0);
-  assert.deepEqual(JSON.parse(JSON.stringify(saved.pile)), { 1: { c: 1 }, 2: { h: 1 }, 3: { h: 0 }, 4: { h: 3 } }, "the opened present's spot is pruned");
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.pile)), { 1: { c: 1 }, 2: { h: 1 }, 3: { h: 0 }, 4: { h: 6 } }, "the opened present's spot is pruned");
   assert.deepEqual(JSON.parse(JSON.stringify(sctx.santaAdventState(saved, new Date(at(12, 6, 12))).pile)), JSON.parse(JSON.stringify(saved.pile)), "sanitize keeps the spots");
-  const messy = sctx.santaAdventPileSpotsClean({ 1: { h: 1 }, 2: { h: 1 }, 3: { h: 9 }, 4: { on: 2 }, 5: { c: 1 }, 6: { c: 1 }, 99: { h: 0 } });
-  assert.deepEqual(JSON.parse(JSON.stringify(messy)), { 1: { h: 1 }, 5: { c: 1 } }, "one present per spot; stacked and bad spots dropped");
+  const messy = sctx.santaAdventPileSpotsClean({ 1: { h: 1 }, 2: { h: 1 }, 3: { h: 9 }, 4: { on: 2 }, 5: { c: 1 }, 6: { c: 1 }, 7: { h: 24 }, 99: { h: 0 } });
+  assert.deepEqual(JSON.parse(JSON.stringify(messy)), { 1: { h: 1 }, 3: { h: 9 }, 5: { c: 1 } }, "one present per spot; stacked and bad spots dropped");
 });
 
 test("advent snapping: drops on the visible cone stay put, anything else snaps to the nearest point on it", () => {

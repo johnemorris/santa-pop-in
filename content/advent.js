@@ -280,7 +280,23 @@ const ADVENT_ORNAMENTS = (() => {
 
 function adventOrnament(day, p) {
   const o = ADVENT_ITEMS[day]?.ornament || { kind: "ball", color: "#d62828", deco: "band" };
-  return (ADVENT_ORNAMENTS[o.kind] || ADVENT_ORNAMENTS.ball)(o, p);
+  const base = (ADVENT_ORNAMENTS[o.kind] || ADVENT_ORNAMENTS.ball)(o, p);
+  // Ornaments grow more elaborate as Christmas approaches: plain the
+  // first week, then sparkles, then a gold halo, then a bow on top for
+  // the final stretch (the Dec 24 star gets sparkles and halo).
+  const tier = day <= 6 ? 0 : day <= 12 ? 1 : day <= 18 ? 2 : 3;
+  if (!tier) return base;
+  const spark = (x, y, s) => `<path d="M${x} ${y - s} L${x + s * 0.28} ${y - s * 0.28} L${x + s} ${y} L${x + s * 0.28} ${y + s * 0.28} L${x} ${y + s} L${x - s * 0.28} ${y + s * 0.28} L${x - s} ${y} L${x - s * 0.28} ${y - s * 0.28}Z" fill="#f5c842" stroke="#fff7d6" stroke-width=".4"/>`;
+  const spots = [[-13, 7], [13, 11], [-12, 19], [12.5, 23], [-9, 27], [10, 4]];
+  const n = tier === 1 ? 2 : tier === 2 ? 4 : 6;
+  let deco = spots.slice(0, n).map(([x, y], i) => spark(x + (adventSpotHash(day, 7 + i) * 2 - 1) * 1.5, y, 2.2 + (i % 2) * 0.7)).join("");
+  if (tier >= 2) deco = `<circle cx="0" cy="15" r="15.5" fill="none" stroke="#f5c842" stroke-width="1.1" opacity=".85"/><circle cx="0" cy="15" r="17.5" fill="none" stroke="#f5c842" stroke-width=".5" opacity=".4"/>` + deco;
+  if (tier >= 3 && o.kind !== "star") {
+    deco += `<g><path d="M0 1 C-5 -4 -10 -3 -9.5 1 C-9 4.5 -4 4.5 0 2 C4 4.5 9 4.5 9.5 1 C10 -3 5 -4 0 1Z" fill="#c1121f" stroke="#8f0e18" stroke-width=".6"/>`
+      + `<path d="M-1.5 2.5 L-4.5 8 L-2.2 8.2 L-1 5Z M1.5 2.5 L4.5 8 L2.2 8.2 L1 5Z" fill="#c1121f" stroke="#8f0e18" stroke-width=".5"/>`
+      + `<circle cx="0" cy="1.8" r="1.7" fill="#f5c842" stroke="#8a6414" stroke-width=".5"/></g>`;
+  }
+  return base + deco;
 }
 
 // Names for each day's ornament (the joke card and the review sheet use them).
@@ -343,19 +359,34 @@ function adventLook(day) {
 }
 
 // Spots under the tree, in tree units (x from the tree's left edge, y up from the ground; s is the
-// size, z the stacking order). There are five definite spots; a present keeps the spot it was
-// first placed in (see adventPileLayout), back ones a bit higher and smaller.
+// size, z the stacking order). Twenty-five definite spots (center + 24 homes) ring the tree base
+// in three rows, overlapping freely; a present keeps the spot it was first placed in (see
+// adventPileLayout), back ones a bit higher and smaller. Homes 0-3 keep their original positions
+// so presents placed before the expansion never move.
 const ADVENT_PILE_CENTER = { cx: 100, y: 0, s: 1.06, z: 6 };
 const ADVENT_PILE_HOMES = [
-  { cx: 24, y: 0, s: 0.9, z: 4 }, // front left
-  { cx: 176, y: 0, s: 0.9, z: 4 }, // front right
-  { cx: 52, y: 24, s: 0.8, z: 2 }, // back left
-  { cx: 148, y: 24, s: 0.8, z: 2 }, // back right
+  { cx: 24, y: 0, s: 0.9, z: 4 }, // 0 front left (original)
+  { cx: 176, y: 0, s: 0.9, z: 4 }, // 1 front right (original)
+  { cx: 52, y: 24, s: 0.8, z: 2 }, // 2 back left (original)
+  { cx: 148, y: 24, s: 0.8, z: 2 }, // 3 back right (original)
+  { cx: 6, y: 0, s: 0.9, z: 4 }, { cx: 42, y: 0, s: 0.9, z: 4 }, { cx: 60, y: 0, s: 0.9, z: 4 },
+  { cx: 78, y: 0, s: 0.9, z: 4 }, { cx: 122, y: 0, s: 0.9, z: 4 }, { cx: 140, y: 0, s: 0.9, z: 4 },
+  { cx: 158, y: 0, s: 0.9, z: 4 }, { cx: 194, y: 0, s: 0.9, z: 4 }, // 4-11 front row
+  { cx: 14, y: 12, s: 0.85, z: 3 }, { cx: 34, y: 12, s: 0.85, z: 3 }, { cx: 54, y: 12, s: 0.85, z: 3 },
+  { cx: 74, y: 12, s: 0.85, z: 3 }, { cx: 126, y: 12, s: 0.85, z: 3 }, { cx: 146, y: 12, s: 0.85, z: 3 },
+  { cx: 166, y: 12, s: 0.85, z: 3 }, { cx: 186, y: 12, s: 0.85, z: 3 }, // 12-19 mid row
+  { cx: 76, y: 24, s: 0.8, z: 2 }, { cx: 100, y: 24, s: 0.8, z: 2 }, { cx: 124, y: 24, s: 0.8, z: 2 },
+  { cx: 172, y: 24, s: 0.8, z: 2 }, // 20-23 back row
 ];
-// Spots are taken closest-first by tier — front and center, then the front row, then the back
-// row — choosing at random (seeded by day, so it is stable) among the free spots in the
+// Spots are taken closest-first by tier — front and center, then the front row, then mid,
+// then back — choosing at random (seeded by day, so it is stable) among the free spots in the
 // closest tier, so presents land tossed around the tree rather than in a fixed march.
-const ADVENT_PILE_SPOT_TIERS = [[{ c: 1 }], [{ h: 1 }, { h: 0 }], [{ h: 3 }, { h: 2 }]];
+const ADVENT_PILE_SPOT_TIERS = [
+  [{ c: 1 }],
+  [{ h: 0 }, { h: 1 }, { h: 4 }, { h: 5 }, { h: 6 }, { h: 7 }, { h: 8 }, { h: 9 }, { h: 10 }, { h: 11 }],
+  [{ h: 12 }, { h: 13 }, { h: 14 }, { h: 15 }, { h: 16 }, { h: 17 }, { h: 18 }, { h: 19 }],
+  [{ h: 2 }, { h: 3 }, { h: 20 }, { h: 21 }, { h: 22 }, { h: 23 }],
+];
 const adventSpotHash = (d, salt = 0) => { let x = (d * 2654435761 + salt * 40503) >>> 0; x ^= x >> 13; x = (x * 1274126177) >>> 0; return ((x ^ (x >> 16)) >>> 0) / 4294967296; };
 const ADVENT_PILE_MAX = SANTA_ADVENT_SHOWN_MAX; // 5 // presents shown; older ones wait out of sight until one is opened
 const ADVENT_PILE_LIP = 3.5; // how far a box's top face rises behind its lid (units)
@@ -1074,8 +1105,8 @@ const Advent = (() => {
       const pw = Math.round((spotIt.look.w + 6) * carryF);
       // Present snug against his hands: the far hand hides behind the
       // box, his near hand grips its right edge.
-      const carryLeft = Math.round(width * 0.6 - pw + 6);
-      const carryBottom = Math.round(rigH * 0.4);
+      const carryLeft = Math.round(width * 0.62 - pw + 6);
+      const carryBottom = Math.round(rigH * 0.33);
       carried.style.left = `${carryLeft}px`;
       carried.style.bottom = `${carryBottom}px`;
       // No overlay arms or grip dots: his own front hand overlaps the

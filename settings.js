@@ -310,7 +310,7 @@ function santaAdventPileSpotsClean(spots) {
     const s = spots[d];
     if (!s || typeof s !== "object") continue;
     if (s.c === 1 && !center) { out[d] = { c: 1 }; center = true; }
-    else if (Number.isInteger(s.h) && s.h >= 0 && s.h <= 3 && !homes.has(s.h)) { out[d] = { h: s.h }; homes.add(s.h); }
+    else if (Number.isInteger(s.h) && s.h >= 0 && s.h <= 23 && !homes.has(s.h)) { out[d] = { h: s.h }; homes.add(s.h); }
   }
   return out;
 }
