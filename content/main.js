@@ -1,7 +1,16 @@
 // Persistent visuals belong to the page; transient work belongs to Chrome's foreground tab.
-// After an extension reload, orphaned content scripts in open tabs lose
-// chrome.runtime entirely; reading .id off it throws. Always probe safely.
-const runtimeAlive = () => { try { return !!chrome.runtime?.id; } catch { return false; } };
+const _runtimeAlive = typeof runtimeAlive === "function" ? runtimeAlive : () => { try { return Boolean(globalThis.chrome?.runtime?.id); } catch { return false; } };
+const _safeSend = typeof safeSendMessage === "function" ? safeSendMessage : (msg, cb) => {
+  if (!_runtimeAlive()) { cb?.(null); return false; }
+  try {
+    globalThis.chrome.runtime.sendMessage(msg, (resp) => {
+      let err = false;
+      try { err = Boolean(globalThis.chrome?.runtime?.lastError); } catch { err = true; }
+      cb?.(err ? null : resp);
+    });
+    return true;
+  } catch { cb?.(null); return false; }
+};
 let timerId = null, snoozeWakeId = null;
 let remaining = 0, timerStartedAt = 0;
 let current = null;
@@ -29,13 +38,11 @@ function pauseTimer() {
   remaining = Math.max(0, remaining - (performance.now() - timerStartedAt));
 }
 function requestLifecycle(reset = false) {
-  if (!runtimeAlive()) return stopAll();
-  try {
-    chrome.runtime.sendMessage({ type: reset ? "santa-schedule" : "santa-lifecycle" }, (r) => {
-      if (chrome.runtime.lastError || !r?.ok) return;
-      applyActivity(r);
-    });
-  } catch { stopAll(); }
+  if (!_runtimeAlive()) return invalidateExtension();
+  if (!_safeSend({ type: reset ? "santa-schedule" : "santa-lifecycle" }, (r) => {
+    if (!r?.ok) { if (!_runtimeAlive()) invalidateExtension(); return; }
+    applyActivity(r);
+  })) invalidateExtension();
 }
 function schedule() { scheduleEpoch++; requestLifecycle(true); }
 function armSnoozeWake() {
@@ -50,22 +57,20 @@ function armSnoozeWake() {
 function mayShow(wantAdvent = false) {
   const [lo] = FREQ_MINUTES[settings.santaFreq] || FREQ_MINUTES[3];
   return new Promise((resolve) => {
-    try {
-      chrome.runtime.sendMessage({ type: "santa-may-show", gapMs: lo * 60000 * .8, advent: wantAdvent, jingleOk: !advent()?.magicSignOut?.() }, (r) => {
-        if (chrome.runtime.lastError) return resolve(false);
-        reviewNext = Boolean(r?.review); adventNext = r?.advent?.day ? r.advent : null; jingleNext = Boolean(r?.jingle);
-        resolve(Boolean(r?.ok));
-      });
-    } catch { resolve(false); }
+    _safeSend({ type: "santa-may-show", gapMs: lo * 60000 * .8, advent: wantAdvent, jingleOk: !advent()?.magicSignOut?.() }, (r) => {
+      if (!r) return resolve(false);
+      reviewNext = Boolean(r.review); adventNext = r.advent?.day ? r.advent : null; jingleNext = Boolean(r.jingle);
+      resolve(Boolean(r.ok));
+    });
   });
 }
 function releaseDelivery(job) {
   if (!job?.token) return;
-  try { chrome.runtime.sendMessage({ type: "santa-advent-release", token: job.token }, () => void chrome.runtime.lastError); } catch {}
+  _safeSend({ type: "santa-advent-release", token: job.token });
 }
 async function fire() {
   timerId = null;
-  if (!runtimeAlive()) return stopAll();
+  if (!_runtimeAlive()) return invalidateExtension();
   const epoch = scheduleEpoch;
   if (!canAnimateHere() || reducedMotion?.matches || current) return;
   const wantAdvent = Boolean(advent()?.wantsPresent());
@@ -106,7 +111,7 @@ function applyActivity(state) {
   resume();
 }
 function resume() {
-  if (!runtimeAlive()) return stopAll();
+  if (!_runtimeAlive()) return invalidateExtension();
   if (!isActiveHere() || document.fullscreenElement) return;
   Decor.render();
   if (layer) layer.classList.toggle("suspended", !canAnimateHere());
@@ -153,39 +158,62 @@ function stopAll() {
   root?.getAnimations?.().forEach((a) => a.cancel());
   host?.remove(); host = root = layer = null;
 }
+let _invalidated = false;
+const lifecycleCtl = new AbortController();
+function invalidateExtension() {
+  if (_invalidated) return;
+  _invalidated = true;
+  if (typeof contextInvalidated !== "undefined") contextInvalidated = true;
+  lifecycleCtl.abort();
+  clearTimeout(snoozeWakeId); snoozeWakeId = null;
+  stopAll();
+}
 // Keyboard focus (omnibox, toolbar, DevTools) is not browser-window ownership.
-window.addEventListener("focus", () => { if (!runtimeAlive()) stopAll(); else requestLifecycle(); });
+window.addEventListener("focus", () => { if (!_runtimeAlive()) invalidateExtension(); else requestLifecycle(); }, { signal: lifecycleCtl.signal });
 document.addEventListener("visibilitychange", () => {
+  if (!_runtimeAlive()) return invalidateExtension();
   if (document.visibilityState === "visible") requestLifecycle();
   else stopTransient();
-});
+}, { signal: lifecycleCtl.signal });
 document.addEventListener("fullscreenchange", () => {
+  if (!_runtimeAlive()) return invalidateExtension();
   if (document.fullscreenElement) stopAll(); else requestLifecycle();
-});
-window.addEventListener("pagehide", () => { advent()?.forget(); stopAll(); });
-window.addEventListener("pageshow", () => requestLifecycle());
-reducedMotion?.addEventListener?.("change", () => { stopTransient(); requestLifecycle(); });
+}, { signal: lifecycleCtl.signal });
+window.addEventListener("pagehide", () => { advent()?.forget(); stopAll(); }, { signal: lifecycleCtl.signal });
+window.addEventListener("pageshow", () => { if (!_runtimeAlive()) invalidateExtension(); else requestLifecycle(); }, { signal: lifecycleCtl.signal });
+reducedMotion?.addEventListener?.("change", () => {
+  if (!_runtimeAlive()) return invalidateExtension();
+  stopTransient(); requestLifecycle();
+}, { signal: lifecycleCtl.signal });
 function load(cb) {
-  chrome.storage.sync.get(null, (data) => {
-    if (chrome.runtime.lastError) return;
-    settings = mergeSantaSettings(data); cb?.();
-  });
+  if (!_runtimeAlive()) return invalidateExtension();
+  try {
+    globalThis.chrome.storage.sync.get(null, (data) => {
+      let err = false;
+      try { err = Boolean(globalThis.chrome?.runtime?.lastError); } catch { err = true; }
+      if (err) { if (!_runtimeAlive()) invalidateExtension(); return; }
+      settings = mergeSantaSettings(data); cb?.();
+    });
+  } catch { invalidateExtension(); }
 }
 load(() => { armSnoozeWake(); Decor.render(); requestLifecycle(); });
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "sync") return;
-  const keys = Object.keys(changes);
-  if (keys.length === 1 && keys[0] === "santaCanesCaught") {
-    settings.santaCanesCaught = Number(changes.santaCanesCaught.newValue) || 0; return;
-  }
-  load(() => {
-    armSnoozeWake();
-    if (!settings.santaSound) Sound.stop();
-    advent()?.settingsChanged();
-    if (!isActiveHere()) return stopAll();
-    Decor.render(); requestLifecycle();
+try {
+  globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
+    if (!_runtimeAlive()) return invalidateExtension();
+    if (area !== "sync") return;
+    const keys = Object.keys(changes);
+    if (keys.length === 1 && keys[0] === "santaCanesCaught") {
+      settings.santaCanesCaught = Number(changes.santaCanesCaught.newValue) || 0; return;
+    }
+    load(() => {
+      armSnoozeWake();
+      if (!settings.santaSound) Sound.stop();
+      advent()?.settingsChanged();
+      if (!isActiveHere()) return stopAll();
+      Decor.render(); requestLifecycle();
+    });
   });
-});
+} catch { invalidateExtension(); }
 function summonAct(msg, reply) {
   if (!isActiveHere() || document.fullscreenElement || !canAnimateHere()) return reply({ ok: false, paused: true });
   if (msg.act === "blower") { if (!Snow.hasPile()) Snow.seed(); onPileClick(null); }
@@ -213,18 +241,21 @@ function summonAct(msg, reply) {
   else if (Object.hasOwn(ACTS, msg.act)) run(msg.act);
   reply({ ok: true });
 }
-chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-  if (msg?.type === "santa-ping") { reply({ ok: true, active: isActiveHere() }); return; }
-  if (msg?.type === "santa-activity") { applyActivity(msg); reply({ ok: true }); return; }
-  if (msg?.type !== "santa-summon") return;
-  // A popup/worker preview may arrive before the tab's first ownership snapshot.
-  // Revalidate with Chrome rather than requiring a click to focus the document.
-  try {
-    chrome.runtime.sendMessage({ type: "santa-lifecycle" }, (state) => {
-      if (chrome.runtime.lastError || !state?.ok) return reply({ ok: false, paused: true });
+try {
+  globalThis.chrome?.runtime?.onMessage?.addListener((msg, _sender, reply) => {
+    if (msg?.type === "santa-ping") { reply({ ok: true, active: isActiveHere() }); return; }
+    if (msg?.type === "santa-activity") { applyActivity(msg); reply({ ok: true }); return; }
+    if (msg?.type !== "santa-summon") return;
+    // A popup/worker preview may arrive before the tab's first ownership snapshot.
+    // Revalidate with Chrome rather than requiring a click to focus the document.
+    if (!_safeSend({ type: "santa-lifecycle" }, (state) => {
+      if (!state?.ok) return reply({ ok: false, paused: true });
       applyActivity(state);
       summonAct(msg, reply);
-    });
-  } catch { reply({ ok: false, paused: true }); }
-  return true;
-});
+    })) {
+      invalidateExtension();
+      reply({ ok: false, paused: true });
+    }
+    return true;
+  });
+} catch { invalidateExtension(); }

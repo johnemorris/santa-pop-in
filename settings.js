@@ -121,7 +121,7 @@ const SANTA_BRAND_URL = "https://jem6.com/extensions/santa-pop-in";
 // the cone. The Dec 24 star is always at the treetop and locked there. "hung" is the default slot
 // an ornament got when it was opened (its position until the user drops it somewhere).
 // "pile" is where each waiting present sits under the tree ({h: home} or {c: 1} front and
-// center — five definite spots), assigned once when the present is first placed (the closest
+// center — 24 definite spaces), assigned once when the present is first placed (the closest
 // spot free) and kept until it is opened, so opening one present never moves another.
 // "unopened" is a snapshot of the presents still waiting, written with every change.
 // "shown" marks the day Santa delivered a present; "santaInstalledAt" (also local) is when the
@@ -281,11 +281,12 @@ function santaAdventShowsJoke(day, now = new Date()) {
 }
 
 // The magic sign ("Push to magically open all gifts") is a one-time offer: it comes out the
-// first time more presents wait than the pile shows (5), and never again after that first
+// first time more than five presents wait, and never again after that first
 // display (state.signShown stamps it), whether it was pushed or ignored.
-const SANTA_ADVENT_SHOWN_MAX = 5;
+const SANTA_ADVENT_SHOWN_MAX = 24;
+const SANTA_ADVENT_SIGN_THRESHOLD = 5;
 function santaAdventSignWanted(unopened, signShown = 0) {
-  return Number(unopened) > SANTA_ADVENT_SHOWN_MAX && !Number(signShown);
+  return Number(unopened) > SANTA_ADVENT_SIGN_THRESHOLD && !Number(signShown);
 }
 
 // Stamp the sign's one display. Returns the state to save, or null outside the season; a second
@@ -297,8 +298,8 @@ function santaAdventSignStamp(state, now = Date.now()) {
   return s;
 }
 
-// A pile-spot map worth keeping: days 1-24, each spot one of the five definite spots (a home
-// 0-3, or front and center). One present per spot; anything else is dropped, and the layout
+// A pile-spot map worth keeping: days 1-24, each with one of 24 spaces (c or h0-h22).
+// Legacy h23 is accepted on read and reassigned by the layout. Anything else is dropped, and the layout
 // simply places that present afresh in the closest spot free.
 function santaAdventPileSpotsClean(spots) {
   const out = {};

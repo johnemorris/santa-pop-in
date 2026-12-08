@@ -512,3 +512,137 @@ test("worker lifecycle revokes old owners first, keeps one deadline, and recheck
   assert.equal(session.santaAppearanceClock.due,due);assert.equal(session.santaActivityOwner,active);
   assert.ok(hooks.tab&&hooks.focus&&hooks.bounds,'Chrome events drive ownership');
 });
+
+test("invalidated extension context cleans up safely without breaking disable/re-enable", () => {
+  const winListeners = new Map(), docListeners = new Map();
+  const addTo = (map) => (ev, fn, opts) => {
+    if (!map.has(ev)) map.set(ev, new Set());
+    const set = map.get(ev);
+    const rec = { fn };
+    set.add(rec);
+    opts?.signal?.addEventListener("abort", () => set.delete(rec), { once: true });
+  };
+  const emit = (map, ev) => { for (const { fn } of [...(map.get(ev) || [])]) fn(); };
+  let syncData = { santaEnabled: true }, storageChanged, decorRenders = 0, snowClears = 0, hostRemoved = false;
+  const ctx = vm.createContext({
+    AbortController, setTimeout, clearTimeout,
+    performance: { now: () => 0 },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    window: {
+      location: { hostname: "example.com" },
+      addEventListener: addTo(winListeners),
+    },
+    document: {
+      visibilityState: "visible",
+      fullscreenElement: null,
+      addEventListener: addTo(docListeners),
+    },
+    Sound: { stop() {} },
+    Snow: { clear() { snowClears++; }, suspend() {} },
+    Decor: { render() { decorRenders++; }, clear() {}, activity() {} },
+    host: { remove() { hostRemoved = true; } }, root: null, layer: null,
+    ACTS: {}, activeCanes: new Set(), blowerCtl: null,
+    mergeSantaSettings: (d) => ({ santaEnabled: true, santaFreq: 3, santaActs: { peek: true }, santaPausedSites: [], santaSnoozeUntil: 0, ...d }),
+    chrome: {
+      runtime: {
+        id: "ext-id",
+        getURL: (p) => `chrome-extension://ext-id/${p}`,
+        sendMessage: (_m, cb) => cb({ ok: true, active: true, revision: 1, due: Date.now() + 60000 }),
+        onMessage: { addListener() {} },
+      },
+      storage: {
+        sync: { get: (_d, cb) => cb(syncData) },
+        onChanged: { addListener(fn) { storageChanged = fn; } },
+      },
+    },
+  });
+  vm.runInContext(read("settings.js") + "\n" + read("content/core.js") + "\n" + read("content/main.js"), ctx);
+  assert.ok(decorRenders >= 1);
+
+  // Ordinary disable -> re-enable must remain reversible and keep listeners attached.
+  syncData = { santaEnabled: false };
+  storageChanged({ santaEnabled: { newValue: false } }, "sync");
+  assert.equal(hostRemoved, true);
+  const rendersBeforeReenable = decorRenders;
+  syncData = { santaEnabled: true };
+  storageChanged({ santaEnabled: { newValue: true } }, "sync");
+  assert.ok(decorRenders > rendersBeforeReenable, "re-enabling restores decorations");
+  assert.ok(winListeners.get("focus")?.size > 0, "focus listener stays attached across disable/re-enable");
+
+  // Permanent context invalidation: chrome.runtime disappears completely.
+  delete ctx.chrome.runtime;
+  assert.doesNotThrow(() => emit(winListeners, "focus"));
+  assert.doesNotThrow(() => emit(docListeners, "visibilitychange"));
+  assert.doesNotThrow(() => emit(docListeners, "fullscreenchange"));
+  assert.doesNotThrow(() => emit(winListeners, "pageshow"));
+  assert.doesNotThrow(() => storageChanged({ santaEnabled: { newValue: true } }, "sync"));
+  assert.equal(vm.runInContext('url("images/santa-walk.webp")', ctx), "");
+  assert.equal(ctx.safeSendMessage({ type: "santa-ping" }), false);
+  assert.equal(ctx.isActiveHere(), false);
+  assert.equal(winListeners.get("focus")?.size || 0, 0, "focus listener detached after permanent invalidation");
+  assert.equal(docListeners.get("visibilitychange")?.size || 0, 0, "visibility listener detached after permanent invalidation");
+  assert.ok(snowClears >= 2);
+});
+
+test("cloud drag suppresses only completed-drag clicks and never swallows clicks after pointercancel", () => {
+  const makeNode = (className = "") => {
+    const listeners = new Map();
+    const classes = new Set(className.split(/\s+/).filter(Boolean));
+    const node = {
+      style: {}, innerHTML: "",
+      classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
+      addEventListener: (ev, fn) => { if (!listeners.has(ev)) listeners.set(ev, []); listeners.get(ev).push(fn); },
+      dispatch: (ev, data = {}) => { for (const fn of listeners.get(ev) || []) fn({ type: ev, stopPropagation() {}, preventDefault() {}, ...data }); },
+      animate: () => ({ currentTime: 0, playState: "running", pause() { this.playState = "paused"; }, play() { this.playState = "running"; }, cancel() {}, onfinish: null, oncancel: null }),
+      getBoundingClientRect: () => ({ left: 100, right: 220, top: 40, bottom: 110, width: 120, height: 70 }),
+      setPointerCapture() {}, remove() {},
+    };
+    return node;
+  };
+  const setupCloud = () => {
+    let actorNode = null, stopped = false;
+    const pending = [];
+    const ctx = vm.createContext({
+      AbortController, clearTimeout, requestAnimationFrame: () => 0, cancelAnimationFrame() {},
+      setTimeout: (fn) => { pending.push(fn); return pending.length; },
+      performance: { now: () => 0 },
+      reducedMotion: { matches: false, addEventListener() {}, removeEventListener() {} },
+      window: { innerWidth: 1000, matchMedia: () => ({ matches: false }) },
+      el: (_tag, props = {}) => {
+        const n = makeNode(props.className || "");
+        if ((props.className || "").includes("cloudy")) actorNode = n;
+        return n;
+      },
+      Snow: { emit: () => ({ rate: 7, heavy: false, stop() { stopped = true; } }), evaporate() {} },
+      Sound: { cloud: () => () => {} },
+      played: () => new Promise(() => {}),
+      rand: (a) => a,
+    });
+    vm.runInContext(read("settings.js") + "\n" + read("content/core.js") + "\n" + read("content/acts.js"), ctx);
+    ctx.actCloud(new AbortController().signal);
+    const flush = () => { while (pending.length) pending.shift()(); };
+    return { actor: actorNode, isStopped: () => stopped, flush };
+  };
+
+  // Cancelled drag: pointercancel must NOT suppress the next legitimate click.
+  const c1 = setupCloud();
+  c1.actor.dispatch("pointerdown", { pointerId: 1, button: 0, clientX: 100 });
+  c1.actor.dispatch("pointermove", { pointerId: 1, buttons: 1, clientX: 140 });
+  c1.actor.dispatch("pointercancel", { pointerId: 1 });
+  assert.equal(c1.isStopped(), false);
+  c1.actor.dispatch("click");
+  c1.flush();
+  assert.equal(c1.isStopped(), true, "click after pointercancel dismisses cloud");
+
+  // Completed drag: synthesized click is suppressed, but subsequent click dismisses cloud.
+  const c2 = setupCloud();
+  c2.actor.dispatch("pointerdown", { pointerId: 2, button: 0, clientX: 100 });
+  c2.actor.dispatch("pointermove", { pointerId: 2, buttons: 1, clientX: 150 });
+  c2.actor.dispatch("pointerup", { pointerId: 2 });
+  c2.actor.dispatch("click");
+  c2.flush();
+  assert.equal(c2.isStopped(), false, "completed drag does not dismiss cloud");
+  c2.actor.dispatch("click");
+  c2.flush();
+  assert.equal(c2.isStopped(), true, "subsequent click after completed drag dismisses cloud");
+});

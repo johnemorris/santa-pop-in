@@ -128,6 +128,28 @@ const CSS = `
   .rig-carry.waddle .leg-back  { animation: walkBackToFront 0.72s linear infinite; }
   .rig-carry.waddle .leg-front { animation: walkFrontToBack 0.72s linear infinite; }
 
+  /* The same illustrated arms remain in place until the box is down. Then
+     the near forearm lowers and the far arm rises from its shoulder to wave.
+     The restored coat replaces the torso underneath those moving layers. */
+  .rig-carry {
+    --near-arm: polygon(42.308% 46.393%, 46.154% 46.393%, 49.038% 47.869%, 51.538% 49.836%, 52.885% 50.000%, 57.692% 50.492%, 60.385% 51.639%, 60.577% 52.623%, 62.308% 52.623%, 65.000% 51.803%, 67.692% 52.459%, 69.808% 53.934%, 70.192% 54.590%, 69.423% 55.738%, 67.115% 56.885%, 63.077% 57.377%, 57.885% 57.541%, 52.692% 56.557%, 50.962% 58.197%, 48.462% 59.344%, 46.154% 59.672%, 43.654% 59.016%, 41.154% 57.377%, 40.000% 54.754%, 40.000% 51.803%);
+    --far-arm: polygon(68.077% 36.066%, 70.577% 36.721%, 74.038% 40.328%, 76.923% 43.934%, 80.577% 48.525%, 83.462% 50.000%, 85.000% 51.803%, 85.000% 54.262%, 82.692% 55.574%, 79.038% 56.393%, 75.192% 56.557%, 72.308% 55.738%, 70.192% 54.754%, 70.192% 53.770%, 68.077% 52.787%, 66.346% 50.656%, 66.154% 47.541%, 66.731% 44.098%, 67.115% 41.311%, 67.692% 39.016%);
+
+  }
+  .delivery-coat, .delivery-arm, .delivery-upper-arm { visibility: hidden; pointer-events: none; }
+  .delivery-upper-arm { clip-path: polygon(28% 31%, 35% 30%, 42% 35%, 46% 43%, 47% 46%, 42% 47%, 40% 49%, 35% 49%, 29% 46%, 26% 40%, 26% 35%); z-index: 3; }
+  .delivery-arm.near { clip-path: var(--near-arm); transform-origin: 43% 48%; z-index: 4; }
+  .delivery-arm.far { clip-path: var(--far-arm); transform-origin: 68% 38%; z-index: 1; }
+  .delivery-arm { transition: transform .5s ease-in-out; }
+  .delivery-farewell .delivery-upper-arm, .delivery-farewell .delivery-arm { visibility: visible; }
+  .delivery-farewell .torso { z-index: 2; }
+  .delivery-farewell .delivery-arm.near { transform: rotate(68deg); }
+  .delivery-farewell .delivery-arm.far {
+    transform: rotate(-115deg);
+    animation: deliveryWave .9s ease-in-out .5s infinite;
+  }
+  @keyframes deliveryWave { 0%, 100% { transform: rotate(-115deg); } 50% { transform: rotate(-96deg); } }
+
   /* The carried box shares the rig's motion so it stays seated on his palms. */
   .carried-present { position: absolute; z-index: 2; pointer-events: none; }
   .carried-present .shadow { display: none; }

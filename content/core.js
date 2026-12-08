@@ -22,7 +22,27 @@ const ACT_WEIGHTS = { peek: 44, walk: 22, sleigh: 11, cloud: 12, sign: 6, drop: 
 
 let settings = mergeSantaSettings();
 
-const url = (p) => chrome.runtime.getURL(p);
+const runtimeAlive = () => { try { return Boolean(globalThis.chrome?.runtime?.id); } catch { return false; } };
+let contextInvalidated = false;
+
+function safeSendMessage(msg, cb) {
+  if (!runtimeAlive()) { cb?.(null); return false; }
+  try {
+    globalThis.chrome.runtime.sendMessage(msg, (resp) => {
+      let err = false;
+      try { err = Boolean(globalThis.chrome?.runtime?.lastError); } catch { err = true; }
+      cb?.(err ? null : resp);
+    });
+    return true;
+  } catch {
+    cb?.(null);
+    return false;
+  }
+}
+
+const url = (p) => {
+  try { return globalThis.chrome?.runtime?.getURL?.(p) || ""; } catch { return ""; }
+};
 const rand = (a, b) => a + Math.random() * (b - a);
 const sizeScale = () => SIZE_SCALES[settings.santaSize] || 1;
 const sleep = (ms, signal) =>
@@ -57,7 +77,7 @@ function isSnoozed() {
 }
 
 function isActiveHere() {
-  return Boolean(settings.santaEnabled) && !isSitePaused() && !isSnoozed();
+  return !contextInvalidated && Boolean(settings.santaEnabled) && !isSitePaused() && !isSnoozed();
 }
 
 // Browser tab/window ownership comes from the MV3 worker, independently of keyboard focus.

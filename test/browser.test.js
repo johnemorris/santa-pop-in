@@ -549,10 +549,92 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await page.locator('.advent-present [aria-label="Open the Dec 24 present (the star)"]').waitFor();
       const after = await page.locator('.advent-present [aria-label="Open the Dec 24 present (the star)"]').boundingBox();
       for (const key of ['x','y','width','height']) assert.ok(Math.abs(before[key]-after[key]) < 1, `set-down preserves ${key}`);
+      assert.equal(await world(`Number(root.querySelector('.actor').style.zIndex)<Number([...root.querySelectorAll('.advent-present')].find(n=>n.firstElementChild.getAttribute('aria-label').includes('Dec 24 ')).style.zIndex)`),true,'today stays in front of Santa after placement');
+      await page.waitForTimeout(650);
+      assert.equal(await page.locator('.rig-carry.delivery-farewell').count(), 1);
+      const lowered = await page.locator('.delivery-arm.near').evaluate(e=>getComputedStyle(e).transform);
+      const wave1 = await page.locator('.delivery-arm.far').evaluate(e=>getComputedStyle(e).transform);
+      await page.waitForTimeout(260);
+      const wave2 = await page.locator('.delivery-arm.far').evaluate(e=>getComputedStyle(e).transform);
+      assert.notEqual(lowered,'none','one arm has lowered');
+      assert.notEqual(wave1,wave2,'the other arm waves');
+      await page.screenshot({path:path.join(AUDIT_DIR,'delivery-farewell.png')});
       await clean();
       await clock(null);
       await page.setViewportSize({ width: 1280, height: 800 });
       await settings({ santaSize: 2, santaActs: { advent: true, elves: true } });
+    });
+
+    await check("Advent pile: today remains in front, all 24 gifts have clickable visible areas, opening keeps occupied spaces fixed", async () => {
+      await clean();
+      await settings({santaEnabled:true,santaActs:{advent:true,elves:false}});
+      const shown=Object.fromEntries(Array.from({length:24},(_,i)=>[i+1,1]));
+      await clock(new Date(2026,11,24,12).getTime());
+      await worker.evaluate(shown=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,shown,signShown:1},santaReview:{done:true},santaJingle:{done:true}}),shown);
+      await clean();
+      await world('Advent.restore()');
+      await page.locator('.advent-present').first().waitFor();
+      for(const viewport of [{width:1280,height:800},{width:390,height:500},{width:390,height:1000},{width:280,height:400}]) {
+        await page.setViewportSize(viewport);
+        await page.waitForTimeout(320);
+        assert.equal(await page.locator('.advent-present').count(),24,'no gifts are hidden by a display cap');
+        const visible=await world(`(() => [...root.querySelectorAll('.advent-present')].map(node=>{
+          const body=node.querySelector('.body'), b=body.getBBox(), m=body.getScreenCTM();
+          let hits=0,total=0;
+          for(let x=1;x<20;x++) for(let y=1;y<20;y++) {
+            const p=new DOMPoint(b.x+b.width*x/20,b.y+b.height*y/20).matrixTransform(m);
+            total++;
+            if(root.elementFromPoint(p.x,p.y)?.closest('.advent-present')===node)hits++;
+          }
+          return {label:node.firstElementChild.getAttribute('aria-label'),hits,total};
+        }))()`);
+        await page.screenshot({path:path.join(AUDIT_DIR,`gift-spaces-${viewport.width}x${viewport.height}.png`)});
+        if(visible.some(g=>g.hits<8)) console.log('GIFT_VISIBILITY',JSON.stringify(visible),await world('Advent.treeBox()'));
+        for(const gift of visible) assert.ok(gift.hits>=8,`${viewport.width}x${viewport.height}: ${gift.label} stays visible and clickable (${gift.hits})`);
+        const today=visible.find(g=>g.label.includes('Dec 24 '));
+        assert.ok(today.hits/today.total>.8,'today has a clear visible face in front of other gifts');
+      }
+      await page.setViewportSize({width:1280,height:800});
+      await page.waitForTimeout(320);
+      const positions=()=>world(`Object.fromEntries([...root.querySelectorAll('.advent-present')].map(n=>[n.firstElementChild.getAttribute('aria-label'),[n.style.left,n.style.bottom,n.style.zIndex]]))`);
+      const before=await positions();
+      await worker.evaluate(async()=>{
+        const {santaAdvent}=await chrome.storage.local.get('santaAdvent');
+        await chrome.storage.local.set({santaAdvent:{...santaAdvent,opened:{...santaAdvent.opened,23:1}}});
+      });
+      await page.waitForTimeout(100);
+      const after=await positions();
+      assert.equal(Object.keys(after).length,23,'opening removes exactly one gift');
+      for(const [label,pos] of Object.entries(after)) assert.deepEqual(pos,before[label],`${label} stays in its own space`);
+      await clean();await clock(null);await settings({santaActs:{advent:true,elves:true}});
+    });
+
+    await check("Advent delivery: reserved destination survives real storage updates and farewell continues on the walk out", async () => {
+      await clean();await clock(new Date(2026,11,8,12).getTime());
+      await settings({santaSize:2,santaActs:{advent:true,elves:false}});
+      await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,opened:{1:1,2:1},shown:{3:1,4:1,5:1,6:1,7:1},pile:{3:{c:1},5:{h:1},6:{h:0},7:{h:3}},signShown:1},santaReview:{done:true},santaJingle:{done:true}}));
+      await world('Advent.restore()');
+      assert.equal((await summon('gift')).ok,true);
+      await page.locator('.carried-present').waitFor();
+      // Allow the reservation's asynchronous pile write and its storage callback.
+      await page.waitForTimeout(150);
+      await world("root.querySelector('.actor').getAnimations().forEach(a=>a.finish())");
+      await page.waitForTimeout(80);
+      await world("root.querySelector('.carried-present').getAnimations().forEach(a=>{a.pause();a.currentTime=a.effect.getTiming().duration-.01})");
+      const before=await page.locator('.carried-present > svg').boundingBox();
+      await world("root.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).forEach(a=>a.finish())");
+      await page.locator('.advent-present [aria-label="Open the Dec 8 present"]').waitFor();
+      await page.waitForTimeout(150);
+      const after=await page.locator('.advent-present [aria-label="Open the Dec 8 present"]').boundingBox();
+      for(const key of ['x','y','width','height'])assert.ok(Math.abs(before[key]-after[key])<1,`real delivery does not snap ${key}`);
+      await page.waitForTimeout(1350);
+      assert.equal(await page.locator('.rig-carry.delivery-farewell.waddle').count(),1,'farewell stays active as he walks right');
+      const wave=await page.locator('.delivery-arm.far').evaluate(e=>e.getAnimations().find(a=>a.animationName==='deliveryWave')?.playState);
+      assert.equal(wave,'running');
+      const x=await page.locator('.actor').evaluate(e=>e.getBoundingClientRect().left);
+      await page.waitForTimeout(250);
+      assert.ok(await page.locator('.actor').evaluate(e=>e.getBoundingClientRect().left)>x,'Santa exits toward the right');
+      await clean();await clock(null);await settings({santaActs:{advent:true,elves:true}});
     });
 
     await check("Advent opens a real present by keyboard, stores ornament, toggles and restores", async () => {

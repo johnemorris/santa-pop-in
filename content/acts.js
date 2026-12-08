@@ -790,29 +790,42 @@ async function actCloud(signal) {
 
   // Drag the cloud forward or back: press, move past a small threshold, and
   // the drift pauses while the cloud follows the pointer; release resumes
-  // the drift from the new spot. A drag never counts as a click.
-  let dragStartX = 0, dragBaseTime = 0, justDragged = false;
+  // the drift from the new spot. A completed drag suppresses only the click
+  // synthesized from that pointerup; a cancelled drag never suppresses clicks.
+  let activePointer = null, dragStartX = 0, dragBaseTime = 0, didDrag = false, suppressClick = false;
   const tripDur = ((W + 140) / 30) * 1000;
   const tripVel = (to - from) / tripDur; // px per ms of trip time
   actor.addEventListener("pointerdown", (e) => {
     if (dismissed || signal.aborted || e.button > 0) return;
+    activePointer = e.pointerId ?? null;
     dragStartX = e.clientX;
     dragBaseTime = trip.currentTime || 0;
-    justDragged = false;
+    didDrag = false;
+    suppressClick = false;
     try { actor.setPointerCapture(e.pointerId); } catch {}
   });
   actor.addEventListener("pointermove", (e) => {
     if (dismissed || signal.aborted || !(e.buttons & 1)) return;
+    if (activePointer != null && e.pointerId != null && e.pointerId !== activePointer) return;
     const dx = e.clientX - dragStartX;
     if (!dragging && Math.abs(dx) < 6) return;
-    if (!dragging) { dragging = true; trip.pause(); actor.classList.add("dragging"); }
+    if (!dragging) { dragging = true; didDrag = true; trip.pause(); actor.classList.add("dragging"); }
     trip.currentTime = Math.max(0, Math.min(tripDur, dragBaseTime + dx / tripVel));
     wakeSteer();
   });
-  const endDrag = () => {
+  const endDrag = (e) => {
+    if (activePointer != null && e.pointerId != null && e.pointerId !== activePointer) return;
+    activePointer = null;
+    const cancelled = e.type === "pointercancel";
+    if (cancelled) {
+      didDrag = false;
+      suppressClick = false;
+    } else if (didDrag) {
+      suppressClick = true;
+      didDrag = false;
+    }
     if (!dragging) return;
     dragging = false;
-    justDragged = true;
     actor.classList.remove("dragging");
     if (!dismissed && !signal.aborted) trip.play();
   };
@@ -822,7 +835,7 @@ async function actCloud(signal) {
   actor.addEventListener("click", (e) => {
     e.stopPropagation();
     e.preventDefault();
-    if (justDragged) { justDragged = false; return; }
+    if (suppressClick) { suppressClick = false; return; }
     if (dismissed || signal.aborted) return;
     clicks++;
     // From the second click on, snow responds right away instead of waiting

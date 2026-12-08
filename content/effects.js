@@ -62,7 +62,10 @@ function createRiggedSprite(src, width, rigClass, motionClass, parent) {
   // Santa (bag and all) rather than an invisible rig carrying a present.
   // The carry sprite is an embedded data URI, so this is belt-and-braces.
   if (src.startsWith("data:image/webp")) {
-    for (const img of parts) img.addEventListener("error", () => { img.src = url("images/santa-walk.webp"); }, { once: true });
+    for (const img of parts) img.addEventListener("error", () => {
+      const fallback = url("images/santa-walk.webp");
+      if (fallback) img.src = fallback;
+    }, { once: true });
   }
   return rig;
 }
@@ -212,16 +215,11 @@ function spawnCandyGlitter(cx, cy) {
 function recordCanePop() {
   const next = (Number(settings.santaCanesCaught) || 0) + 1;
   settings.santaCanesCaught = next;
-  try {
-    // The worker serializes increments from different tabs so sync lag cannot
-    // make two clicks overwrite one another's counter update.
-    chrome.runtime.sendMessage({ type: "santa-cane-pop" }, (response) => {
-      if (chrome.runtime.lastError) return;
-      if (response?.ok) settings.santaCanesCaught = response.count;
-    });
-  } catch {
-    // ignore if extension context reloaded
-  }
+  // The worker serializes increments from different tabs so sync lag cannot
+  // make two clicks overwrite one another's counter update.
+  safeSendMessage({ type: "santa-cane-pop" }, (response) => {
+    if (response?.ok) settings.santaCanesCaught = response.count;
+  });
   return next;
 }
 
