@@ -117,6 +117,16 @@ function flakeSprites() {
 // the column mid-air).
 const MAX_FLAKES = 4400;
 
+// A flake keeps its own outward bias; smooth local eddies strengthen as it
+// leaves the cloud, widening the fall without random per-frame jolts.
+function cloudSnowDrift(f, t, breeze) {
+  const fall = Math.max(0, f.y - (f.sy ?? f.y));
+  const spread = Math.min(1.8, Math.sqrt(fall / 240));
+  const eddy = Math.sin(t * .9 + f.y * .012 + f.phase * .3) * 11 * spread;
+  return Math.max(-100, Math.min(100,
+    (f.drift || 0) + (f.fan || 0) * 28 * spread + breeze * (.35 + .65 * spread) + eddy));
+}
+
 const Snow = (() => {
   const COL = 4; // px per height column
   const HIT = 40; // px per clickable pile segment
@@ -185,7 +195,8 @@ const Snow = (() => {
   function settle() {
     for (let i = 0; i < heights.length - 1; i++) {
       const d = heights[i] - heights[i + 1];
-      if (Math.abs(d) > 1.2) {
+      const ridge = 1.6 + .5 * Math.sin(i * .43) + .3 * Math.sin(i * 1.17);
+      if (Math.abs(d) > ridge) {
         const m = d * 0.18;
         heights[i] -= m;
         heights[i + 1] += m;
@@ -342,7 +353,7 @@ const Snow = (() => {
             // Blizzard flakes fall faster: the storm drives them down, and a
             // shorter fall keeps the three-cloud steady state under the cap.
             vy: (kind === 4 ? rand(48, 78) : rand(30, 55)) * (em.heavy ? 1.6 : 1), phase: Math.random() * 6.28, sway: rand(14, 30),
-            drift: rand(-14, 14), flutter: rand(1.1, 1.9),
+            drift: rand(-14, 14), flutter: rand(1.1, 1.9), fan: rand(-1, 1), vx: 0,
             rot: Math.random() * Math.PI, spin: kind === 4 ? rand(-0.4, 0.4) : rand(-1.2, 1.2), kind,
           });
         }
@@ -373,7 +384,10 @@ const Snow = (() => {
       }
       const py = f.y;
       f.y += f.vy * dt;
-      f.x += (Math.sin(f.phase) * f.sway + Math.sin(f.phase * 2.3 + t * 0.9) * 5 + (f.drift || 0) + breeze) * dt;
+      const target = cloudSnowDrift(f, t, breeze);
+      f.vx = (f.vx || 0) + (target - (f.vx || 0)) * Math.min(1, dt * 1.3);
+      f.x += (Math.sin(f.phase) * f.sway + Math.sin(f.phase * 2.3 + t * 0.9) * 5 +
+        (f.swept ? (f.drift || 0) + breeze : f.vx)) * dt;
       if (!f.evap && !f.swept && Ledges.catchFlake(f, py)) { flakes.splice(i, 1); continue; }
       if (f.y >= H - heightAt(f.x) - f.r) {
         if (f.swept) {

@@ -500,8 +500,26 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
         for (let day = 1; day <= 24; day++) {
           await clean();
           await clock(new Date(2026, 11, day, 12).getTime());
+          if (day === 8) await world('globalThis.groundTestHeightAt=Snow.heightAt;Snow.heightAt=()=>80');
           assert.equal((await summon('advent')).ok, true);
           await page.locator('.rig-carry .carried-present').waitFor();
+          if (day === 8) {
+            await world('Snow.heightAt=globalThis.groundTestHeightAt;delete globalThis.groundTestHeightAt');
+            const soleGap=await world(`(async()=>{
+              const rig=root.querySelector('.rig-carry'),img=rig.querySelector('.rig-sizer');
+              await img.decode();
+              const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+              const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
+              const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+              let last=0;
+              for(let y=Math.floor(canvas.height*.7);y<canvas.height;y++)for(let x=0;x<canvas.width;x++)if(pixels[(y*canvas.width+x)*4+3]>128)last=y;
+              rig.classList.remove('waddle');
+              const r=rig.getBoundingClientRect(),gap=innerHeight-(r.top+(last+1)/canvas.height*r.height);
+              rig.classList.add('waddle');
+              return gap;
+            })()`);
+            assert.ok(Math.abs(soleGap)<2,`size ${size}: painted boot soles meet the ground despite deep snow (${soleGap}px)`);
+          }
           await world(`(async () => {
             const rig = root.querySelector('.rig-carry');
             await Promise.all([...rig.querySelectorAll('img')].map(i => i.decode()));
@@ -549,7 +567,8 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await page.locator('.advent-present [aria-label="Open the Dec 24 present (the star)"]').waitFor();
       const after = await page.locator('.advent-present [aria-label="Open the Dec 24 present (the star)"]').boundingBox();
       for (const key of ['x','y','width','height']) assert.ok(Math.abs(before[key]-after[key]) < 1, `set-down preserves ${key}`);
-      assert.equal(await world(`Number(root.querySelector('.actor').style.zIndex)<Number([...root.querySelectorAll('.advent-present')].find(n=>n.firstElementChild.getAttribute('aria-label').includes('Dec 24 ')).style.zIndex)`),true,'today stays in front of Santa after placement');
+      assert.equal(await world(`Number(root.querySelector('.actor').style.zIndex)>Number(getComputedStyle(root.querySelector('.advent-pile')).zIndex)`),true,'Santa walks in front of the older gifts');
+      assert.equal(await world(`Number(getComputedStyle(root.querySelector('.advent-today')).zIndex)>Number(root.querySelector('.actor').style.zIndex)`),true,'Santa stays behind the newly placed gift without a layer swap');
       await page.waitForTimeout(650);
       assert.equal(await page.locator('.rig-carry.delivery-farewell').count(), 1);
       const lowered = await page.locator('.delivery-arm.near').evaluate(e=>getComputedStyle(e).transform);
@@ -578,21 +597,30 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
         await page.setViewportSize(viewport);
         await page.waitForTimeout(320);
         assert.equal(await page.locator('.advent-present').count(),24,'no gifts are hidden by a display cap');
+        const groundGaps=await world(`[...root.querySelectorAll('.advent-present .body')].map(body=>{
+          const b=body.getBBox(),m=body.getScreenCTM();
+          const ends=[b.x,b.x+b.width].map(x=>new DOMPoint(x,b.y+b.height).matrixTransform(m).y);
+          return innerHeight-Math.max(...ends);
+        })`);
+        assert.ok(groundGaps.every(g=>g>=-2 && g<6),'every tilted package touches the ground instead of sitting on another package');
         const visible=await world(`(() => [...root.querySelectorAll('.advent-present')].map(node=>{
-          const body=node.querySelector('.body'), b=body.getBBox(), m=body.getScreenCTM();
-          let hits=0,total=0;
-          for(let x=1;x<20;x++) for(let y=1;y<20;y++) {
-            const p=new DOMPoint(b.x+b.width*x/20,b.y+b.height*y/20).matrixTransform(m);
-            total++;
-            if(root.elementFromPoint(p.x,p.y)?.closest('.advent-present')===node)hits++;
+          let hits=0,total=0,faceHits=0,faceTotal=0;
+          for(const part of [node.querySelector('.body'),node.querySelector('.lid')]) {
+            const b=part.getBBox(),m=part.getScreenCTM();
+            for(let x=1;x<20;x++) for(let y=1;y<20;y++) {
+              const p=new DOMPoint(b.x+b.width*x/20,b.y+b.height*y/20).matrixTransform(m);
+              const hit=root.elementFromPoint(p.x,p.y)?.closest('.advent-present')===node;
+              total++;if(hit)hits++;
+              if(part.classList.contains('body')) {faceTotal++;if(hit)faceHits++;}
+            }
           }
-          return {label:node.firstElementChild.getAttribute('aria-label'),hits,total};
+          return {label:node.firstElementChild.getAttribute('aria-label'),hits,total,faceHits,faceTotal};
         }))()`);
         await page.screenshot({path:path.join(AUDIT_DIR,`gift-spaces-${viewport.width}x${viewport.height}.png`)});
         if(visible.some(g=>g.hits<8)) console.log('GIFT_VISIBILITY',JSON.stringify(visible),await world('Advent.treeBox()'));
         for(const gift of visible) assert.ok(gift.hits>=8,`${viewport.width}x${viewport.height}: ${gift.label} stays visible and clickable (${gift.hits})`);
         const today=visible.find(g=>g.label.includes('Dec 24 '));
-        assert.ok(today.hits/today.total>.8,'today has a clear visible face in front of other gifts');
+        assert.ok(today.faceHits/today.faceTotal>.8,'today has a clear visible face in front of other gifts');
       }
       await page.setViewportSize({width:1280,height:800});
       await page.waitForTimeout(320);
@@ -634,7 +662,117 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       const x=await page.locator('.actor').evaluate(e=>e.getBoundingClientRect().left);
       await page.waitForTimeout(250);
       assert.ok(await page.locator('.actor').evaluate(e=>e.getBoundingClientRect().left)>x,'Santa exits toward the right');
+      await page.screenshot({path:path.join(AUDIT_DIR,'restored-eighth-gift-exit.png')});
       await clean();await clock(null);await settings({santaActs:{advent:true,elves:true}});
+    });
+
+    await check("Advent pickup: the elf walks on the ground instead of at the package height", async () => {
+      await clean();await clock(new Date(2026,11,8,12).getTime());
+      await settings({santaActs:{advent:true,elves:true}});
+      await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,shown:{8:1},signShown:1},santaReview:{done:true},santaJingle:{done:true}}));
+      await world('Advent.restore()');
+      await page.locator('.advent-present [aria-label="Open the Dec 3 present"]').focus();
+      await page.keyboard.press('Enter');
+      const ornament=page.locator('.advent-orn[role="button"]');
+      await ornament.waitFor();await ornament.focus();await page.keyboard.press('Enter');
+      const elf=page.locator('.elfbox.advent-carrier');await elf.waitFor();
+      const gap=await elf.evaluate(e=>innerHeight-e.getBoundingClientRect().bottom);
+      assert.ok(Math.abs(gap+2)<1,'pickup elf uses the same bottom ground plane as the sign elf');
+      await page.screenshot({path:path.join(AUDIT_DIR,'grounded-pickup-elf.png')});
+      await clean();await clock(null);
+    });
+
+    await check("Advent hover: tree, snow bank and unopened gifts fade together and gifts remain clickable", async () => {
+      await clean();await page.goto(base);await connectWorld();await clock(new Date(2026,11,8,12).getTime());
+      await settings({santaEnabled:true,santaActs:{advent:true,elves:false}});
+      await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,shown:{8:1},signShown:1},santaReview:{done:true},santaJingle:{done:true}}));
+      await world('Advent.restore()');
+      const gift=page.locator('.advent-present [aria-label="Open the Dec 8 present"]');await gift.waitFor();
+      const treePoint=await world(`(()=>{const r=root.querySelector('.advent-tree').getBoundingClientRect();return {x:r.left+r.width*.49,y:r.top+r.height*.35}})()`);
+      await page.mouse.move(treePoint.x,treePoint.y);await page.waitForTimeout(350);
+      assert.equal(await page.locator('.advent-tree').evaluate(e=>getComputedStyle(e).opacity),'0.16');
+      assert.equal(await page.locator('.advent-present:not(.opened)').evaluateAll(es=>es.every(e=>Math.abs(Number(getComputedStyle(e).opacity)-.16)<.01)),true,'all unopened gifts share the tree fade');
+      assert.equal(await page.locator('.advent-bank').evaluate(e=>e.parentElement.classList.contains('faded')),true,'the snow bank inherits the tree fade');
+      await page.mouse.move(10,10);await page.waitForTimeout(350);
+      assert.equal(await gift.evaluate(e=>getComputedStyle(e.parentElement).opacity),'1','leaving restores gift opacity');
+      const bankPoint=await world(`(()=>{const r=root.querySelector('.advent-bank').getBoundingClientRect();return {x:Math.min(innerWidth-4,r.left+r.width*.9),y:Math.min(innerHeight-2,r.bottom-8)}})()`);
+      await page.mouse.move(bankPoint.x,bankPoint.y);await page.waitForTimeout(350);
+      assert.equal(await page.locator('.advent-tree.faded').count(),1,'hovering the bank fades the scene too');
+      await gift.locator('.body').hover({force:true});await page.waitForTimeout(350);
+      assert.ok(Number(await gift.evaluate(e=>getComputedStyle(e.parentElement).opacity))<.2,'a hovered gift becomes translucent');
+      await gift.locator('.body').click({force:true});
+      await page.locator('.advent-orn[role="button"]').waitFor();
+      await page.waitForTimeout(950);
+      assert.equal(await gift.evaluate(e=>getComputedStyle(e.parentElement).opacity),'1','an opened gift is readable at full opacity');
+      const ornament=page.locator('.advent-orn[role="button"]');await ornament.hover({force:true});await page.waitForTimeout(350);
+      assert.equal(await page.locator('.advent-tree').evaluate(e=>getComputedStyle(e).opacity),'1','the active ornament keeps the scene readable');
+      await clean();await clock(null);
+    });
+
+    await check("Advent opening visibility: hover resumes only after both elf departure and five seconds from ornament drop", async () => {
+      const start=async elves=>{
+        await clean();await page.goto(base);await connectWorld();await clock(new Date(2026,11,8,12).getTime());
+        await settings({santaEnabled:true,santaActs:{advent:true,elves}});
+        await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,shown:{8:1},signShown:1},santaReview:{done:true},santaJingle:{done:true}}));
+        await world('Advent.restore()');
+        const gift=page.locator('.advent-present [aria-label="Open the Dec 3 present"]');await gift.waitFor();
+        await page.mouse.move(10,10);
+        await gift.focus();await page.keyboard.press('Enter');
+        const ornament=page.locator('.advent-orn[role="button"]');await ornament.waitFor();
+        return ornament;
+      };
+      const hoverTree=async()=>{
+        const p=await world(`(()=>{const r=root.querySelector('.advent-tree').getBoundingClientRect();return {x:r.left+r.width*.49,y:r.top+r.height*.35}})()`);
+        await page.mouse.move(p.x,p.y);await page.waitForTimeout(350);
+      };
+      const solid=async()=>{
+        assert.equal(await page.locator('.advent-tree').evaluate(e=>getComputedStyle(e).opacity),'1');
+        assert.equal(await page.locator('.advent-present:not(.opened)').evaluateAll(es=>es.every(e=>getComputedStyle(e).opacity==='1')),true,'all other gifts stay fully visible');
+        assert.equal(await page.locator('.advent-bank').evaluate(e=>getComputedStyle(e.parentElement).opacity),'1','snow bank stays visible');
+      };
+      let ornament=await start(true);
+      await hoverTree();await solid();
+      await page.waitForTimeout(5100);await solid(); // waiting to drop never starts the countdown
+      await ornament.focus();await page.keyboard.press('Enter');
+      const elf=page.locator('.elfbox.advent-carrier');await elf.waitFor();
+      await elf.evaluate(e=>e.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).forEach(a=>a.pause()));
+      await hoverTree();await page.waitForTimeout(5100);await solid(); // elf is the later condition
+      for(let i=0;i<6;i++) {
+        await world("root.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).forEach(a=>a.finish())");
+        await page.waitForTimeout(110);
+      }
+      await elf.waitFor({state:'detached'});await page.waitForTimeout(350);
+      assert.equal(await page.locator('.advent-tree').evaluate(e=>getComputedStyle(e).opacity),'0.16','hover returns after the slow elf leaves');
+      ornament=await start(false);
+      await ornament.focus();await page.keyboard.press('Enter');
+      await hoverTree();await page.waitForTimeout(1300);await solid(); // box gone, but five seconds not yet up
+      await page.waitForTimeout(3900);
+      assert.equal(await page.locator('.advent-tree').evaluate(e=>getComputedStyle(e).opacity),'0.16','hover returns after five seconds when the box leaves first');
+      await clean();await clock(null);
+    });
+
+    await check("Advent opening hover latch: scene stays visible until the pointer completely leaves, then normal hover resumes", async () => {
+      await clean();await page.goto(base);await connectWorld();await clock(new Date(2026,11,8,12).getTime());
+      await settings({santaEnabled:true,santaActs:{advent:true,elves:false}});
+      await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,shown:{8:1},signShown:1},santaReview:{done:true},santaJingle:{done:true}}));
+      await world('Advent.restore()');
+      const gift=page.locator('.advent-present [aria-label="Open the Dec 3 present"]');await gift.waitFor();
+      await gift.locator('.body').click({force:true});
+      const ornament=page.locator('.advent-orn[role="button"]');await ornament.waitFor();
+      await ornament.focus();await page.keyboard.press('Enter');
+      const point=await world(`(()=>{const r=root.querySelector('.advent-tree').getBoundingClientRect();return {x:r.left+r.width*.49,y:r.top+r.height*.35}})()`);
+      await page.mouse.move(point.x,point.y,{steps:5});
+      await page.waitForTimeout(5600);
+      assert.equal(await page.locator('.advent-tree').evaluate(e=>getComputedStyle(e).opacity),'1','scene stays solid after both timing conditions finish while the pointer remains inside');
+      await page.mouse.move(point.x-5,point.y+20);await page.waitForTimeout(350);
+      assert.equal(await page.locator('.advent-tree').evaluate(e=>getComputedStyle(e).opacity),'1','moving within the Advent area does not release the latch');
+      assert.equal(await page.locator('.advent-present:not(.opened)').evaluateAll(es=>es.every(e=>getComputedStyle(e).opacity==='1')),true);
+      await page.mouse.move(10,10);await page.waitForTimeout(350);
+      assert.equal(await page.locator('.advent-tree').evaluate(e=>getComputedStyle(e).opacity),'1','leaving restores ordinary non-hover visibility');
+      await page.mouse.move(point.x,point.y);await page.waitForTimeout(350);
+      assert.equal(await page.locator('.advent-tree').evaluate(e=>getComputedStyle(e).opacity),'0.16','returning immediately uses normal hover rules');
+      assert.equal(await page.locator('.advent-present:not(.opened)').evaluateAll(es=>es.every(e=>Math.abs(Number(getComputedStyle(e).opacity)-.16)<.01)),true);
+      await clean();await clock(null);
     });
 
     await check("Advent opens a real present by keyboard, stores ornament, toggles and restores", async () => {
@@ -669,7 +807,65 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await clean();
     });
 
+    await check("Advent sign and joke: click dismissal, moving-sign cancellation and hover-only translucency", async () => {
+      const reset=async elves=>{
+        await clean();
+        await settings({santaEnabled:true,santaActs:{advent:true,elves}});
+        await page.goto(base);await connectWorld();await clock(new Date(2026,11,8,12).getTime());
+        await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,shown:{8:1}},santaReview:{done:true},santaJingle:{done:true}}));
+        await page.locator('.advent-sign').waitFor({timeout:6000});
+      };
+      await reset(true);
+      await world(`root.querySelector('.advent-sign').getAnimations().forEach(a=>{a.pause();a.currentTime=a.effect.getTiming().duration*.9})`);
+      await page.locator('.advent-sign').click({force:true,position:{x:40,y:25}});
+      await page.waitForTimeout(80);
+      assert.equal(await page.locator('.advent-sign,.elfbox.sign-carrier').count(),0,'clicking the entering board immediately removes it and its elf');
+      await page.waitForTimeout(400);
+      assert.equal(await page.locator('.advent-sign').count(),0,'cancelled entrance cannot resurrect the sign');
+      await reset(false);
+      await page.locator('.advent-sign:not(.moving)').waitFor();
+      assert.equal(await page.locator('.as-btn').textContent(),'Open All');
+      const gift=page.locator('.advent-present [aria-label="Open the Dec 8 present"]');
+      const giftRect=await gift.boundingBox();
+      await gift.focus();await page.keyboard.press('Enter');
+      const card=page.locator('.advent-card');await card.waitFor();
+      await page.waitForTimeout(650);
+      assert.ok((await card.boundingBox()).y+(await card.boundingBox()).height<giftRect.y,'joke sits above the gift');
+      assert.ok(Number(await card.evaluate(e=>getComputedStyle(e).zIndex))>Number(await page.locator('.advent-sign').evaluate(e=>getComputedStyle(e).zIndex)),'joke is in front of the sign');
+      await page.screenshot({path:path.join(AUDIT_DIR,'joke-above-sign.png')});
+      await card.click();assert.equal(await card.count(),0,'click dismisses just the joke');
+      const ornament=page.locator('.advent-orn[role="button"]');assert.equal(await ornament.count(),1);
+      await ornament.focus();await page.keyboard.press('Enter');
+      await settings({santaActs:{advent:true,elves:true}});
+      const board=page.locator('.advent-sign'),r=await board.boundingBox();
+      await page.mouse.move(r.x+r.width/2,r.y+r.height*.2);await page.waitForTimeout(300);
+      assert.equal(await board.evaluate(e=>e.classList.contains('faded')),true,'resting hover still fades the board');
+      await page.locator('.as-no').click();
+      await page.mouse.move(10,10);await page.waitForTimeout(300);
+      assert.equal(await board.evaluate(e=>e.classList.contains('faded')),false,'moving away after No thanks restores opacity');
+      assert.equal(await board.locator('svg').evaluate(e=>getComputedStyle(e).opacity),'1');
+      await board.click({force:true,position:{x:40,y:25}});await page.waitForTimeout(80);
+      assert.equal(await page.locator('.advent-sign,.elfbox.sign-carrier').count(),0,'clicking the departing board cancels it immediately');
+      for(const choice of ['.as-no','.as-btn']) {
+        await reset(true);
+        await world("root.querySelector('.elfbox.sign-carrier').getAnimations().forEach(a=>a.finish())");
+        await page.waitForTimeout(60);
+        await world("root.querySelector('.advent-sign').getAnimations().forEach(a=>a.finish())");
+        await page.locator('.advent-sign:not(.moving)').waitFor();
+        await page.waitForTimeout(200);
+        await world("root.querySelector('.elfbox.sign-carrier').getAnimations().filter(a=>a.playState==='running').forEach(a=>a.pause())");
+        assert.equal(await page.locator('.elfbox.sign-carrier').count(),1,'delivering elf is still walking back');
+        await page.locator(choice).click();await page.waitForTimeout(100);
+        assert.equal(await page.locator('.elfbox.sign-carrier').count(),2,`${choice}: another elf immediately starts collecting the sign`);
+        await page.locator('.advent-sign').click({force:true,position:{x:40,y:25}});
+        await page.waitForTimeout(80);
+        assert.equal(await page.locator('.advent-sign,.elfbox.sign-carrier').count(),0,'dismissal cleans up both elves and the sign');
+      }
+      await clean();await clock(null);
+    });
+
     await check("Advent bulk-open star and lights; cancellation cannot resurrect the overlay", async () => {
+      await settings({santaActs:{advent:true,elves:false}});
       await clock(new Date(2026, 11, 24, 12).getTime());
       const reset = async () => {
         await clean();

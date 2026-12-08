@@ -386,7 +386,7 @@ test("blizzard companion clouds fit the window and new flake shapes mix in", () 
   assert.equal(layout(360).count, 0);
   assert.ok(layout(500).spread <= layout(1280).spread);
   // Companions stay on screen, and tuck in behind (never in front of) a cloud at the edge.
-  const W = 1000, cw = 120, comp = cw * get("COMPANION_SCALE");
+  const W = 1000, cw = 138, comp = cw * get("COMPANION_SCALE");
   for (const left of [-200, -60, 0, 40, 300, 820, 900, 1100]) {
     for (const side of [-1, 1]) {
       const dx = offset(side, 110, left, W);
@@ -410,6 +410,35 @@ test("blizzard companion clouds fit the window and new flake shapes mix in", () 
   assert.ok(light[0] + light[1] + light[2] > 700, "the classic crystals still lead in light snow");
   assert.equal(get("FLAKE_KINDS"), 5);
   assert.ok(get("MAX_FLAKES") <= 4400, "flake cap holds across every cloud");
+  assert.match(get('cloudSVG')(),/width="138" height="70"/,'clouds widen without becoming taller');
+});
+
+test("cloud snowfall fans out with descent and keeps smoothly varying bounded wind", () => {
+  const ctx=vm.createContext({window:{addEventListener(){}},Float32Array});
+  vm.runInContext(read('content/snow.js'),ctx);
+  const drift=vm.runInContext('cloudSnowDrift',ctx);
+  const gap=y=>drift({y,sy:0,fan:1,phase:1,drift:0},2,0)-drift({y,sy:0,fan:-1,phase:1,drift:0},2,0);
+  assert.equal(gap(0),0,'flakes leave the cloud together');
+  assert.ok(gap(600)>gap(60)*2,'the falling stream progressively fans out');
+  const f={y:500,sy:20,fan:.6,phase:2,drift:8};
+  assert.notEqual(drift(f,2,10),drift(f,8,10),'local wisps change direction over time');
+  assert.ok(Math.abs(drift(f,2.016,10)-drift(f,2,10))<1,'wind changes continuously between frames');
+  for(const y of [0,100,800,2000])for(const wind of [-100,0,100])assert.ok(Math.abs(drift({...f,y},3,wind))<=100);
+});
+
+test("settled card snow has stable uneven ridges instead of a perfectly straight pyramid", () => {
+  const ctx=vm.createContext({AbortController,window:{addEventListener(){}},document:{addEventListener(){}},Float32Array});
+  const source=read('content/ledges.js').replace('return { frame, catchFlake,','return { terrain:capAt, frame, catchFlake,');
+  vm.runInContext(source,ctx);
+  const cap=vm.runInContext('Ledges.terrain',ctx);
+  const l={h:new Float32Array(100),padL:5,padR:5,roughSeed:42};
+  const heights=Array.from({length:100},(_,i)=>cap(l,i));
+  assert.deepEqual(Array.from({length:100},(_,i)=>cap(l,i)),heights,'the surface does not jitter between frames');
+  assert.equal(heights[0],0);assert.equal(heights[99],0);
+  assert.ok(heights.every(h=>h>=0 && h<=90));
+  const slopes=heights.slice(15,40).map((h,i)=>h-heights[i+14]);
+  assert.ok(Math.max(...slopes)-Math.min(...slopes)>.5,'the flank contains small ridges and hollows');
+  assert.notDeepEqual(Array.from({length:100},(_,i)=>cap({...l,roughSeed:84},i)),heights,'different surfaces have different imperfections');
 });
 
 test("wind gust through the pines is rare and follows the frequency slider", () => {

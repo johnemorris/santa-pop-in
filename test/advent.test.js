@@ -12,6 +12,26 @@ function settingsCtx(extra = {}) {
 }
 const at = (m, d, h = 10, y = 2026) => new Date(y, m - 1, d, h).getTime();
 
+test("opening visibility waits for both conditions, supports overlapping openings, and cancels timers", () => {
+  const timers=new Map();let next=0;
+  const ctx=settingsCtx({AbortController,chrome:{runtime:{},storage:{onChanged:{addListener(){}}}},window:{addEventListener(){}},ACTS:{},
+    setTimeout(fn,ms){timers.set(++next,{fn,ms});return next;},clearTimeout(id){timers.delete(id);}});
+  const source=read('content/advent.js').replace('    covers, sync, treeBox,','    testHold:holdOpeningScene, testCount:()=>sceneHolds.size, covers, sync, treeBox,');
+  vm.runInContext(source,ctx);
+  const api=vm.runInContext('Advent',ctx),ctl=new AbortController();
+  const a=api.testHold(ctl.signal),b=api.testHold(ctl.signal);
+  assert.equal(api.testCount(),2);assert.equal(timers.size,0,'the clock does not start when the box opens');
+  a.dropped();b.dropped();
+  assert.ok([...timers.values()].every(t=>t.ms===5000),'countdown starts at ornament drop');
+  a.carried();assert.equal(api.testCount(),2,'early elf departure cannot end the countdown');
+  const [first,second]=[...timers.keys()];
+  timers.get(first).fn();timers.delete(first);assert.equal(api.testCount(),1,'another opening keeps the scene visible');
+  timers.get(second).fn();timers.delete(second);assert.equal(api.testCount(),1,'expired countdown still waits for the elf');
+  b.carried();assert.equal(api.testCount(),0);
+  const c=api.testHold(ctl.signal);c.dropped();assert.equal(timers.size,1);
+  ctl.abort();assert.equal(api.testCount(),0);assert.equal(timers.size,0,'cancellation clears the pending timeout');
+});
+
 test("advent day, season and gift-tag countdown follow the local date: 24 presents, none on Christmas", () => {
   const ctx = settingsCtx();
   assert.equal(ctx.santaAdventDay(new Date(at(12, 4))), 4);
@@ -358,6 +378,8 @@ test("advent presents: 24 distinct spaces, today in front, stable occupied space
     const full = layout(days,24,{},span,unit);
     assert.equal(full.items.length,24);
     assert.equal(full.hidden,0,"no gifts wait out of sight");
+    assert.ok(full.items.every(it=>it.y===0),"all gifts stand on the ground, never on another gift");
+    assert.ok(full.items.every(it=>it.s*unit<=.93*1.44),"gift artwork retains both requested 20% size increases even with a tall tree");
     assert.equal(new Set(full.items.map(it=>it.home)).size,24);
     assert.equal(new Set(full.items.map(it=>`${it.cx},${it.y}`)).size,24);
     const today = full.items.find(it=>it.day===24);

@@ -130,6 +130,7 @@ const Ledges = (() => {
       for (let i = 0; i < n; i++) next[i] = old[Math.floor((i / n) * old.length)];
       l.h = next;
     }
+    if (l.roughSeed == null) l.roughSeed = Math.random() * 1000;
     // Snow only sits on the flat part of the top, not on rounded corners.
     // The rounding can sit on the card or on a child flush with its top corner, so take the
     // largest radius found there, plus one column of margin.
@@ -246,7 +247,9 @@ const Ledges = (() => {
     const n = l.h.length;
     const fromEnd = Math.min(i - (l.padL || 0), n - 1 - (l.padR || 0) - i);
     if (fromEnd < 0) return 0;
-    return Math.min(CAP, LIP + fromEnd * SLOPE);
+    const seed = l.roughSeed || 0;
+    const ridges = (3 + 2 * Math.sin(i * .19 + seed) + Math.sin(i * .83 + seed * .3)) * Math.min(1, fromEnd / 10);
+    return Math.max(0, Math.min(CAP, LIP + fromEnd * SLOPE) - ridges);
   }
   function settle(l, i) {
     const h = l.h, n = h.length;
@@ -255,8 +258,9 @@ const Ledges = (() => {
       let moved = false;
       for (let j = a; j < b; j++) {
         const d = h[j] - h[j + 1];
-        if (Math.abs(d) > SLOPE) {
-          const m = (Math.abs(d) - SLOPE) / 2;
+        const slope = SLOPE * (.8 + .12 * Math.sin(j * .47 + (l.roughSeed || 0)) + .08 * Math.cos(j * 1.31));
+        if (Math.abs(d) > slope) {
+          const m = (Math.abs(d) - slope) / 2;
           if (d > 0) { h[j] -= m; h[j + 1] += m; } else { h[j] += m; h[j + 1] -= m; }
           moved = true;
         }

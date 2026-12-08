@@ -635,7 +635,7 @@ async function actDrop(signal) {
 let cloudSeq = 0;
 function cloudSVG() {
   const id = `cg${++cloudSeq}`;
-  return `<svg width="120" height="70" viewBox="0 0 120 70" xmlns="http://www.w3.org/2000/svg">
+  return `<svg width="138" height="70" viewBox="0 0 120 70" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#f1f5fb"/><stop offset="1" stop-color="#c9d6e6"/>
@@ -675,7 +675,7 @@ function cloudTone(level, lighten = 0) {
 // so narrow windows get fewer, closer clouds.
 function companionLayout(W) {
   const count = W >= 640 ? 2 : W >= 420 ? 1 : 0;
-  // Slight overlap: main half-width 60 + companion half-width ~46 = ~106 to
+  // Slight overlap: main half-width 69 + companion half-width ~54 = ~123 to
   // just touch, so a spread under that tucks the companions into the bank.
   const spread = Math.round(Math.min(72, Math.max(48, W * 0.055)));
   return { count, spread };
@@ -684,7 +684,7 @@ function companionLayout(W) {
 // Clamp a companion's sideways offset so it stays on screen. When the main
 // cloud itself is near or past an edge, the companion on that side tucks back
 // in behind it (never out in front of it) and leaves with it.
-function companionOffset(side, want, mainLeft, W, cloudW = 120, compW = cloudW * COMPANION_SCALE, pad = 4) {
+function companionOffset(side, want, mainLeft, W, cloudW = 138, compW = cloudW * COMPANION_SCALE, pad = 4) {
   const base = mainLeft + (cloudW - compW) / 2;
   if (side < 0) return Math.min(0, Math.max(-want, pad - base));
   return Math.max(0, Math.min(want, W - pad - compW - base));
@@ -693,8 +693,8 @@ function companionOffset(side, want, mainLeft, W, cloudW = 120, compW = cloudW *
 async function actCloud(signal) {
   const W = window.innerWidth;
   const ltr = Math.random() < 0.5;
-  const from = ltr ? -130 : W + 10;
-  const to = ltr ? W + 10 : -130;
+  const from = ltr ? -148 : W + 10;
+  const to = ltr ? W + 10 : -148;
   const actor = el("div", {
     className: "actor click cloudy",
     title: "Drag the cloud where you want the snow. Click once to send it away, several times for more snow!",
@@ -704,7 +704,7 @@ async function actCloud(signal) {
   body.innerHTML = cloudSVG();
   const trip = actor.animate(
     [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }],
-    { duration: ((W + 140) / 30) * 1000, easing: "linear", fill: "forwards" } // a lazy drift
+    { duration: ((W + 158) / 30) * 1000, easing: "linear", fill: "forwards" } // a lazy drift
   );
 
   // Light snow falls only from under the cloud, for as long as it's on screen.

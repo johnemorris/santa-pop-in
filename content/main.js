@@ -148,7 +148,7 @@ function stopTransient() {
     if (!a.effect?.target?.closest?.(".decor, .advent-tree")) a.cancel();
   });
   for (const node of [...(layer?.children || [])]) {
-    if (!node.matches?.(".decor, .advent-tree, .advent-present, canvas.snow, .pilehit")) node.remove();
+    if (!node.matches?.(".decor, .advent-tree, .advent-pile, .advent-today, .advent-present, canvas.snow, .pilehit")) node.remove();
   }
   layer?.classList.add("suspended");
 }

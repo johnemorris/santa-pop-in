@@ -357,7 +357,10 @@ const CSS = `
   @keyframes advRays { 0%, 100% { opacity: .5; transform: rotate(0deg) scale(.96); } 50% { opacity: .85; transform: rotate(6deg) scale(1.04); } }
   @keyframes advGlow { 0%, 100% { opacity: .8; transform: scale(.94); } 50% { opacity: 1; transform: scale(1.08); } }
   @keyframes advGlint { 0%, 100% { opacity: .15; transform: scale(.5); } 50% { opacity: 1; transform: scale(1.15); } }
-  .advent-present { position: fixed; z-index: 31; pointer-events: none; }
+  .advent-today { position: fixed; inset: 0; z-index: 41; pointer-events: none; }
+  .advent-pile { position: fixed; inset: 0; z-index: 31; pointer-events: none; }
+  .advent-present { position: fixed; z-index: 31; pointer-events: none; transition: opacity .3s ease, filter .3s ease; }
+  .advent-present.faded:not(.opened) { opacity: .16; filter: blur(1.5px) saturate(.6); }
   .advent-present.opened svg.advent-box .body, .advent-present.opened svg.advent-box .lid { pointer-events: none; }
   .advent-present svg.advent-box { pointer-events: none; outline: none;
                                    filter: drop-shadow(0 3px 5px rgba(20,30,50,.22)); }
@@ -382,7 +385,7 @@ const CSS = `
   .advent-orn.waiting .advent-bob { animation: advBob 1.8s ease-in-out infinite; transform-origin: 0 0; }
   .advent-orn.waiting:hover { filter: drop-shadow(0 0 8px rgba(255,214,90,.95)) drop-shadow(0 3px 5px rgba(20,30,50,.3)); }
   @keyframes advBob { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
-  .advent-card { position: fixed; z-index: 41; pointer-events: none; box-sizing: border-box;
+  .advent-card { position: fixed; z-index: 46; pointer-events: auto; cursor: pointer; box-sizing: border-box;
                  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1e293b; text-align: left;
                  background: linear-gradient(#fffdf8, #fef6e4); border: 2px solid #e5c76b;
                  box-shadow: 0 8px 22px rgba(15,23,42,.2), inset 0 0 0 3px #fff; }
@@ -393,7 +396,9 @@ const CSS = `
   .advent-card .ac-punch.shown { opacity: 1; transform: none; }
   .advent-card .ac-hint { color: #64748b; font-weight: 600; margin-top: 7px; line-height: 1.25; }
   /* The magic sign beside the pile (6+ unopened presents): only its button catches a click. */
-  .advent-sign { position: fixed; z-index: 38; pointer-events: none; }
+  .advent-sign { position: fixed; z-index: 44; pointer-events: none; }
+  .advent-sign.moving { pointer-events: auto; cursor: pointer; }
+  .advent-sign.moving > *, .advent-sign.moving .as-btn, .advent-sign.moving .as-no { pointer-events: none; }
   .advent-sign svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible;
                      filter: drop-shadow(0 3px 4px rgba(30,20,10,.3)); }
   .advent-sign .as-text { position: absolute; left: 7%; right: 7%; text-align: center; line-height: 1.12;
@@ -412,9 +417,9 @@ const CSS = `
                          background: rgba(74,42,16,.55); border: 1.5px solid rgba(255,246,220,.65); border-radius: 999px; padding: 0; white-space: nowrap; }
   .advent-sign .as-no:hover { background: rgba(74,42,16,.8); }
   .advent-sign .as-no:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
-  .advent-sign .as-no:disabled { cursor: default; opacity: .6; }
+  .advent-sign .as-no:disabled { cursor: default; }
   /* Hovering the sign steps its board back (like the tree) so the pile and page show through;
-     the buttons stay solid so Push / No thanks remain easy to hit. */
+     the buttons stay solid so Open All / No thanks remain easy to hit. */
   .advent-sign svg, .advent-sign .as-text { transition: opacity .25s ease; }
   .advent-sign.faded svg, .advent-sign.faded .as-text { opacity: .16; }
   .tree-far { position: fixed; bottom: 24px; height: min(140px, 18vh); opacity: .5;
