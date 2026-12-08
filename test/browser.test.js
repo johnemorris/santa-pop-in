@@ -490,6 +490,71 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await world("new Promise(resolve=>chrome.runtime.sendMessage({type:'santa-lifecycle'},resolve))");
     }
 
+    await check("Advent delivery: all daily gifts rest on open palms through the stride and land without a snap", async () => {
+      await settings({ santaEnabled: true, santaActs: { advent: true, elves: false } });
+      await worker.evaluate(() => chrome.storage.local.set({ santaAdvent: { v: 1, year: 2026, signShown: 1 } }));
+      for (const size of [1, 2, 3]) {
+        // A short viewport exercises the minimum gift size, even on large Santa.
+        await page.setViewportSize({ width: size === 3 ? 390 : 1280, height: size === 3 ? 500 : 800 });
+        await settings({ santaSize: size });
+        for (let day = 1; day <= 24; day++) {
+          await clean();
+          await clock(new Date(2026, 11, day, 12).getTime());
+          assert.equal((await summon('advent')).ok, true);
+          await page.locator('.rig-carry .carried-present').waitFor();
+          await world(`(async () => {
+            const rig = root.querySelector('.rig-carry');
+            await Promise.all([...rig.querySelectorAll('img')].map(i => i.decode()));
+            for (const a of root.querySelector('.actor').getAnimations()) { a.pause(); a.currentTime = a.effect.getTiming().duration * .4; }
+            for (const a of rig.getAnimations({subtree:true})) { a.pause(); a.currentTime = 0; }
+          })()`);
+          const contact = await world(`(() => {
+            const rig = root.querySelector('.rig-carry'), svg = rig.querySelector('.carried-present svg');
+            const inverse = svg.querySelector(':scope > g').getScreenCTM().inverse();
+            const bounds = svg.querySelector('.body').getBBox();
+            return [[.645, .545], [.77, .538]].map(([x,y]) => {
+              const probe = document.createElement('i');
+              probe.style.cssText = 'position:absolute;left:' + x*100 + '%;top:' + y*100 + '%;width:0;height:0';
+              rig.append(probe);
+              const r = probe.getBoundingClientRect(), p = new DOMPoint(r.left,r.top).matrixTransform(inverse);
+              probe.remove();
+              return {x:p.x,y:p.y,left:bounds.x,right:bounds.x+bounds.width};
+            });
+          })()`);
+          for (const palm of contact) {
+            assert.ok(palm.x >= palm.left - 2 && palm.x <= palm.right + 2, `size ${size}, day ${day}: box spans both palms`);
+            assert.ok(Math.abs(palm.y) < 4, `size ${size}, day ${day}: box bottom touches palm (${palm.y})`);
+          }
+          if (size === 2 && day === 8) {
+            await page.screenshot({ path: path.join(AUDIT_DIR, 'carry-delivery.png') });
+            const drift = await world(`(() => {
+              const rig = root.querySelector('.rig-carry'), svg = rig.querySelector('.carried-present svg');
+              const a = rig.getAnimations().find(a => a.animationName === 'waddle');
+              return [0,180,360,540].map(t => {
+                a.currentTime = t;
+                const p = new DOMPoint(0,0).matrixTransform(svg.querySelector(':scope > g').getScreenCTM());
+                return {x:p.x,y:p.y};
+              });
+            })()`);
+            assert.ok(Math.max(...drift.map(p=>p.y)) - Math.min(...drift.map(p=>p.y)) > 3, 'box moves with the hands during the waddle');
+          }
+        }
+      }
+      // Finish the entry, then pause the existing set-down just before handoff.
+      await world("root.querySelector('.actor').getAnimations().forEach(a=>a.finish())");
+      await page.waitForTimeout(80);
+      await world(`root.querySelector('.carried-present').getAnimations().forEach(a=>{a.pause();a.currentTime=a.effect.getTiming().duration-0.01;})`);
+      const before = await page.locator('.carried-present > svg').boundingBox();
+      await world("root.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).forEach(a=>a.finish())");
+      await page.locator('.advent-present [aria-label="Open the Dec 24 present (the star)"]').waitFor();
+      const after = await page.locator('.advent-present [aria-label="Open the Dec 24 present (the star)"]').boundingBox();
+      for (const key of ['x','y','width','height']) assert.ok(Math.abs(before[key]-after[key]) < 1, `set-down preserves ${key}`);
+      await clean();
+      await clock(null);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await settings({ santaSize: 2, santaActs: { advent: true, elves: true } });
+    });
+
     await check("Advent opens a real present by keyboard, stores ornament, toggles and restores", async () => {
       await page.goto(base);
       await connectWorld();

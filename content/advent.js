@@ -1092,25 +1092,22 @@ const Advent = (() => {
     addShadow(actor);
     // Bagless Santa for deliveries: he can't carry the sack and the gift.
     const body = createRiggedSprite(SANTA_CARRY_SPRITE, width, "rig-carry", "waddle", actor);
-    // He carries today's actual present gripped in both hands against his
-    // belly: the same art the pile will show (same tilt), his front hand
-    // over its right edge, his back arm reaching around to its left edge.
+    // The open palms support today's actual present. Keep it in the rig so
+    // it follows his hands through every phase of the existing waddle.
     const rigH = Math.round(width * 305 / 260);
     let carried = null, carryArt = null, carryF = 0;
     if (spotIt) {
       carryF = Math.max(ADVENT_PRESENT_MIN_F, tree.u * spotIt.s);
       carryArt = adventPresentSVG(job.day, { f: carryF, tilt: spotIt.tilt, bow: spotIt.bow, look: spotIt.look, nx: spotIt.nx || 0 });
-      carried = el("div", { className: "carried-present" }, actor);
+      carried = el("div", { className: "carried-present" }, body);
       carried.innerHTML = carryArt.svg;
-      const pw = Math.round((spotIt.look.w + 6) * carryF);
-      // Present snug against his hands: the far hand hides behind the
-      // box, his near hand grips its right edge.
-      const carryLeft = Math.round(width * 0.6 - pw + 2);
-      const carryBottom = Math.round(rigH * 0.36);
-      carried.style.left = `${carryLeft}px`;
-      carried.style.bottom = `${carryBottom}px`;
-      // No overlay arms or grip dots: his own front hand overlaps the
-      // present's right edge and the box rests against his belly.
+      // ox/oy locate the painted bottom center, excluding the SVG's generous
+      // bow/rotation padding. Every shape rests across the same open palms;
+      // a little tilt allowance keeps the lower edge seated in the fingers.
+      const palmX = width * 0.706;
+      const palmY = rigH * 0.54 + Math.abs(Math.sin(spotIt.tilt * Math.PI / 180)) * width * 0.055;
+      carried.style.left = `${palmX - carryArt.ox}px`;
+      carried.style.top = `${palmY - carryArt.oy}px`;
     }
     const from = -width - 10;
     const exitX = W + 10;
@@ -1152,6 +1149,14 @@ const Advent = (() => {
       stopGait();
       if (signal.aborted) return;
       body.classList.remove("waddle");
+      // Release the box from the rig before the existing bend/lower motion,
+      // preserving its screen position so placement still meets the pile.
+      if (carried) {
+        const r = carried.getBoundingClientRect(), a = actor.getBoundingClientRect();
+        actor.appendChild(carried);
+        carried.style.left = `${r.left - a.left}px`;
+        carried.style.top = `${r.top - a.top}px`;
+      }
       carried?.classList.add("setting-down");
       // He bends and places the present exactly on its pile spot: the
       // carried box travels to the pile node's own rect, so when the pile
@@ -1198,7 +1203,6 @@ const Advent = (() => {
       placedNoDrop = 0;
       carried?.remove();
       carried = null;
-      actor.querySelector(".carry-arm")?.remove();
       if (!job.preview && job.token) {
         const saved = await new Promise((resolve) => {
           try { chrome.runtime.sendMessage({ type: "santa-advent-delivered", day: job.day, token: job.token }, (r) => resolve(!chrome.runtime.lastError && r?.ok)); }

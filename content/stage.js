@@ -112,8 +112,7 @@ const CSS = `
   .wave-arm { animation: waveArm 1.2s ease-in-out infinite alternate; }
   @keyframes waveArm { from { transform: rotate(-9deg); } to { transform: rotate(11deg); } }
 
-  /* Delivery Santa: the walking sprite with the sack clipped out of the
-     torso (notch on the back side) — bagless without a second sprite. */
+  /* Delivery-only Santa: open palms, with the same walking leg rig. */
   .rig-carry .leg-back {
     clip-path: polygon(16% 70%, 45% 70%, 45% 100%, 16% 100%);
     transform-origin: 31% 72%;
@@ -129,17 +128,9 @@ const CSS = `
   .rig-carry.waddle .leg-back  { animation: walkBackToFront 0.72s linear infinite; }
   .rig-carry.waddle .leg-front { animation: walkFrontToBack 0.72s linear infinite; }
 
-  /* The present Santa carries on delivery: gripped in both hands against
-     his belly, bobbing in time with the waddle; the bob stops while he
-     sets it down. */
-  .carried-present { position: absolute; z-index: 2; pointer-events: none; animation: carryBob 0.72s ease-in-out infinite; }
-  .carried-present.setting-down { animation: none; }
-  .carry-arm { position: absolute; z-index: 1; pointer-events: none; }
-  .carried-present .grip {
-    position: absolute; width: 13px; height: 13px; border-radius: 50%;
-    background: #f2b28c; border: 2px solid #e8a878; box-shadow: 0 1px 3px rgba(0,0,0,.35);
-  }
-  @keyframes carryBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+  /* The carried box shares the rig's motion so it stays seated on his palms. */
+  .carried-present { position: absolute; z-index: 2; pointer-events: none; }
+  .carried-present .shadow { display: none; }
 
   /* Leaf-blower Santa: legs cross beneath coat hem & diagonal blower tube */
   .rig-blower .leg-back {
