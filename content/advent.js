@@ -1091,7 +1091,7 @@ const Advent = (() => {
     const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(cx) * 0.5}px;z-index:31;` });
     addShadow(actor);
     // Bagless Santa for deliveries: he can't carry the sack and the gift.
-    const body = createRiggedSprite(url("images/santa-carry.webp"), width, "rig-carry", "waddle", actor);
+    const body = createRiggedSprite(SANTA_CARRY_SPRITE, width, "rig-carry", "waddle", actor);
     // He carries today's actual present gripped in both hands against his
     // belly: the same art the pile will show (same tilt), his front hand
     // over its right edge, his back arm reaching around to its left edge.

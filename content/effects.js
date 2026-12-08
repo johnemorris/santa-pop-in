@@ -60,7 +60,8 @@ function createRiggedSprite(src, width, rigClass, motionClass, parent) {
   ];
   // A missing sprite must never leave a ghost: fall back to the walking
   // Santa (bag and all) rather than an invisible rig carrying a present.
-  if (src.includes("santa-carry")) {
+  // The carry sprite is an embedded data URI, so this is belt-and-braces.
+  if (src.startsWith("data:image/webp")) {
     for (const img of parts) img.addEventListener("error", () => { img.src = url("images/santa-walk.webp"); }, { once: true });
   }
   return rig;
