@@ -89,13 +89,17 @@ function sparkle(x, y, golden = false) {
 
 // Santa doesn't always ride the same way: the classic, a lounge with a wave,
 // a handstand, a role swap, or an elf riding along. Never the same twice running.
+// Every flying pose is rigged: the single reindeer gallops with the same
+// leg action as the full team (front/hind clip pairs swinging in
+// opposition). All four flying sprites share the deer's position, so one
+// rig class (rig-sleigh) serves them all.
 const SLEIGH_POSES = [
   { img: "images/sleigh.webp", rig: true },
-  { img: "images/sleigh-lounge.webp" },
-  { img: "images/sleigh-handstand.webp", canes: 7, pocket: [0.2, 0.34, 0.36] }, // upside down: candy canes fall out of his pockets
+  { img: "images/sleigh-lounge.webp", rig: true },
+  { img: "images/sleigh-handstand.webp", rig: true, canes: 7, pocket: [0.2, 0.34, 0.36] }, // upside down: candy canes fall out of his pockets
   // Role swap: Santa runs on foot pulling the sled (rigged legs swing from the hips), so it never takes off.
   { img: "images/sleigh-swap.webp", legs: { img: "images/santa-leg.webp", hips: [0.783, 0.828], top: 0.69, w: 0.068 }, ground: true },
-  { img: "images/sleigh-elf.webp" },
+  { img: "images/sleigh-elf.webp", rig: true },
 ];
 let lastPose = -1;
 function pickSleighPose() {
@@ -125,23 +129,22 @@ function buildTeamSleigh(actor, variant, width) {
   const rudolph = variant === "rudolph";
   const spacing = rudolph ? 14.5 : 16;
   const rearLeft = rudolph ? 24 : 26;
-  const deer = (src, left, bottom, w, phase, z, far) => {
+  const deer = (src, left, bottom, w, z, far) => {
     const rig = createRiggedSprite(src, 100, "rig-deer", "gallop", body);
-    rig.style.cssText = `left:${left}%;bottom:${bottom}%;width:${w}%;z-index:${z};--ph:${phase}s;${far ? "filter:brightness(.85) saturate(.92);" : ""}`;
+    rig.style.cssText = `left:${left}%;bottom:${bottom}%;width:${w}%;z-index:${z};${far ? "filter:brightness(.85) saturate(.92);" : ""}`;
     return rig;
   };
-  // Far row first (behind), then the near row; the gallop phase wave runs
-  // front-to-back so the team bounds in sequence, not in lockstep.
+  // Far row first (behind), then the near row. No per-deer phase offset:
+  // the whole team gallops in sync, legs and bob in unison, front/hind
+  // pairs opposing within each deer.
   for (let pair = 3; pair >= 0; pair--) {
     const left = rearLeft + (3 - pair) * spacing;
-    const phase = -((rudolph ? 1 : 0) + pair) * 0.07;
-    deer(SANTA_TEAM_DEER, left + 3.5, 19, 23, phase - 0.035, 1, true);
+    deer(SANTA_TEAM_DEER, left + 3.5, 19, 23, 1, true);
   }
-  if (rudolph) deer(SANTA_TEAM_RUDOLPH, 75, 8, 25, 0, 2, false);
+  if (rudolph) deer(SANTA_TEAM_RUDOLPH, 75, 8, 25, 2, false);
   for (let pair = 3; pair >= 0; pair--) {
     const left = rearLeft + (3 - pair) * spacing;
-    const phase = -((rudolph ? 1 : 0) + pair) * 0.07;
-    deer(SANTA_TEAM_DEER, left, 3, 25, phase, 3, false);
+    deer(SANTA_TEAM_DEER, left, 3, 25, 3, false);
   }
   return body;
 }

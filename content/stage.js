@@ -170,24 +170,34 @@ const CSS = `
   .rig-blower.waddle .leg-back  { animation: blowerBackToFront 0.58s linear infinite; }
   .rig-blower.waddle .leg-front { animation: blowerFrontToBack 0.58s linear infinite; }
 
-  /* Sleigh reindeer: full gallop from extended bound to gathered tuck under the belly */
+  /* Classic sleigh reindeer: the same gallop as the full team — extended
+     bound gathering into a tuck under the belly, front/hind pairs in
+     opposition. Clip geometry measured on the sleigh sprites (all four
+     flying poses share the deer's position): hind hip ~(73%, 64%),
+     shoulder ~(87%, 66%). The leg clips' top edges run below the rein
+     line so the reins stay in the static torso layer and never swing
+     with the legs; the torso's bottom edge overlaps the leg tops so the
+     hip/shoulder joints stay covered through the swing. */
   .rig-sleigh .leg-back {
-    clip-path: polygon(63% 71%, 82.5% 71%, 82.5% 100%, 63% 100%);
-    transform-origin: 75% 71%;
+    clip-path: polygon(61% 76%, 68% 70%, 75% 66%, 82.5% 64%, 82.5% 100%, 61% 100%);
+    transform-origin: 73% 64%;
   }
   .rig-sleigh .leg-front {
-    clip-path: polygon(82.5% 70%, 100% 70%, 100% 100%, 82.5% 100%);
-    transform-origin: 87% 70%;
+    clip-path: polygon(82.5% 66%, 90% 66%, 96% 68%, 100% 68%, 100% 100%, 82.5% 100%);
+    transform-origin: 87% 66%;
   }
   .rig-sleigh .torso {
-    clip-path: polygon(0% 0%, 100% 0%, 100% 72.5%, 82.5% 72.5%, 68% 73.5%, 63% 78%, 62% 100%, 0% 100%);
+    clip-path: polygon(0% 0%, 100% 0%, 100% 66%, 96% 66%, 90% 65%, 82.5% 64%, 75% 66%, 68% 70%, 62% 78%, 62% 100%, 0% 100%);
   }
-  .rig-sleigh.gallop .leg-back  { animation: gallopHind 0.42s ease-in-out infinite; }
-  .rig-sleigh.gallop .leg-front { animation: gallopFront 0.42s ease-in-out infinite; }
+  .rig-sleigh.gallop { animation: teamBob 0.46s ease-in-out infinite; }
+  .rig-sleigh.gallop .leg-back  { animation: teamGallopHind 0.46s ease-in-out infinite; }
+  .rig-sleigh.gallop .leg-front { animation: teamGallopFront 0.46s ease-in-out infinite; }
 
   /* Full reindeer team (Dec 18-24): each deer gallops from the sprite's
      extended suspension pose into a gathered tuck under the belly. The
-     --ph delay walks a phase wave down the team, front pair first. */
+     whole team runs IN SYNC — every deer shares the same phase (a real
+     team runs in step); within each deer the front and hind pairs stay
+     in opposition, and the body bob moves in unison too. */
   .rig-deer .leg-back {
     clip-path: polygon(28% 68%, 54% 68%, 54% 100%, 28% 100%);
     transform-origin: 46% 72%;
@@ -199,9 +209,9 @@ const CSS = `
   .rig-deer .torso {
     clip-path: polygon(0% 0%, 100% 0%, 100% 70%, 86% 74%, 72% 76%, 60% 80%, 54% 82%, 46% 84%, 36% 82%, 28% 76%, 0% 70%);
   }
-  .rig-deer.gallop { animation: teamBob 0.46s ease-in-out infinite; animation-delay: var(--ph, 0s); }
-  .rig-deer.gallop .leg-back  { animation: teamGallopHind 0.46s ease-in-out infinite; animation-delay: var(--ph, 0s); }
-  .rig-deer.gallop .leg-front { animation: teamGallopFront 0.46s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+  .rig-deer.gallop { animation: teamBob 0.46s ease-in-out infinite; }
+  .rig-deer.gallop .leg-back  { animation: teamGallopHind 0.46s ease-in-out infinite; }
+  .rig-deer.gallop .leg-front { animation: teamGallopFront 0.46s ease-in-out infinite; }
   @keyframes teamGallopFront {
     0%, 100% { transform: rotate(0deg); }
     50%      { transform: translate(-2%, -3%) rotate(34deg); }
@@ -264,15 +274,6 @@ const CSS = `
     75%      { transform: translate(-9%, -4%) rotate(18deg); }
   }
 
-  /* Reindeer gallop: 0% extended leap (hind back, front forward) -> 50% tucked together under belly */
-  @keyframes gallopHind {
-    0%, 100% { transform: translate(0%, 0%) rotate(18deg); }
-    50%      { transform: translate(4%, -2%) rotate(-34deg); }
-  }
-  @keyframes gallopFront {
-    0%, 100% { transform: translate(0%, -2%) rotate(-18deg); }
-    50%      { transform: translate(-4%, 1%) rotate(38deg); }
-  }
   .speech { position: fixed; pointer-events: none; z-index: 45; max-width: 190px;
             font: 700 12px/1.25 system-ui, -apple-system, sans-serif; color: #1e293b;
             background: #ffffff; border: 1.5px solid #fca5a5; border-radius: 12px;

@@ -115,6 +115,33 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.equal(ctx.santaDaysUntilChristmas(new Date(2026, 11, 26)), 364);
 });
 
+test("reindeer gallop: team legs run in sync, classic single deer shares the leg action", () => {
+  const stage = read("content/stage.js");
+  const acts = read("content/acts.js");
+
+  // In sync across the team: no per-deer phase offset anywhere — no --ph
+  // custom property, no animation-delay on the deer rig, no phase math in
+  // buildTeamSleigh. Front/hind opposition within each deer is kept via
+  // the opposing teamGallop keyframes, and the bob shares the same clock.
+  assert.ok(!stage.includes("--ph"), "no per-deer phase custom property");
+  assert.ok(!acts.includes("--ph"), "buildTeamSleigh sets no phase offset");
+  assert.ok(!/\.rig-deer\.gallop[^{]*\{[^}]*animation-delay/.test(stage), "deer gallop has no phase delay");
+  assert.match(stage, /\.rig-deer\.gallop \{ animation: teamBob 0\.46s/);
+  assert.match(stage, /\.rig-deer\.gallop \.leg-back\s+\{ animation: teamGallopHind 0\.46s/);
+  assert.match(stage, /\.rig-deer\.gallop \.leg-front \{ animation: teamGallopFront 0\.46s/);
+  assert.match(stage, /@keyframes teamGallopFront \{\s*0%, 100% \{ transform: rotate\(0deg\); \}\s*50%\s+\{ transform: translate\(-2%, -3%\) rotate\(34deg\); \}/, "front pair tucks back");
+  assert.match(stage, /@keyframes teamGallopHind \{\s*0%, 100% \{ transform: rotate\(0deg\); \}\s*50%\s+\{ transform: translate\(2%, -2%\) rotate\(-32deg\); \}/, "hind pair swings forward, opposing the front");
+
+  // Same leg action for the classic single reindeer: rig-sleigh legs run
+  // the team keyframes on the team clock, and every flying pose is rigged
+  // (the role-swap pose keeps Santa's own stride legs instead).
+  assert.match(stage, /\.rig-sleigh\.gallop \.leg-back\s+\{ animation: teamGallopHind 0\.46s/);
+  assert.match(stage, /\.rig-sleigh\.gallop \.leg-front \{ animation: teamGallopFront 0\.46s/);
+  assert.ok(!stage.includes("gallopHind"), "retired classic-only gallop keyframes are gone");
+  assert.equal((acts.match(/rig: true/g) || []).length, 4, "all four flying sleigh poses are leg-rigged");
+  assert.match(acts, /createRiggedSprite\(url\(pose\.img\), width, "rig-sleigh", "gallop", actor\)/);
+});
+
 test("background.js badge states, snooze alarm, and santa-may-show gating", async () => {
   let badgeText = "";
   let badgeColor = "";
