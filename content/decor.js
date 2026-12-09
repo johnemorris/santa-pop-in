@@ -396,23 +396,30 @@ const Decor = (() => {
   }
   function checkHover() {
     hoverRaf = 0;
+    // Textbox guard: a focused text field under a corner steps that corner
+    // back too, so typing is never hidden behind the decorations.
+    const edRect = santaFocusedEditable()?.getBoundingClientRect?.() || null;
+    const overTextbox = (nodes) => Boolean(edRect) && nodes.some((t) => santaRectsIntersect(edRect, t.getBoundingClientRect()));
     // Pointer over either pine on a side: that whole corner (front tree, far tree, drift) steps back.
     for (const side of ["l", "r"]) {
       const group = [...trees, ...fars].filter((t) => t.classList.contains(side));
-      const over = mx >= 0 && group.some(overTree);
+      const over = (mx >= 0 && group.some(overTree)) || overTextbox(group);
       for (const t of group) t.classList.toggle("back", over);
       drifts.find((d) => d.classList.contains(side))?.classList.toggle("back", over);
     }
     if (wreathing) {
       // Fade the garland while the pointer is near it, so menus underneath stay easy to see.
       const W = window.innerWidth, H = window.innerHeight;
-      const near = mx >= 0 && (my < 80 || (my < H * 0.5 + 30 && (mx < 56 || mx > W - 56)));
+      const near = (mx >= 0 && (my < 80 || (my < H * 0.5 + 30 && (mx < 56 || mx > W - 56)))) || overTextbox([wreathing]);
       wreathing.classList.toggle("back", near);
     }
     Snow.setHover(mx, my);
   }
   function queueHover() { if ((trees.length || wreathing || Snow.hasPile()) && !hoverRaf) hoverRaf = requestAnimationFrame(checkHover); }
   document.addEventListener("mousemove", (e) => { mx = e.clientX; my = e.clientY; queueHover(); }, { passive: true, capture: true });
+  document.addEventListener("focusin", queueHover, { capture: true });
+  document.addEventListener("focusout", queueHover, { capture: true });
+  document.addEventListener("scroll", queueHover, { capture: true, passive: true });
   document.addEventListener("mouseleave", () => { mx = my = -1; queueHover(); });
   window.addEventListener("blur", () => { mx = my = -1; queueHover(); });
 

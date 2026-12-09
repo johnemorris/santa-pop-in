@@ -110,6 +110,20 @@ function applyActivity(state) {
   remaining = Math.max(0, state.due - Date.now());
   resume();
 }
+// Constant snow is a persistent visual like the decorations: it runs only
+// where Santa may animate (foreground tab, not paused/snoozed/fullscreen)
+// and never under reduced motion. stopTransient()/stopAll() suspend the
+// snow system, so every resume re-syncs the emitter.
+function syncConstantSnow() {
+  if (settings.santaConstantSnow && canAnimateHere() && !reducedMotion?.matches) {
+    const { rate, vyScale, depositScale } = santaSnowRate(settings.santaSnowLevel);
+    Snow.setConstant(rate, vyScale, depositScale);
+    SnowBar.sync(true);
+  } else {
+    Snow.setConstant(0);
+    SnowBar.sync(false);
+  }
+}
 function resume() {
   if (!_runtimeAlive()) return invalidateExtension();
   if (!isActiveHere() || document.fullscreenElement) return;
@@ -120,6 +134,7 @@ function resume() {
     advent()?.resumeActivity?.();
     if (!timerId && !current) armTimer();
   }
+  syncConstantSnow();
 }
 async function run(name) {
   if (!Object.hasOwn(ACTS, name) || !canAnimateHere()) return;
@@ -148,7 +163,7 @@ function stopTransient() {
     if (!a.effect?.target?.closest?.(".decor, .advent-tree")) a.cancel();
   });
   for (const node of [...(layer?.children || [])]) {
-    if (!node.matches?.(".decor, .advent-tree, .advent-pile, .advent-today, .advent-present, canvas.snow, .pilehit")) node.remove();
+    if (!node.matches?.(".decor, .advent-tree, .advent-pile, .advent-today, .advent-present, canvas.snow, .pilehit, .snowbar")) node.remove();
   }
   layer?.classList.add("suspended");
 }
@@ -210,7 +225,7 @@ try {
       if (!settings.santaSound) Sound.stop();
       advent()?.settingsChanged();
       if (!isActiveHere()) return stopAll();
-      Decor.render(); requestLifecycle();
+      Decor.render(); syncConstantSnow(); requestLifecycle();
     });
   });
 } catch { invalidateExtension(); }

@@ -344,7 +344,7 @@ const Snow = (() => {
             let low = 0;
             for (let i = 1; i < flakes.length; i++) if (flakes[i].y > flakes[low].y) low = i;
             const gone = flakes[low];
-            if (!gone.evap && !gone.swept && gone.x >= 0 && gone.x <= W) deposit(gone.x, gone.r * 1.1 * weight(gone.x));
+            if (!gone.evap && !gone.swept && gone.x >= 0 && gone.x <= W) deposit(gone.x, gone.r * 1.1 * weight(gone.x) * (gone.depositScale || 1));
             flakes.splice(low, 1);
           }
           const kind = pickFlakeKind(em.heavy);
@@ -352,9 +352,9 @@ const Snow = (() => {
             x: rand(s.x0, s.x1), y: s.y, sy: s.y, r: kind === 4 ? rand(1.6, 3.2) : rand(1.3, 3), a: rand(0.8, 1),
             // Blizzard flakes fall faster: the storm drives them down, and a
             // shorter fall keeps the three-cloud steady state under the cap.
-            vy: (kind === 4 ? rand(48, 78) : rand(30, 55)) * (em.heavy ? 1.6 : 1), phase: Math.random() * 6.28, sway: rand(14, 30),
+            vy: (kind === 4 ? rand(48, 78) : rand(30, 55)) * (em.heavy ? 1.6 : 1) * (em.vyScale || 1), phase: Math.random() * 6.28, sway: rand(14, 30),
             drift: rand(-14, 14), flutter: rand(1.1, 1.9), fan: rand(-1, 1), vx: 0,
-            rot: Math.random() * Math.PI, spin: kind === 4 ? rand(-0.4, 0.4) : rand(-1.2, 1.2), kind,
+            rot: Math.random() * Math.PI, spin: kind === 4 ? rand(-0.4, 0.4) : rand(-1.2, 1.2), kind, depositScale: em.depositScale || 1,
           });
         }
         n -= 1;
@@ -398,7 +398,7 @@ const Snow = (() => {
           if (f.a <= 0) flakes.splice(i, 1);
           continue;
         }
-        if (!f.evap && f.x >= 0 && f.x <= W) deposit(f.x, f.r * 1.1 * weight(f.x));
+        if (!f.evap && f.x >= 0 && f.x <= W) deposit(f.x, f.r * 1.1 * weight(f.x) * (f.depositScale || 1));
         flakes.splice(i, 1);
       }
     }
@@ -477,6 +477,23 @@ const Snow = (() => {
     fadeTimer = null;
     wake();
     return em;
+  }
+
+  // Constant snow: one persistent emitter across the whole viewport top, no
+  // clouds. Rate 0 (or null) stops it; flakes already falling land as usual.
+  // suspend()/clear() drop every emitter, so callers re-sync after a resume.
+  let constantEm = null;
+  function setConstant(rate, vyScale = 1, depositScale = 1) {
+    if (!rate) {
+      if (constantEm) { constantEm.stop(); constantEm = null; }
+      return;
+    }
+    if (!constantEm || !emitters.includes(constantEm)) {
+      constantEm = emit(() => ({ x0: 0, x1: W, y: -12 }), rate);
+    }
+    constantEm.rate = rate;
+    constantEm.vyScale = vyScale;
+    constantEm.depositScale = depositScale;
   }
 
   function setBlower(fn) {
@@ -605,5 +622,123 @@ const Snow = (() => {
     canvas.classList.toggle("back", over);
   }
 
-  return { suspend, emit, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, drop, gust, evaporate, setHover, redraw, wake };
+  return { suspend, emit, setConstant, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, drop, gust, evaporate, setHover, redraw, wake };
+})();
+
+// ---------------------------------------------------------- constant-snow bar
+// A narrow icy strip on the right edge of the viewport, shown only while
+// constant snow is on. Hover reveals the slider; press-and-hold then drag
+// adjusts intensity live; a plain drag slides the bar up or down the edge;
+// double-click turns constant snow (and the bar) off. Only the strip itself
+// takes pointer events, so the page underneath stays clickable.
+const SnowBar = (() => {
+  const TRACK_H = 180;
+  const HOLD_MS = 350;
+  let bar = null, thumb = null, fill = null;
+  let drag = null, holdTimer = null;
+
+  const save = (values) => { try { globalThis.chrome?.storage?.sync?.set(values); } catch {} };
+
+  function paint() {
+    if (!bar) return;
+    const level = santaSnowClamp01(settings.santaSnowLevel, SANTA_DEFAULTS.santaSnowLevel);
+    thumb.style.bottom = `calc(${(level * 100).toFixed(1)}% - 7px)`;
+    fill.style.height = `${(level * 100).toFixed(1)}%`;
+    bar.style.top = `${(santaSnowClamp01(settings.santaSnowBarY, SANTA_DEFAULTS.santaSnowBarY) * 100).toFixed(2)}%`;
+    bar.setAttribute("aria-valuenow", String(Math.round(level * 100)));
+  }
+
+  function applyLevel(level) {
+    settings.santaSnowLevel = level;
+    const { rate, vyScale, depositScale } = santaSnowRate(level);
+    Snow.setConstant(rate, vyScale, depositScale);
+    paint();
+  }
+
+  function build() {
+    bar = el("div", {
+      className: "snowbar",
+      title: "Constant snow — hold and drag to adjust, drag to move, double-click to turn off",
+      role: "slider", "aria-label": "Constant snow intensity",
+      "aria-valuemin": "0", "aria-valuemax": "100", tabindex: "0",
+    });
+    const track = el("div", { className: "snowbar-track" }, bar);
+    fill = el("div", { className: "snowbar-fill" }, track);
+    thumb = el("div", { className: "snowbar-thumb" }, track);
+    bar.addEventListener("pointerdown", onDown);
+    bar.addEventListener("pointermove", onMove);
+    bar.addEventListener("pointerup", onUp);
+    bar.addEventListener("pointercancel", onUp);
+    bar.addEventListener("dblclick", onDoubleClick);
+    bar.addEventListener("keydown", onKey);
+    paint();
+  }
+
+  function onDown(e) {
+    e.preventDefault();
+    bar.setPointerCapture?.(e.pointerId);
+    drag = {
+      id: e.pointerId, startY: e.clientY, startLevel: settings.santaSnowLevel,
+      startBarY: settings.santaSnowBarY, at: performance.now(),
+      mode: e.target === thumb ? "adjust" : null, moved: false,
+    };
+    if (!drag.mode) holdTimer = setTimeout(() => { if (drag) { drag.mode = "adjust"; bar.classList.add("adjusting"); } }, HOLD_MS);
+    bar.classList.add("active");
+  }
+
+  function onMove(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.startY;
+    if (!drag.mode && Math.abs(dy) > 6) {
+      // Moved before the hold armed: this drag repositions the bar.
+      clearTimeout(holdTimer); holdTimer = null;
+      drag.mode = "move";
+    }
+    if (drag.mode === "adjust") {
+      drag.moved = true;
+      applyLevel(santaSnowLevelFromDrag(drag.startLevel, dy, TRACK_H));
+    } else if (drag.mode === "move") {
+      drag.moved = true;
+      settings.santaSnowBarY = santaSnowBarYFromDrag(e.clientY, window.innerHeight);
+      paint();
+    }
+  }
+
+  function onUp(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    clearTimeout(holdTimer); holdTimer = null;
+    bar.classList.remove("active", "adjusting");
+    if (drag.mode === "adjust" && drag.moved) save({ santaSnowLevel: settings.santaSnowLevel });
+    if (drag.mode === "move" && drag.moved) save({ santaSnowBarY: settings.santaSnowBarY });
+    drag = null;
+  }
+
+  function onDoubleClick(e) {
+    e.preventDefault();
+    settings.santaConstantSnow = false;
+    Snow.setConstant(0);
+    sync(false);
+    save({ santaConstantSnow: false }); // popup toggle follows via storage
+  }
+
+  function onKey(e) {
+    const step = e.key === "ArrowUp" ? 0.05 : e.key === "ArrowDown" ? -0.05 : 0;
+    if (!step) return;
+    e.preventDefault();
+    applyLevel(santaSnowClamp01(settings.santaSnowLevel + step, SANTA_DEFAULTS.santaSnowLevel));
+    save({ santaSnowLevel: settings.santaSnowLevel });
+  }
+
+  function sync(on) {
+    if (on) {
+      if (!bar || !bar.isConnected) build();
+      paint();
+    } else if (bar) {
+      bar.remove();
+      bar = thumb = fill = null;
+      drag = null;
+    }
+  }
+
+  return { sync };
 })();

@@ -4,6 +4,9 @@ const SANTA_DEFAULTS = {
   santaFreq: 3,
   santaSize: 2, // 1 = Small, 2 = Normal, 3 = Large
   santaSound: false,
+  santaConstantSnow: false, // gentle snow falling all the time, no clouds
+  santaSnowLevel: 0.12, // in-page slider position 0..1; low end = gentle flurries
+  santaSnowBarY: 0.5, // slider bar center, as a share of viewport height
   santaPausedSites: [],
   santaSnoozeUntil: 0,
   santaCanesCaught: 0,
@@ -42,6 +45,57 @@ const SANTA_FREQ_TEXT = {
   5: "about every minute",
 };
 
+// Constant snow: the in-page slider level (0..1) maps to flakes per second
+// across the whole viewport, fall speed, and how fast snow piles up. The low
+// end is a sparse, slow flurry (the Gentle default); the top is about twice
+// a single snow cloud's drop rate. Accumulation runs at a tenth of the
+// cloud-snow rate at the flurry end, rising linearly to a fifth at the top,
+// so even an all-day snowfall never buries the page.
+const SANTA_SNOW_CLOUD_RATE = 7; // a single cloud's base drop rate (CLOUD_RATES[0])
+const santaSnowClamp01 = (n, fallback) => (Number.isFinite(Number(n)) ? Math.min(1, Math.max(0, Number(n))) : fallback);
+function santaSnowRate(level) {
+  const l = santaSnowClamp01(level, SANTA_DEFAULTS.santaSnowLevel);
+  return {
+    rate: Math.round(3 + Math.pow(l, 1.3) * (SANTA_SNOW_CLOUD_RATE * 2 - 3)),
+    vyScale: 0.6 + l * 0.4,
+    depositScale: 0.1 + l * 0.1,
+  };
+}
+// Slider drag math: dragging up raises the level, one track-height of drag
+// sweeps the whole range.
+function santaSnowLevelFromDrag(startLevel, dyPx, trackH) {
+  if (!(trackH > 0)) return santaSnowClamp01(startLevel, SANTA_DEFAULTS.santaSnowLevel);
+  return santaSnowClamp01(santaSnowClamp01(startLevel, SANTA_DEFAULTS.santaSnowLevel) - dyPx / trackH, SANTA_DEFAULTS.santaSnowLevel);
+}
+// Textbox protection: no Santa feature may cover a focused text field.
+// Editable = text-like inputs, textareas, contenteditable, role=textbox.
+const SANTA_TEXT_INPUT_TYPES = new Set(["", "text", "search", "email", "url", "tel", "password", "number", "date", "datetime-local", "month", "week", "time"]);
+function santaIsEditableEl(el) {
+  if (!el || typeof el !== "object") return false;
+  if (el.isContentEditable) return true;
+  const tag = String(el.tagName || "").toUpperCase();
+  if (tag === "TEXTAREA") return true;
+  if (tag === "INPUT") return SANTA_TEXT_INPUT_TYPES.has(String(el.type || "text").toLowerCase());
+  const role = typeof el.getAttribute === "function" ? el.getAttribute("role") : el.role;
+  return String(role || "").toLowerCase() === "textbox";
+}
+function santaRectsIntersect(a, b) {
+  if (!a || !b) return false;
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+// The focused editable element, following focus into open shadow roots.
+function santaFocusedEditable(doc) {
+  const d = doc || (typeof document !== "undefined" ? document : null);
+  let el = d?.activeElement || null;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return santaIsEditableEl(el) ? el : null;
+}
+
+function santaSnowBarYFromDrag(yPx, viewportH) {
+  if (!(viewportH > 0)) return SANTA_DEFAULTS.santaSnowBarY;
+  return Math.min(0.92, Math.max(0.08, yPx / viewportH));
+}
+
 const SANTA_SIZE_TEXT = {
   1: "Small",
   2: "Normal",
@@ -60,9 +114,11 @@ function mergeSantaSettings(data = {}) {
     santaActs: { ...SANTA_DEFAULTS.santaActs, ...(data.santaActs || {}) },
     santaDecor,
   };
-  for (const key of ["santaEnabled", "santaSound"]) {
+  for (const key of ["santaEnabled", "santaSound", "santaConstantSnow"]) {
     if (typeof merged[key] !== "boolean") merged[key] = SANTA_DEFAULTS[key];
   }
+  merged.santaSnowLevel = santaSnowClamp01(merged.santaSnowLevel, SANTA_DEFAULTS.santaSnowLevel);
+  merged.santaSnowBarY = santaSnowClamp01(merged.santaSnowBarY, SANTA_DEFAULTS.santaSnowBarY);
   for (const [key, max] of [["santaFreq", 5], ["santaSize", 3]]) {
     if (!Number.isInteger(merged[key]) || merged[key] < 1 || merged[key] > max) merged[key] = SANTA_DEFAULTS[key];
   }

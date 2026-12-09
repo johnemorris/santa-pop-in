@@ -306,7 +306,7 @@ const Ledges = (() => {
             // The spot with the most room left under its slope limit.
             for (let j = a; j <= b; j++) if (lo < 0 || capAt(l, j) - l.h[j] > capAt(l, lo) - l.h[lo]) lo = j;
             if (lo >= 0 && l.h[lo] + f.r < room) {
-              l.h[lo] += f.r * 0.55;
+              l.h[lo] += f.r * 0.55 * (f.depositScale || 1);
               settle(l, lo);
             }
             return true;
@@ -320,7 +320,7 @@ const Ledges = (() => {
         for (let k = -2; k <= 2; k++) {
           const j = i + k;
           if (j < 0 || j >= l.h.length) continue;
-          l.h[j] = l.h[j] + f.r * 0.55 * spread[k + 2];
+          l.h[j] = l.h[j] + f.r * 0.55 * (f.depositScale || 1) * spread[k + 2];
         }
         settle(l, i);
         return true;

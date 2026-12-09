@@ -12,6 +12,8 @@ const caneStat = $("#caneStat");
 const lightOpts = $("#lightOpts");
 const lightStyle = $("#lightStyle");
 const lightMode = $("#lightMode");
+const constantSnow = $("#constantSnow");
+const snowHint = $("#snowHint");
 const sizeButtons = [...document.querySelectorAll("[data-size]")];
 const actBoxes = [...document.querySelectorAll("[data-act]")];
 const decorBoxes = [...document.querySelectorAll("[data-decor]")];
@@ -28,6 +30,10 @@ function saveSettings(values) {
       $("#tryMsg").textContent = "Settings could not be saved. Please try again.";
     }
   });
+}
+
+function syncSnowOpts() {
+  snowHint.hidden = !constantSnow.checked;
 }
 
 function selectSize(size) {
@@ -121,6 +127,8 @@ function paint(data) {
 
   acts = merged.santaActs;
   actBoxes.forEach((b) => (b.checked = Boolean(acts[b.dataset.act])));
+  constantSnow.checked = Boolean(merged.santaConstantSnow);
+  syncSnowOpts();
 
   decor = merged.santaDecor;
   if (!decor.lightMode) decor.lightMode = decor.blink === false ? "steady" : "twinkle";
@@ -367,6 +375,11 @@ actBoxes.forEach((b) =>
     renderGiftButton();
   })
 );
+
+constantSnow.addEventListener("change", () => {
+  saveSettings({ santaConstantSnow: constantSnow.checked });
+  syncSnowOpts();
+});
 
 decorBoxes.forEach((b) =>
   b.addEventListener("change", () => {

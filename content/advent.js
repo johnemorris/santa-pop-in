@@ -870,13 +870,34 @@ const Advent = (() => {
     const half = Math.min(140, (iy - 6) * 0.39) + 6 / ki;
     return Math.abs(ix - 138) <= half;
   }
+  // The tree's full footprint (tree + bank + waiting presents), for the
+  // textbox guard: a focused text field under any of it fades the tree.
+  function adventAreaRect() {
+    if (!treeWrap?.isConnected) return null;
+    const nodes = [treeWrap, treeWrap.querySelector?.(".advent-bank"),
+      ...[...pile.values()].filter(p => !p.carrying).map(p => p.node), ...revealNodes];
+    const rects = nodes.filter(n => n?.isConnected).map(n => n.getBoundingClientRect()).filter(r => r.width || r.height);
+    if (!rects.length) return null;
+    return {
+      left: Math.min(...rects.map(r => r.left)), right: Math.max(...rects.map(r => r.right)),
+      top: Math.min(...rects.map(r => r.top)), bottom: Math.max(...rects.map(r => r.bottom)),
+    };
+  }
+  function textboxFade() {
+    const ed = santaFocusedEditable();
+    if (!ed) return false;
+    return santaRectsIntersect(ed.getBoundingClientRect?.(), adventAreaRect());
+  }
   function checkHover() {
     hoverRaf = 0;
     checkSignHover();
     if (!treeWrap) return;
     const bank = treeWrap.querySelector?.(".advent-bank")?.getBoundingClientRect();
     const overBank = bank && mx >= bank.left && mx <= bank.right && my >= bank.top && my <= bank.bottom;
-    const fade = !dragging && !sceneHolds.size && !scenePinned && (overCone(mx, my) || overBank || covers(mx, my)) && !covers(mx, my, true);
+    const hoverFade = !scenePinned && (overCone(mx, my) || overBank || covers(mx, my)) && !covers(mx, my, true);
+    // Never fade mid-interaction (dragging an ornament, opening a gift);
+    // otherwise a focused textbox under the tree fades it just like hover.
+    const fade = !dragging && !sceneHolds.size && (hoverFade || textboxFade());
     setAdventFade(Boolean(fade));
   }
   function setAdventFade(fade) {
@@ -936,6 +957,13 @@ const Advent = (() => {
     }, { passive: true, capture: true });
     document.addEventListener("mouseleave", () => { scenePinned = false; mx = my = -1; queueHover(); });
     window.addEventListener("blur", () => { scenePinned = false; mx = my = -1; queueHover(); });
+    // Textbox guard: focus alone triggers the fade (text visible from the
+    // first character); scroll/resize/input recheck the overlap.
+    document.addEventListener("focusin", queueHover, { capture: true });
+    document.addEventListener("focusout", queueHover, { capture: true });
+    document.addEventListener("input", queueHover, { capture: true, passive: true });
+    document.addEventListener("scroll", queueHover, { capture: true, passive: true });
+    window.addEventListener("resize", queueHover);
   }
   function setDragging(v) {
     dragging = v;

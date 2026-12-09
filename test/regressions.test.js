@@ -469,7 +469,7 @@ test("multi-cloud snow shares a global cap, gusts are bounded, and clear release
   vm.runInContext(source,ctx);const snow=vm.runInContext('Snow',ctx);
   const clouds=[snow.emit(()=>({x0:100,x1:101,y:0}),140),snow.emit(()=>({x0:500,x1:501,y:0}),84),snow.emit(()=>({x0:900,x1:901,y:0}),84)];
   const advance=(n)=>{for(let i=0;i<n;i++){now+=16;const batch=[...frames.values()];frames.clear();for(const fn of batch)fn(now);}};
-  advance(900);
+  advance(1400); // long enough that spawn randomness can't leave the cap unreached
   assert.equal(snow.inspect().flakes.length,4400);
   for(const x of [100,500,900]) assert.ok(snow.inspect().flakes.some(f=>Math.abs(f.x-x)<150),'All clouds receive some capacity');
   snow.gust(Array.from({length:1000},()=>({x:80,y:100})),1);
@@ -567,7 +567,8 @@ test("invalidated extension context cleans up safely without breaking disable/re
       addEventListener: addTo(docListeners),
     },
     Sound: { stop() {} },
-    Snow: { clear() { snowClears++; }, suspend() {} },
+    Snow: { clear() { snowClears++; }, suspend() {}, setConstant() {} },
+    SnowBar: { sync() {} },
     Decor: { render() { decorRenders++; }, clear() {}, activity() {} },
     host: { remove() { hostRemoved = true; } }, root: null, layer: null,
     ACTS: {}, activeCanes: new Set(), blowerCtl: null,

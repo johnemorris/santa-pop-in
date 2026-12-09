@@ -45,6 +45,60 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.deepEqual(Array.from(merged.santaPausedSites), ["example.com"]);
   assert.equal(ctx.mergeSantaSettings({ santaDecor: { blink: false } }).santaDecor.lightMode, "steady");
 
+  // Constant snow: opt-in toggle, slider parked at the gentle low end by default.
+  assert.equal(merged.santaConstantSnow, false);
+  assert.equal(merged.santaSnowLevel, 0.12);
+  assert.equal(merged.santaSnowBarY, 0.5);
+  assert.equal(ctx.mergeSantaSettings({ santaConstantSnow: true }).santaConstantSnow, true);
+  assert.equal(ctx.mergeSantaSettings({ santaConstantSnow: "yes" }).santaConstantSnow, false);
+  assert.equal(ctx.mergeSantaSettings({ santaSnowLevel: 7 }).santaSnowLevel, 1);
+  assert.equal(ctx.mergeSantaSettings({ santaSnowLevel: -2 }).santaSnowLevel, 0);
+  assert.equal(ctx.mergeSantaSettings({ santaSnowLevel: "deep" }).santaSnowLevel, 0.12);
+  assert.equal(ctx.mergeSantaSettings({ santaSnowBarY: 2 }).santaSnowBarY, 1);
+
+  // Slider mapping: the default level is a sparse slow flurry; the top is
+  // about twice a single cloud's drop rate; bad levels fall back to gentle.
+  assert.equal(ctx.santaSnowRate(0.12).rate, 4);
+  assert.equal(ctx.santaSnowRate(1).rate, 14, "top of the slider is 2x a single cloud (7/s)");
+  assert.ok(ctx.santaSnowRate(0.5).rate > ctx.santaSnowRate(0.12).rate);
+  assert.ok(ctx.santaSnowRate(1).vyScale > ctx.santaSnowRate(0).vyScale, "higher settings fall faster");
+  assert.deepEqual({ ...ctx.santaSnowRate("nonsense") }, { ...ctx.santaSnowRate(0.12) });
+
+  // Accumulation: a tenth of the cloud rate at the flurry end, a fifth at
+  // the top, linear in between.
+  assert.equal(ctx.santaSnowRate(0).depositScale, 0.1);
+  assert.equal(ctx.santaSnowRate(1).depositScale, 0.2);
+  assert.ok(Math.abs(ctx.santaSnowRate(0.5).depositScale - 0.15) < 1e-9);
+  assert.ok(Math.abs(ctx.santaSnowRate(0.12).depositScale - 0.112) < 1e-9);
+
+  // Drag math: up raises the level, a full track of drag sweeps the range,
+  // and the bar position clamps inside the viewport.
+  assert.equal(ctx.santaSnowLevelFromDrag(0.12, -90, 180), 0.62);
+  assert.equal(ctx.santaSnowLevelFromDrag(0.12, 90, 180), 0);
+  assert.equal(ctx.santaSnowLevelFromDrag(0.5, -180, 180), 1);
+  assert.equal(ctx.santaSnowBarYFromDrag(400, 800), 0.5);
+  assert.equal(ctx.santaSnowBarYFromDrag(0, 800), 0.08);
+  assert.equal(ctx.santaSnowBarYFromDrag(800, 800), 0.92);
+
+  // Textbox protection helpers: editable detection and rect overlap.
+  assert.equal(ctx.santaIsEditableEl({ tagName: "INPUT", type: "text" }), true);
+  assert.equal(ctx.santaIsEditableEl({ tagName: "INPUT", type: "search" }), true);
+  assert.equal(ctx.santaIsEditableEl({ tagName: "INPUT", type: "checkbox" }), false);
+  assert.equal(ctx.santaIsEditableEl({ tagName: "INPUT", type: "submit" }), false);
+  assert.equal(ctx.santaIsEditableEl({ tagName: "TEXTAREA" }), true);
+  assert.equal(ctx.santaIsEditableEl({ tagName: "DIV", isContentEditable: true }), true);
+  assert.equal(ctx.santaIsEditableEl({ tagName: "DIV", getAttribute: (k) => (k === "role" ? "textbox" : null) }), true);
+  assert.equal(ctx.santaIsEditableEl({ tagName: "DIV" }), false);
+  assert.equal(ctx.santaIsEditableEl(null), false);
+  const treeRect = { left: 1000, right: 1280, top: 400, bottom: 800 };
+  assert.equal(ctx.santaRectsIntersect({ left: 900, right: 1250, top: 700, bottom: 760 }, treeRect), true, "chat input under the tree overlaps");
+  assert.equal(ctx.santaRectsIntersect({ left: 100, right: 500, top: 700, bottom: 760 }, treeRect), false);
+  assert.equal(ctx.santaRectsIntersect({ left: 900, right: 1000, top: 700, bottom: 760 }, treeRect), false, "touching edges do not overlap");
+  assert.equal(ctx.santaRectsIntersect(null, treeRect), false);
+  const shadowHost = { tagName: "DIV", shadowRoot: { activeElement: { tagName: "TEXTAREA" } } };
+  assert.equal(ctx.santaFocusedEditable({ activeElement: shadowHost }).tagName, "TEXTAREA", "focus follows into shadow roots");
+  assert.equal(ctx.santaFocusedEditable({ activeElement: { tagName: "BUTTON" } }), null);
+
   assert.equal(ctx.santaDaysUntilChristmas(new Date(2026, 11, 25)), 0);
   assert.equal(ctx.santaDaysUntilChristmas(new Date(2026, 11, 24)), 1);
   assert.equal(ctx.santaDaysUntilChristmas(new Date(2026, 11, 26)), 364);
@@ -165,6 +219,8 @@ test("popup.js inert state, pause/snooze controls, and settings persistence", as
   const snoozeBtn = makeEl("snoozeBtn");
   const pauseNote = makeEl("pauseNote");
   const caneStat = makeEl("caneStat");
+  const constantSnow = makeEl("constantSnow");
+  const snowHint = makeEl("snowHint");
   const lightOpts = makeEl("lightOpts");
   const lightStyle = makeEl("lightStyle");
   const lightMode = makeEl("lightMode");
@@ -233,6 +289,14 @@ test("popup.js inert state, pause/snooze controls, and settings persistence", as
   assert.equal(body.inert, false);
   assert.equal(body.classList.contains("off"), false);
 
+  // Constant snow: toggle defaults off; turning it on saves and shows the bar hint.
+  assert.equal(constantSnow.checked, false);
+  assert.equal(snowHint.hidden, true);
+  constantSnow.checked = true;
+  constantSnow.dispatch("change");
+  assert.equal(stored.santaConstantSnow, true);
+  assert.equal(snowHint.hidden, false);
+
   // Per-site pause & snooze
   pauseSiteBtn.dispatch("click");
   assert.deepEqual(Array.from(stored.santaPausedSites), ["example.com"]);
@@ -258,7 +322,7 @@ test("popup.js page banner: stale tab offers reload, browser page explains up fr
         addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); }, setAttribute() {}, dispatch: (ev) => (listeners[ev] || []).forEach((fn) => fn({ target: el, preventDefault() {} })), ...extra };
       elements.set(`#${id}`, el); return el;
     };
-    for (const id of ["enabled", "freq", "freqText", "body", "sound", "countdown", "pauseSiteBtn", "snoozeBtn", "pauseNote", "caneStat", "lightOpts", "lightStyle", "lightMode", "tryMsg", "tipLink", "brandLink", "reviewLink", "pageBanner", "pageBannerText", "reloadTabBtn"]) makeEl(id);
+    for (const id of ["enabled", "freq", "freqText", "body", "sound", "countdown", "pauseSiteBtn", "snoozeBtn", "pauseNote", "caneStat", "constantSnow", "snowHint", "lightOpts", "lightStyle", "lightMode", "tryMsg", "tipLink", "brandLink", "reviewLink", "pageBanner", "pageBannerText", "reloadTabBtn"]) makeEl(id);
     const tryBtn = makeEl("try-walk", { dataset: { try: "walk" } });
     const reloaded = [];
     const runtime = {};
@@ -319,7 +383,7 @@ test("popup.js gift drop-off button: forces today's delivery, disabled once deli
         addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); }, setAttribute() {}, dispatch: (ev) => (listeners[ev] || []).forEach((fn) => fn({ target: el, preventDefault() {} })), ...extra };
       elements.set(`#${id}`, el); return el;
     };
-    for (const id of ["enabled", "freq", "freqText", "body", "sound", "countdown", "pauseSiteBtn", "snoozeBtn", "pauseNote", "caneStat", "lightOpts", "lightStyle", "lightMode", "tryMsg", "tipLink", "brandLink", "reviewLink", "pageBanner", "pageBannerText", "reloadTabBtn"]) makeEl(id);
+    for (const id of ["enabled", "freq", "freqText", "body", "sound", "countdown", "pauseSiteBtn", "snoozeBtn", "pauseNote", "caneStat", "constantSnow", "snowHint", "lightOpts", "lightStyle", "lightMode", "tryMsg", "tipLink", "brandLink", "reviewLink", "pageBanner", "pageBannerText", "reloadTabBtn"]) makeEl(id);
     const giftBtn = makeEl("giftDropBtn", { dataset: { try: "gift" } });
     const sent = [];
     let closed = false;

@@ -247,6 +247,22 @@ const CSS = `
   canvas.snow { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 1;
                 transition: opacity .3s ease, filter .3s ease; }
   canvas.snow.back { opacity: .16; filter: blur(1.5px); }
+  /* Constant-snow slider: a subtle icy strip on the right edge; the track and
+     thumb fade in on hover or while adjusting. Only the strip takes clicks. */
+  .snowbar { position: fixed; right: 0; width: 14px; height: 180px; transform: translateY(-50%);
+             z-index: 3; pointer-events: auto; cursor: ns-resize; touch-action: none;
+             display: flex; justify-content: center; outline: none; }
+  .snowbar-track { position: relative; width: 4px; height: 100%; border-radius: 2px;
+                   background: rgba(125,211,252,.28); transition: background .2s ease, width .2s ease; }
+  .snowbar-fill { position: absolute; left: 0; bottom: 0; width: 100%; border-radius: 2px;
+                  background: rgba(56,189,248,.45); transition: background .2s ease; }
+  .snowbar-thumb { position: absolute; left: 50%; width: 14px; height: 14px; border-radius: 50%;
+                   transform: translateX(-50%); background: #e0f2fe; border: 1.5px solid #38bdf8;
+                   box-shadow: 0 1px 4px rgba(2,132,199,.45); opacity: 0; transition: opacity .2s ease, width .15s ease, height .15s ease; }
+  .snowbar:hover .snowbar-track, .snowbar:focus-visible .snowbar-track, .snowbar.active .snowbar-track { width: 6px; background: rgba(125,211,252,.55); }
+  .snowbar:hover .snowbar-fill, .snowbar:focus-visible .snowbar-fill, .snowbar.active .snowbar-fill { background: rgba(56,189,248,.8); }
+  .snowbar:hover .snowbar-thumb, .snowbar:focus-visible .snowbar-thumb, .snowbar.active .snowbar-thumb { opacity: 1; }
+  .snowbar.adjusting .snowbar-thumb { width: 18px; height: 18px; }
   .ledgehit { position: fixed; pointer-events: auto; cursor: pointer; z-index: 1; }
   /* Elves sit just above the card snow and always below Santa (.actor z 2). */
   .elfbox { position: fixed; overflow: hidden; pointer-events: none; z-index: 1; }
