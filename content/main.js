@@ -241,7 +241,10 @@ function summonAct(msg, reply) {
   if (msg.act === "blower") { if (!Snow.hasPile()) Snow.seed(); onPileClick(null); }
   else if (msg.act === "cane") { ensureStage(); dropCane(rand(window.innerWidth * .25, window.innerWidth * .75), rand(60,140)); }
   else if (msg.act === "advent" && advent()) { advent().summon(); run("advent"); }
-  else if (msg.act === "fingers") { fingersPreview = santaFingerCount(new Date()) || 10; run("fingers"); }
+  else if (msg.act === "fingers") { fingersPreview = santaFingerPreviewCount(msg.count); run("fingers"); }
+  // TODO: temporary preview drawer — remove after Dec 24 season.
+  else if (msg.act === "sleigh-team") { sleighTeamPreview = "team"; run("sleigh"); }
+  else if (msg.act === "sleigh-rudolph") { sleighTeamPreview = "rudolph"; run("sleigh"); }
   else if (msg.act === "dismantle" && advent()) {
     if (msg.preview) { if (advent().summonDismantle()) run("advent"); reply({ ok: true }); return; }
     advent().dismantleNow().then((r) => {

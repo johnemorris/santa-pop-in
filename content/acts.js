@@ -146,11 +146,16 @@ function buildTeamSleigh(actor, variant, width) {
   return body;
 }
 
+// TODO: temporary preview drawer — remove after Dec 24 season.
+// One-shot team override set by the Advanced preview buttons; consumed by
+// the next sleigh flight and never persisted.
+let sleighTeamPreview = null;
 async function actSleigh(signal) {
   const W = window.innerWidth;
   const H = window.innerHeight;
   const holiday = isChristmasHoliday();
-  const team = santaSleighTeam();
+  const team = sleighTeamPreview || santaSleighTeam();
+  sleighTeamPreview = null;
   const teamFlight = team !== "normal";
   const width = teamFlight
     ? Math.round(Math.min(620, W * 0.54) * sizeScale())

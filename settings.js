@@ -156,6 +156,17 @@ function santaSleighTeam(now = new Date()) {
   return "normal";
 }
 
+// TODO: temporary preview drawer — remove after Dec 24 season.
+// Preview count for the Advanced drawer's finger-countdown preview: the
+// requested count clamped to 1..10, or today's real count (10 outside the
+// Dec 15-24 window) when no valid count was requested. Preview only —
+// nothing here stamps the day.
+function santaFingerPreviewCount(requested, now = new Date()) {
+  const n = Math.trunc(Number(requested));
+  if (Number.isFinite(n) && n >= 1 && n <= 10) return n;
+  return santaFingerCount(now) || 10;
+}
+
 // Accurate local calendar days until Dec 25 based on the browser's clock.
 function santaDaysUntilChristmas(now = new Date()) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());

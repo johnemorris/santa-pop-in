@@ -70,6 +70,17 @@ test("finger countdown count follows the local date: Dec 15 shows 10, Dec 24 sho
   assert.equal(ctx.mergeSantaSettings({ santaActs: { fingers: false } }).santaActs.fingers, false, "the toggle sticks");
 });
 
+test("finger preview count: requested count clamps to 1..10, otherwise today's count or 10", () => {
+  const ctx = settingsCtx();
+  assert.equal(ctx.santaFingerPreviewCount(3, new Date(at(12, 9))), 3, "explicit count wins, even before the window");
+  assert.equal(ctx.santaFingerPreviewCount(10, new Date(at(12, 24))), 10);
+  assert.equal(ctx.santaFingerPreviewCount(1, new Date(at(12, 15))), 1);
+  assert.equal(ctx.santaFingerPreviewCount(0, new Date(at(12, 18))), 7, "invalid request falls back to today's count");
+  assert.equal(ctx.santaFingerPreviewCount(11, new Date(at(12, 9))), 10, "out of range falls back to 10 before the window");
+  assert.equal(ctx.santaFingerPreviewCount(undefined, new Date(at(12, 20))), 5);
+  assert.equal(ctx.santaFingerPreviewCount("nope", new Date(at(11, 20))), 10);
+});
+
 test("worker finger countdown: once per day Dec 15–24, behind review and delivery, ahead of the Jingle sign", async () => {
   const local = {};
   const session = {};

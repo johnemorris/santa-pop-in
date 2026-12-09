@@ -794,7 +794,12 @@ test("popup.html accordion groups: controls land in their groups, tree controls 
   const advent = groupSlice("advent");
   assert.ok(advent.includes('data-act="advent"'), "Advent toggle in Advent group");
   assert.ok(advent.includes('data-act="fingers"') && advent.includes('data-try="fingers"'), "finger countdown and its Try in Advent group");
-  assert.ok(advent.includes('id="giftDropBtn"'), "Gift drop-off lives in the Advent group, not Advanced");
+  assert.ok(advent.includes('id="giftDropBtn"'), "Gift drop-off lives in the Advent group");
+  assert.ok(advent.includes('id="dismantleBtn">Take down tree<'), "Take down tree in the Advent group");
+  assert.ok(advent.includes('id="resetTreeBtn">Refresh tree<'), "Refresh tree in the Advent group");
+  assert.ok(advent.includes('id="treeMsg"'), "tree status line kept with the tree controls");
+  assert.ok(!advent.includes("group-note"), "no explanatory note under the tree controls");
+  assert.ok(advent.indexOf('id="giftDropBtn"') < advent.indexOf('id="dismantleBtn"'), "tree controls come after Gift drop-off");
 
   const snow = groupSlice("snow");
   assert.ok(snow.includes('data-act="cloud"') && snow.includes('data-try="cloud"'), "snow cloud and its Try in Snow group");
@@ -808,12 +813,16 @@ test("popup.html accordion groups: controls land in their groups, tree controls 
   assert.ok(decor.includes('id="lightStyle"') && decor.includes('id="lightMode"'), "light options in Decorations");
 
   const advanced = groupSlice("advanced");
-  assert.ok(advanced.includes('id="dismantleBtn">Take down tree<'), "dismantle renamed to Take down tree");
-  assert.ok(advanced.includes('id="resetTreeBtn">Refresh tree<'), "reset renamed to Refresh tree");
-  assert.ok(!advanced.includes('id="giftDropBtn"'), "Gift drop-off is not in Advanced");
+  assert.ok(advanced.includes('id="previewFingersBtn">Preview finger countdown<'), "finger countdown preview in Advanced");
+  assert.ok(advanced.includes('id="fingersPreviewCount"'), "preview count select in Advanced");
+  assert.ok(advanced.includes('id="previewTeamBtn">Preview full sleigh<'), "full sleigh preview in Advanced");
+  assert.ok(advanced.includes('id="previewRudolphBtn">Preview Rudolph (Dec 24)<'), "Rudolph preview in Advanced");
+  assert.ok(!advanced.includes('id="dismantleBtn"') && !advanced.includes('id="resetTreeBtn"'), "tree controls moved out of Advanced");
 
   assert.ok(!html.includes("<details"), "the old More… disclosure is gone");
   assert.ok(!html.includes("Dismantle tree") && !html.includes(">Reset tree<"), "old tree-control labels are gone");
+  assert.ok(!html.includes("group-note"), "the tree-controls explanatory note is removed");
+  assert.ok(html.includes("temporary preview drawer"), "Advanced preview drawer carries its removal TODO");
   assert.ok(html.indexOf('id="pauseSiteBtn"') < order[0], "pause/snooze stay above the accordions");
   assert.ok(html.indexOf('id="jingleLink"') > order[4], "Jingle Jinx footer link stays at the bottom");
   assert.equal((html.match(/aria-expanded=/g) || []).length, 5, "every group head carries aria-expanded");

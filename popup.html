@@ -112,6 +112,12 @@
             <div class="try gift-row">
               <button type="button" id="giftDropBtn" data-try="gift">Gift drop-off</button>
             </div>
+            <div class="label">Advent tree</div>
+            <div class="try">
+              <button type="button" id="dismantleBtn">Take down tree</button>
+              <button type="button" id="resetTreeBtn">Refresh tree</button>
+            </div>
+            <div id="treeMsg" class="muted small" role="status" aria-live="polite"></div>
           </div>
         </div>
       </div>
@@ -166,6 +172,8 @@
         </div>
       </div>
 
+
+      <!-- TODO: temporary preview drawer — remove after Dec 24 season -->
       <div class="group" data-group="advanced">
         <button type="button" class="group-head" aria-expanded="false" aria-controls="group-advanced">
           <span>Advanced</span>
@@ -173,13 +181,26 @@
         </button>
         <div class="group-body" id="group-advanced">
           <div class="group-inner">
-            <div class="label">Advent tree</div>
+            <div class="label">Early previews</div>
             <div class="try">
-              <button type="button" id="dismantleBtn">Take down tree</button>
-              <button type="button" id="resetTreeBtn">Refresh tree</button>
+              <select id="fingersPreviewCount" aria-label="Finger countdown preview count">
+                <option value="10">10 fingers</option>
+                <option value="9">9 fingers</option>
+                <option value="8">8 fingers</option>
+                <option value="7">7 fingers</option>
+                <option value="6">6 fingers</option>
+                <option value="5">5 fingers</option>
+                <option value="4">4 fingers</option>
+                <option value="3">3 fingers</option>
+                <option value="2">2 fingers</option>
+                <option value="1">1 finger</option>
+              </select>
+              <button type="button" id="previewFingersBtn">Preview finger countdown</button>
             </div>
-            <div id="treeMsg" class="muted small" role="status" aria-live="polite"></div>
-            <div class="muted small group-note">Take down tree ends the season now — the elves strip it and Santa snaps it away. Refresh tree starts the season over like the calendar was just added: ornaments cleared, past days' gifts waiting under the tree.</div>
+            <div class="try">
+              <button type="button" id="previewTeamBtn">Preview full sleigh</button>
+              <button type="button" id="previewRudolphBtn">Preview Rudolph (Dec 24)</button>
+            </div>
           </div>
         </div>
       </div>

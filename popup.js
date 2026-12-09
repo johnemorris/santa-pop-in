@@ -569,6 +569,37 @@ document.querySelectorAll("[data-try]").forEach((btn) =>
   })
 );
 
+// TODO: temporary preview drawer — remove after Dec 24 season.
+// Advanced early previews: date-gated features on demand, preview only
+// (no day stamps, no season changes).
+async function sendPreview(payload) {
+  const msg = $("#tryMsg");
+  msg.textContent = "";
+  let tab;
+  try {
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    msg.textContent = "Santa can't access this tab. Please try again.";
+    return;
+  }
+  if (!tab?.id) return;
+  chrome.tabs.sendMessage(tab.id, { type: "santa-summon", ...payload }, (resp) => {
+    if (chrome.runtime.lastError) {
+      msg.textContent = "Santa can't visit this page. Try a regular website (reload it if it was open before the update).";
+      checkPageReachability(tab);
+    } else if (resp && resp.paused) {
+      msg.textContent = "Santa is paused or snoozing right now. Resume first to preview!";
+    } else if (resp?.message) {
+      msg.textContent = resp.message;
+    } else {
+      window.close();
+    }
+  });
+}
+$("#previewFingersBtn")?.addEventListener("click", () => sendPreview({ act: "fingers", count: Number($("#fingersPreviewCount")?.value) || 10 }));
+$("#previewTeamBtn")?.addEventListener("click", () => sendPreview({ act: "sleigh-team" }));
+$("#previewRudolphBtn")?.addEventListener("click", () => sendPreview({ act: "sleigh-rudolph" }));
+
 if (SANTA_TIP_URL) {
   $("#tipLink").href = SANTA_TIP_URL;
   $("#tipLink").hidden = false;
