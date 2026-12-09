@@ -242,6 +242,27 @@ function summonAct(msg, reply) {
   else if (msg.act === "cane") { ensureStage(); dropCane(rand(window.innerWidth * .25, window.innerWidth * .75), rand(60,140)); }
   else if (msg.act === "advent" && advent()) { advent().summon(); run("advent"); }
   else if (msg.act === "fingers") { fingersPreview = santaFingerCount(new Date()) || 10; run("fingers"); }
+  else if (msg.act === "dismantle" && advent()) {
+    if (msg.preview) { if (advent().summonDismantle()) run("advent"); reply({ ok: true }); return; }
+    advent().dismantleNow().then((r) => {
+      if (r?.ok) {
+        if (!canAnimateHere() || document.fullscreenElement) {
+          releaseDelivery(r.job);
+          advent()?.setNext(null);
+          reply({ ok: false, message: "Santa can't take the tree down on this tab right now — try again in a moment." });
+          return;
+        }
+        run("advent"); reply({ ok: true });
+      } else reply({ ok: false, message: r?.message || "Santa can't take the tree down right now." });
+    }).catch(() => reply({ ok: false, message: "Santa can't take the tree down right now." }));
+    return;
+  }
+  else if (msg.act === "reset-tree" && advent()) {
+    advent().resetTree().then((r) => {
+      reply(r?.ok ? { ok: true, reset: true, message: "Tree reset — past days' gifts are waiting under the tree." } : { ok: false, message: r?.message || "The tree couldn't be reset right now." });
+    }).catch(() => reply({ ok: false, message: "The tree couldn't be reset right now." }));
+    return;
+  }
   else if (msg.act === "gift" && advent()) {
     advent().forceDelivery().then((r) => {
       if (r?.ok) {

@@ -643,6 +643,8 @@ const Advent = (() => {
   let forced = null; // Try-it: { day, deliver, preview } or { wave }
   let hold = 0; // today's present is on its way with Santa: not under the tree yet
   let preview = 0; // Try-it present (not in storage), shown with the pile
+  let stripped = new Set(); // ornaments elves have taken during dismantle
+  let dismantling = false;
   let placedNoDrop = 0; // delivery just set this day down by hand: render it in place, no drop-in
   let flying = 0; // day whose ornament is in the user's hand (just opened): not drawn on the tree yet
   let lifting = 0; // day of a placed ornament the user picked up to move: not drawn on the tree
@@ -704,6 +706,7 @@ const Advent = (() => {
   }
 
   function wantsTree() {
+    if (state()?.closed) return false;
     if (!on() || !santaAdventSeason(now())) return false;
     return Boolean(santaAdventDay(now())) || santaAdventChristmas(now()) || hungCount() > 0 || pileDays().length > 0;
   }
@@ -712,6 +715,7 @@ const Advent = (() => {
     if (!on() || opening) return false;
     const s = state(), d = now();
     if (!s) return false;
+    if (santaAdventDismantleDue(raw, d)) return true;
     if (santaAdventChristmas(d)) return !s.waved;
     const day = santaAdventDay(d);
     return Boolean(day) && !s.opened[day] && !s.shown[day];
@@ -822,7 +826,7 @@ const Advent = (() => {
     if (!treeWrap?.isConnected || !treeSvg) return;
     const st = state();
     const hung = Object.keys(st?.hung || {}).map(Number)
-      .filter((d) => d !== flying && d !== lifting && !bulk?.has(d) && d >= 1 && d <= SANTA_ADVENT_DAYS)
+      .filter((d) => d !== flying && d !== lifting && !bulk?.has(d) && !stripped.has(d) && d >= 1 && d <= SANTA_ADVENT_DAYS)
       .map((d) => [d, santaAdventPos(st, d)])
       .filter(([, p]) => p)
       .sort((a, b) => a[1][1] - b[1][1]);
@@ -1077,6 +1081,7 @@ const Advent = (() => {
     forced = next = null;
     if (!job?.day) { release(); return; }
     if (job.wave) return christmasWave(signal);
+    if (job.dismantle) return dismantleTree(signal, job);
     reveal?.abort();
     if (job.preview) preview = 0;
     hold = job.day;
@@ -1285,6 +1290,215 @@ const Advent = (() => {
         [{ transform: `translateX(${stopX}px)` }, { transform: `translateX(${exitX}px)` }],
         { duration: ms(exitX - stopX), easing: "ease-in", fill: "forwards" }
       ), signal);
+    } finally {
+      stopBells();
+      actor.remove();
+    }
+  }
+
+  // Bring the tree back after a preview/aborted dismantle (or a reset).
+  // Remount rather than cancel the fade: a finished fill-forwards WAAPI
+  // animation can keep its opacity:0 in force while no longer appearing
+  // in getAnimations(), so cancel() cannot reliably undo it. A fresh
+  // element has no animation stack.
+  function restoreTree() {
+    unmountTree();
+    sync();
+  }
+
+  // Jan 1 (or the first visit Jan 2–7, or the popup's Dismantle control):
+  // the elves rush out and strip the tree, Santa snaps his fingers, and the
+  // tree sparkles away. The season closes only when the show completes (the
+  // worker stamps `closed` on our commit message); a cut-short show releases
+  // the reservation and re-runs cleanly next visit because state is
+  // untouched until commit. A Try-it preview (job.preview) plays the same
+  // show and restores the tree afterwards.
+  async function dismantleTree(signal, job) {
+    if (!treeWrap?.isConnected || dismantling) return;
+    dismantling = true;
+    stripped = new Set();
+    const preview = Boolean(job?.preview);
+    let committed = false;
+    try {
+      const st = state();
+      const order = santaAdventStripOrder(st?.hung);
+      const elvesOn = Boolean(settings.santaActs?.elves) && !reduced() && typeof Ledges !== "undefined";
+      if (elvesOn && order.length) await elfStrip(order, signal);
+      else await fadeOrnaments(order, signal);
+      if (signal.aborted) return;
+      await santaSnap(signal);
+      if (signal.aborted) return;
+      // The show finished: close the season (a preview never does).
+      if (!preview && job?.token) {
+        safeSendMessage({ type: "santa-advent-dismantled", token: job.token });
+        committed = true;
+      }
+    } finally {
+      if (!committed) {
+        if (job?.token) safeSendMessage({ type: "santa-advent-release", token: job.token });
+        stripped = new Set();
+        if (treeWrap?.isConnected) restoreTree();
+      }
+      dismantling = false;
+    }
+  }
+
+  // 2–3 elves, comedic pace: each runs in, grabs its next ornament off the
+  // tree, carries it overhead off-screen, and comes back for more until the
+  // tree is bare (the star is left for Santa's snap). Pace scales so a full
+  // tree takes ~6–8s and a sparse one still reads.
+  async function elfStrip(order, signal) {
+    const queue = order.filter((d) => d !== SANTA_ADVENT_STAR_DAY);
+    const crew = Math.min(3, Math.max(2, Math.ceil(queue.length / 6)));
+    // perTrip caps EACH leg (run-in and exit), so budget half the strip
+    // time per leg: a full tree strips in ~7–9s, a sparse one still reads.
+    const perTrip = Math.max(300, Math.min(900, 7000 / Math.max(1, queue.length) * crew / 2));
+    const workers = [];
+    for (let i = 0; i < crew; i++) workers.push(elfStripper(queue, i, perTrip, signal));
+    await Promise.all(workers);
+  }
+
+  async function elfStripper(queue, lane, perTrip, signal) {
+    const borrowed = Ledges.borrowElf();
+    const t = treeBox();
+    const hgt = Math.round(Math.max(58, Math.min(150, t.height * 0.32)) * borrowed.who.size);
+    const sprite = Ledges.carrierSprite(borrowed.who, hgt);
+    const { box, face, wid } = sprite;
+    const W = window.innerWidth;
+    const groundY = window.innerHeight;
+    box.style.left = "0px";
+    box.style.top = `${Math.round(groundY - hgt + 2)}px`;
+    box.style.zIndex = "40";
+    const speed = 520; // a proper rush — twice the 260 stroll, well past the 220 quick-carry
+    sprite.face.style.setProperty("--beat", `${Ledges.beatFor(speed, hgt, borrowed.who)}s`);
+    const ms = (d) => Math.max(240, (Math.abs(d) / speed) * 1000);
+    let fromLeft = lane % 2 === 0;
+    try {
+      while (queue.length && !signal.aborted) {
+        const day = queue.shift();
+        const pos = santaAdventPos(state(), day);
+        const pt = pos && treePoint(pos);
+        if (!pt) continue;
+        // Run in from this lane's side to under the ornament.
+        const from = fromLeft ? -wid - 12 : W + 12;
+        const stand = Math.max(4, Math.min(W - wid - 4, pt.x - wid * 0.5));
+        face.style.transform = fromLeft ? "" : "scaleX(-1)";
+        box.classList.add("arm-swing");
+        await played(box.animate(
+          [{ transform: `translateX(${from}px)` }, { transform: `translateX(${stand}px)` }],
+          { duration: Math.min(perTrip, ms(stand - from)), easing: "linear", fill: "forwards" }), signal);
+        if (signal.aborted) return;
+        // Grab: the ornament leaves the tree svg and rides in the elf's hands.
+        stripped.add(day);
+        paintTree();
+        const f = ornNode(day, pt.unit * 0.9, "stripping");
+        f.orn.style.zIndex = "41";
+        layer.appendChild(f.orn);
+        const grabX = pt.x - f.hx, grabY = pt.y - f.hy;
+        box.classList.remove("arm-swing");
+        box.classList.add("carrying");
+        sprite.nearArm.style.transform = "rotate(-70deg)";
+        sprite.farArm.style.transform = "rotate(-110deg)";
+        const carryY = groundY - hgt * 0.98 - f.hy;
+        await played(f.orn.animate(
+          [{ transform: `translate(${grabX}px,${grabY}px)` }, { transform: `translate(${stand + wid * 0.5 - f.hx}px,${carryY}px) rotate(-4deg)` }],
+          { duration: 180, easing: "ease-out", fill: "forwards" }), signal);
+        if (signal.aborted) { f.orn.remove(); return; }
+        // Off-screen with it, alternating exits for comic traffic.
+        const exitLeft = !fromLeft;
+        const to = exitLeft ? -wid - 30 : W + wid + 30;
+        face.style.transform = exitLeft ? "scaleX(-1)" : "";
+        const dur = Math.min(perTrip, ms(to - stand));
+        const run = box.animate(
+          [{ transform: `translateX(${stand}px)` }, { transform: `translateX(${to}px)` }],
+          { duration: dur, easing: "linear", fill: "forwards" });
+        f.orn.animate(
+          [{ transform: `translate(${stand + wid * 0.5 - f.hx}px,${carryY}px) rotate(-4deg)` },
+           { transform: `translate(${to + wid * 0.5 - f.hx}px,${carryY}px) rotate(-4deg)` }],
+          { duration: dur, easing: "linear", fill: "forwards" });
+        await played(run, signal);
+        f.orn.remove();
+        fromLeft = !fromLeft;
+      }
+    } finally {
+      box.remove();
+      Ledges.returnElf(borrowed);
+    }
+  }
+
+  // No elves (off / reduced motion): the ornaments twinkle out in sequence.
+  async function fadeOrnaments(order, signal) {
+    for (const day of order) {
+      if (signal.aborted) return;
+      if (day === SANTA_ADVENT_STAR_DAY) continue; // the snap takes the star
+      stripped.add(day);
+      paintTree();
+      const pt = treePoint(santaAdventPos(state(), day) || [0.5, 0.5]);
+      if (pt) glint(pt.x, pt.y, true);
+      await sleep(reduced() ? 60 : 140, signal);
+    }
+  }
+
+  // Santa strolls in beside the bare tree, snaps his fingers, and the tree
+  // (star last, with one final glow) fades away in rising sparkles. Unopened
+  // presents sparkle away with it — they've had their season. Then a wave
+  // goodbye and out.
+  async function santaSnap(signal) {
+    const sc = sizeScale();
+    const W = window.innerWidth;
+    const width = Math.round(150 * sc);
+    const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(W * 0.6) * 0.5}px;z-index:31;` });
+    addShadow(actor);
+    const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
+    const from = -width - 10;
+    const exitX = W + 10;
+    const stopX = Math.max(8, Math.min(W - width * 0.55, treeBox().left - width * 0.6));
+    const stopBells = Sound.walk(signal);
+    const ms = (d) => (Math.abs(d) / 110) * 1000;
+    try {
+      await played(actor.animate(
+        [{ transform: `translateX(${from}px)` }, { transform: `translateX(${stopX}px)` }],
+        { duration: ms(stopX - from), easing: "ease-out", fill: "forwards" }), signal);
+      if (signal.aborted) return;
+      body.classList.remove("waddle");
+      spawnSpeechBubble(body, "Happy New Year!");
+      await sleep(700, signal);
+      if (signal.aborted) return;
+      // The snap: a quick raised-hand hop with a sparkle burst at his hand.
+      const rigH = Math.round(width * 305 / 260);
+      const handX = stopX + width * 0.82, handY = window.innerHeight - rigH * 0.72;
+      body.animate(
+        [{ transform: "none" }, { transform: "translateY(-8px) rotate(-3deg)", offset: 0.4 }, { transform: "none" }],
+        { duration: 420, easing: "ease-out" });
+      for (let i = 0; i < 10; i++) later(() => { if (!signal.aborted) glint(handX + rand(-14, 14), handY + rand(-10, 10), i % 2 === 0); }, i * 45);
+      await sleep(320, signal);
+      if (signal.aborted) return;
+      // The tree sparkles away: rising glints, a 1.5s fade, the star glowing
+      // last; unopened presents twinkle out with it.
+      const r = treeWrap?.getBoundingClientRect();
+      if (r?.height) {
+        for (let i = 0; i < 26; i++) later(() => {
+          if (!signal.aborted) glint(r.left + rand(0.15, 0.85) * r.width, r.top + rand(0.05, 0.95) * r.height, i % 3 !== 0);
+        }, i * 55);
+        const star = treeSvg?.querySelector(".adv-star");
+        if (star) {
+          star.style.filter = "brightness(1.9) drop-shadow(0 0 14px #fbbf24)";
+          star.animate([{ opacity: 1 }, { opacity: 1, offset: 0.55 }, { opacity: 0 }],
+            { duration: 1900, easing: "ease-in", fill: "forwards" });
+        }
+      }
+      for (const p of pile.values()) fadeBox(p, signal);
+      if (treeWrap) await played(treeWrap.animate(
+        [{ opacity: 1 }, { opacity: 0 }], { duration: 1500, easing: "ease-in", fill: "forwards" }), signal);
+      if (signal.aborted) return;
+      // A goodbye wave, then out.
+      await played(body.animate(
+        [{ transform: "none" }, { transform: "translateY(-12px)", offset: 0.3 }, { transform: "none", offset: 0.55 }, { transform: "translateY(-8px)", offset: 0.8 }, { transform: "none" }],
+        { duration: 1100, easing: "ease-in-out" }), signal);
+      body.classList.add("waddle");
+      await played(actor.animate(
+        [{ transform: `translateX(${stopX}px)` }, { transform: `translateX(${exitX}px)` }],
+        { duration: ms(exitX - stopX), easing: "ease-in", fill: "forwards" }), signal);
     } finally {
       stopBells();
       actor.remove();
@@ -1979,6 +2193,52 @@ const Advent = (() => {
     if (wantsTree() && !treeWrap?.isConnected) sync();
     else renderPile();
   }
+  // Try-it preview of the dismantle show: plays it and restores the tree
+  // (no commit). Needs the tree up; outside that it is a no-op.
+  function summonDismantle() {
+    if (!wantsTree() || !treeWrap?.isConnected) return false;
+    forced = { day: 26, dismantle: true, preview: true };
+    reveal?.abort();
+    return true;
+  }
+  // The popup's Dismantle control: claim the real dismantle from the worker
+  // and run the show now. The season closes only when the show completes
+  // (the worker stamps `closed` on the commit), exactly like a delivery.
+  async function dismantleNow() {
+    try {
+      const data = await chrome.storage.sync.get(null);
+      if (data) settings.santaActs = mergeSantaSettings(data).santaActs;
+    } catch {}
+    if (!on()) return { ok: false, status: "off", message: "Turn on the Advent calendar first, then Santa can take the tree down." };
+    if (opening || bulk || reveal || dismantling) return { ok: false, status: "busy", message: "Finish opening this present first — then Santa can take the tree down." };
+    if (forced || next) return { ok: false, status: "busy", message: "Santa is already on his way." };
+    if (!santaAdventTreeStanding(raw, now(), installedAt)) return { ok: false, status: "notree", message: "There's no tree up to take down." };
+    if (wantsTree() && !treeWrap?.isConnected) sync();
+    const r = await new Promise((resolve) => {
+      safeSendMessage({ type: "santa-advent-dismantle-now" }, resolve);
+    });
+    if (!r?.ok || !r.job?.day) {
+      return { ok: false, status: r?.status || "busy", message: r?.status === "notree" ? "There's no tree up to take down." : "Santa can't take the tree down right now — try again in a moment." };
+    }
+    setNext(r.job);
+    return { ok: true, job: r.job };
+  }
+  // The popup's Reset control: the worker wipes the season back to a
+  // just-added calendar (past days' gifts waiting, ornaments cleared, a
+  // closed season reopened). Storage changes repaint every tab; here we
+  // only drop this tab's transient holds so nothing stale lingers.
+  async function resetTree() {
+    if (opening || bulk || reveal || dismantling) return { ok: false, status: "busy", message: "Finish opening this present first — then the tree can start over." };
+    const r = await new Promise((resolve) => {
+      safeSendMessage({ type: "santa-advent-reset" }, resolve);
+    });
+    if (!r?.ok) return { ok: false, status: r?.status || "busy", message: r?.status === "season" ? "Advent runs Dec 1–Jan 7 — there's no season to reset right now." : "The tree couldn't be reset right now — try again in a moment." };
+    preview = 0;
+    hold = 0;
+    stripped = new Set();
+    if (treeWrap?.isConnected) restoreTree();
+    return { ok: true };
+  }
   // The popup's Gift drop-off button: claim today's real delivery from the
   // worker and hand it to the act. Unlike the Try-it preview (summon), this
   // consumes the day — but only once Santa visibly sets the present down,
@@ -2046,6 +2306,7 @@ const Advent = (() => {
     revealNodes.clear();
     next = forced = null;
     hold = 0;
+    stripped = new Set(); dismantling = false;
     if (interrupted && treeWrap?.isConnected) { paintTree(); renderPile(); }
   }
   function resumeActivity() { if (treeWrap?.isConnected) updateSign(pileDays().length); }
@@ -2108,7 +2369,7 @@ const Advent = (() => {
 
   return {
     covers, sync, treeBox,
-    wantsTree, wantsPresent, paintTree, act, summon, forceDelivery, setNext, holdToday, hide, restore, suspend, resumeActivity,
+    wantsTree, wantsPresent, paintTree, act, summon, summonDismantle, dismantleNow, resetTree, forceDelivery, setNext, holdToday, hide, restore, suspend, resumeActivity,
     magicSignOut: () => Boolean(sign),
     settingsChanged, forget, revealOrnamentAndJoke, isShowing: () => pile.size > 0,
     pileDays, overCone, isDragging: () => dragging, openAll, hasSign: () => Boolean(sign),

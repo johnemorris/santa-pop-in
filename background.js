@@ -142,9 +142,16 @@ let deliverySerial = 0;
 async function claimAdvent(now, tabId) {
   try {
     const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
-    const { state, day, deliver, wave } = santaAdventClaim(old, now);
+    const { state, day, deliver, wave, dismantle } = santaAdventClaim(old, now);
     if (!day) return null;
     if (wave) { await saveAdvent(state, now); return { day, deliver, wave }; }
+    if (dismantle) {
+      const { santaDelivery: pending } = await chrome.storage.session.get("santaDelivery");
+      if (pending && pending.tabId === tabId && pending.expires > now && pending.day === day && pending.year === state.year) return null;
+      const token = `${now}:${tabId}:${++deliverySerial}`;
+      await chrome.storage.session.set({ santaDelivery: { token, tabId, day, year: state.year, expires: now + 180000 } });
+      return { day, deliver, wave, dismantle, token };
+    }
     const { santaDelivery: pending } = await chrome.storage.session.get("santaDelivery");
     if (pending && pending.tabId === tabId && pending.expires > now && pending.day === day && pending.year === state.year) return null;
     const token = `${now}:${tabId}:${++deliverySerial}`;
@@ -175,6 +182,35 @@ async function forceAdvent(now, tabId) {
     if (pending && pending.expires > now && pending.day === day && pending.year === state.year) return { ok: false, status: "busy" };
     const job = await claimAdvent(now, tabId);
     return job ? { ok: true, job } : { ok: false, status: "busy" };
+  } catch { return { ok: false, status: "busy" }; }
+}
+
+// The user pressed "Dismantle tree": reserve the dismantle show right now,
+// whatever the date (the January show rides claimAdvent instead). The
+// season closes only when the show completes and the tab commits.
+async function dismantleAdvent(now, tabId) {
+  try {
+    const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+    const { state, day, dismantle } = santaAdventDismantleClaim(old, now);
+    if (!dismantle) return { ok: false, status: "notree" };
+    const { santaDelivery: pending } = await chrome.storage.session.get("santaDelivery");
+    if (pending && pending.expires > now && pending.day === day && pending.year === state.year) return { ok: false, status: "busy" };
+    const token = `${now}:${tabId}:${++deliverySerial}`;
+    await chrome.storage.session.set({ santaDelivery: { token, tabId, day, year: state.year, expires: now + 180000 } });
+    return { ok: true, job: { day, deliver: false, wave: false, dismantle: true, token } };
+  } catch { return { ok: false, status: "busy" }; }
+}
+
+// The user confirmed "Reset tree": the season starts over as if the
+// calendar was just added. Any in-flight reservation is voided first so a
+// stale token can never commit onto the fresh state.
+async function resetAdvent(now) {
+  try {
+    const fresh = santaAdventReset(null, now);
+    if (!fresh) return { ok: false, status: "season" };
+    await chrome.storage.session.set({ santaDelivery: null });
+    await saveAdvent(fresh, now);
+    return { ok: true };
   } catch { return { ok: false, status: "busy" }; }
 }
 
@@ -327,6 +363,36 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         await chrome.storage.session.set({ santaDelivery: null });
         reply({ ok: true });
       } catch { reply({ ok: false }); }
+    });
+    return true;
+  }
+  if (msg?.type === "santa-advent-dismantled") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      try {
+        const { santaDelivery: pending } = await chrome.storage.session.get("santaDelivery");
+        if (!pending || pending.tabId !== sender.tab.id || pending.token !== msg.token) return reply({ ok: false });
+        const now = Date.now();
+        await chrome.storage.session.set({ santaDelivery: null });
+        const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+        const closed = santaAdventClose(old, now);
+        if (closed) await saveAdvent(closed, now);
+        reply({ ok: true });
+      } catch { reply({ ok: false }); }
+    });
+    return true;
+  }
+  if (msg?.type === "santa-advent-dismantle-now") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      reply(await dismantleAdvent(Date.now(), sender.tab.id));
+    });
+    return true;
+  }
+  if (msg?.type === "santa-advent-reset") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      reply(await resetAdvent(Date.now()));
     });
     return true;
   }

@@ -311,9 +311,85 @@ function santaAdventChristmas(now = new Date()) {
   return now.getMonth() === 11 && now.getDate() === 25;
 }
 
-// The tree (and its ornaments) stays up all of December.
+// Jan 1–7: the dismantle window. The show runs on the first approved
+// appearance in the window; after Jan 7 the season closes without it.
+function santaAdventDismantleWindow(now = new Date()) {
+  return now.getMonth() === 0 && now.getDate() <= 7;
+}
+
+// The tree is up when ornaments (or the star) are hung on it.
+function santaAdventTreeUp(state) {
+  return Object.keys(state?.hung || {}).length > 0;
+}
+
+// Dismantle is due: in the window, season not yet closed, tree still up.
+function santaAdventDismantleDue(state, now = new Date()) {
+  const s = santaAdventState(state, now);
+  return Boolean(s && !s.closed && santaAdventDismantleWindow(now) && santaAdventTreeUp(s));
+}
+
+// Close the season (the dismantle show finished, or a quiet close): stamp it
+// so the tree never reappears; next December starts fresh by year rollover.
+function santaAdventClose(state, now = Date.now()) {
+  const s = santaAdventState(state, new Date(now));
+  if (!s || s.closed) return s;
+  s.closed = now;
+  return s;
+}
+
+// The order elves strip the tree: every hung day once, the star last (Santa's
+// snap takes the star). `rand` is injectable for tests.
+function santaAdventStripOrder(hung, rand = Math.random) {
+  const days = Object.keys(hung || {}).map(Number)
+    .filter((d) => d >= 1 && d <= SANTA_ADVENT_DAYS && d !== SANTA_ADVENT_STAR_DAY);
+  for (let i = days.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [days[i], days[j]] = [days[j], days[i]];
+  }
+  if (hung && hung[SANTA_ADVENT_STAR_DAY] != null) days.push(SANTA_ADVENT_STAR_DAY);
+  return days;
+}
+
+// Is there a tree standing to dismantle by hand (the popup's Dismantle
+// control)? Broader than the January show's tree-up test: a bare tree with
+// presents waiting under it counts too.
+function santaAdventTreeStanding(state, now = new Date(), installedAt = 0) {
+  const s = santaAdventState(state, now);
+  if (!s || s.closed) return false;
+  return santaAdventTreeUp(s) || santaAdventPile(s, now, installedAt).length > 0
+    || santaAdventDay(now) > 0 || santaAdventChristmas(now);
+}
+
+// The popup's Dismantle control: hand out the dismantle job on demand, in
+// season, whenever a tree is standing. Day 26 is the dismantle sentinel;
+// the worker reserves it like a delivery and commits `closed` only when
+// the show completes.
+function santaAdventDismantleClaim(state, now = Date.now()) {
+  const date = new Date(now);
+  const s = santaAdventState(state, date);
+  if (!s || s.closed || !santaAdventTreeStanding(s, date)) return { state: s, day: 0, deliver: false, wave: false, dismantle: false };
+  return { state: s, day: 26, deliver: false, wave: false, dismantle: true };
+}
+
+// The popup's Reset control: the season starts over as if the calendar was
+// just added — ornaments cleared, stamps wiped, a closed season reopened.
+// Past days' presents wait unopened under the tree (the pile logic's
+// catch-up), and today's delivery is claimable again. Null out of season.
+function santaAdventReset(state, now = Date.now()) {
+  const date = new Date(now);
+  if (!santaAdventSeason(date)) return null;
+  return { v: 1, year: santaAdventSeasonYear(date), opened: {}, hung: {}, pos: {}, shown: {}, waved: 0, signShown: 0 };
+}
+
+// The tree stays up all of December and into the first week of January, when
+// Santa dismantles it. After Jan 7 the season closes quietly (no show).
 function santaAdventSeason(now = new Date()) {
-  return now.getMonth() === 11;
+  return now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 7);
+}
+
+// The December a date belongs to: January still belongs to last December.
+function santaAdventSeasonYear(now = new Date()) {
+  return now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
 }
 
 // Short countdown from an advent day: "21 days", "Christmas Eve!", "Merry Christmas!".
@@ -327,13 +403,14 @@ function santaAdventTag(day) {
 // This December's state, or a fresh one. Anything from another year, or outside December, is dropped.
 function santaAdventState(state, now = new Date()) {
   if (!santaAdventSeason(now)) return null;
-  const year = now.getFullYear();
+  const year = santaAdventSeasonYear(now);
   if (state && state.v === 1 && state.year === year) {
     const pos = {};
     for (const [d, p] of Object.entries(state.pos || {})) {
       if (Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(Number(n)))) pos[d] = [Number(p[0]), Number(p[1])];
     }
     const out = { v: 1, year, opened: { ...(state.opened || {}) }, hung: { ...(state.hung || {}) }, pos, shown: { ...(state.shown || {}) }, waved: Number(state.waved) || 0, signShown: Number(state.signShown) || 0 };
+    if (Number(state.closed) > 0) out.closed = Number(state.closed);
     if (state.pile && typeof state.pile === "object") out.pile = santaAdventPileSpotsClean(state.pile);
     if (Array.isArray(state.unopened)) out.unopened = state.unopened.map(Number).filter(Number.isInteger);
     return out;
@@ -412,9 +489,10 @@ function santaAdventSavePile(state, spots, now = Date.now(), installedAt = 0) {
 function santaAdventPile(state, now = new Date(), installedAt = 0) {
   const date = now instanceof Date ? now : new Date(now);
   const s = santaAdventState(state, date);
-  if (!s) return [];
-  const today = date.getDate();
-  const last = Math.min(today, SANTA_ADVENT_DAYS);
+  if (!s || s.closed) return [];
+  const january = date.getMonth() === 0;
+  const today = january ? 0 : date.getDate(); // in January every present is a missed one
+  const last = january ? SANTA_ADVENT_DAYS : Math.min(today, SANTA_ADVENT_DAYS);
   const out = [];
   for (let d = santaAdventFirstDay(installedAt, date); d <= last; d++) {
     if (s.opened[d]) continue;
@@ -431,7 +509,11 @@ function santaAdventClaim(state, now = Date.now()) {
   const date = new Date(now);
   const s = santaAdventState(state, date);
   const none = { state: s, day: 0, deliver: false, wave: false };
-  if (!s) return none;
+  if (!s || s.closed) return none;
+  if (santaAdventDismantleWindow(date)) {
+    if (!santaAdventTreeUp(s)) return none;
+    return { state: s, day: 26, deliver: false, wave: false, dismantle: true };
+  }
   if (santaAdventChristmas(date)) {
     if (s.waved) return none;
     s.waved = now;
@@ -458,10 +540,11 @@ function santaAdventSlot(hung, day) {
 function santaAdventOpen(state, now, day) {
   const date = new Date(now);
   if (!santaAdventSeason(date)) return null;
-  const last = Math.min(date.getDate(), SANTA_ADVENT_DAYS);
+  const last = date.getMonth() === 0 ? SANTA_ADVENT_DAYS : Math.min(date.getDate(), SANTA_ADVENT_DAYS);
   day = Number(day);
   if (!Number.isInteger(day) || day < 1 || day > last) return null;
   const s = santaAdventState(state, date);
+  if (!s || s.closed) return null;
   let slot = s.hung[day] == null ? null : Number(s.hung[day]);
   // The treetop is the star's alone: repair anything else found there.
   if (slot == null || (slot === SANTA_ADVENT_STAR_SLOT) !== (day === SANTA_ADVENT_STAR_DAY) || slot > SANTA_ADVENT_STAR_SLOT) {
@@ -482,7 +565,7 @@ function santaAdventPlace(state, now, day, nx, ny) {
   const date = new Date(now);
   const s = santaAdventState(state, date);
   day = Number(day);
-  if (!s || !Number.isInteger(day) || !s.opened[day]) return null;
+  if (!s || s.closed || !Number.isInteger(day) || !s.opened[day]) return null;
   if (s.hung[day] == null) s.hung[day] = santaAdventSlot(s.hung, day);
   if (day === SANTA_ADVENT_STAR_DAY) {
     s.hung[day] = SANTA_ADVENT_STAR_SLOT;

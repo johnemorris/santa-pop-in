@@ -199,6 +199,92 @@ function renderGiftButton() {
   giftDropBtn.setAttribute("aria-label", title ? `${label}: ${title}` : label);
 }
 
+// The More… Advent tree controls: Dismantle (the real show, season closes)
+// and Reset (season starts over, behind a two-click confirm — it clears
+// hung ornaments). Both follow the tree's actual state.
+const dismantleBtn = $("#dismantleBtn");
+const resetTreeBtn = $("#resetTreeBtn");
+let resetArmedUntil = 0;
+function renderTreeControls() {
+  if (!dismantleBtn || !resetTreeBtn) return;
+  const now = new Date();
+  const season = santaAdventSeason(now);
+  const s = santaAdventState(rawAdvent, now);
+  const standing = Boolean(s) && santaAdventTreeStanding(s, now);
+  let dTitle = "Take the tree down now — the elves strip it and Santa snaps it away";
+  let dDisabled = false;
+  if (!pageReachable) { dDisabled = true; dTitle = "Santa can't run on this page"; }
+  else if (!acts.advent) { dDisabled = true; dTitle = "Turn on the Advent calendar first"; }
+  else if (!season) { dDisabled = true; dTitle = "Advent runs Dec 1–Jan 7"; }
+  else if (s?.closed) { dDisabled = true; dTitle = "The tree is already down for the season"; }
+  else if (!standing) { dDisabled = true; dTitle = "There's no tree up to take down"; }
+  dismantleBtn.disabled = dDisabled;
+  dismantleBtn.title = dTitle;
+  let rTitle = "Start the season over: ornaments cleared, past days' gifts waiting under the tree";
+  let rDisabled = false;
+  if (!pageReachable) { rDisabled = true; rTitle = "Santa can't run on this page"; }
+  else if (!acts.advent) { rDisabled = true; rTitle = "Turn on the Advent calendar first"; }
+  else if (!season) { rDisabled = true; rTitle = "Advent runs Dec 1–Jan 7"; }
+  resetTreeBtn.disabled = rDisabled;
+  resetTreeBtn.title = rTitle;
+  if (rDisabled || Date.now() > resetArmedUntil) {
+    resetArmedUntil = 0;
+    resetTreeBtn.textContent = "Reset tree";
+    resetTreeBtn.classList.remove("armed");
+  }
+}
+async function sendTreeAct(act) {
+  const msg = $("#treeMsg");
+  msg.textContent = "";
+  let tab;
+  try {
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    msg.textContent = "Santa can't access this tab. Please try again.";
+    return;
+  }
+  if (!tab?.id) return;
+  chrome.tabs.sendMessage(tab.id, { type: "santa-summon", act }, (resp) => {
+    if (chrome.runtime.lastError) {
+      msg.textContent = "Santa can't visit this page. Try a regular website (reload it if it was open before the update).";
+      checkPageReachability(tab);
+    } else if (resp && resp.paused) {
+      msg.textContent = "Santa is paused or snoozing right now. Resume first!";
+      renderTreeControls();
+    } else if (resp?.reset) {
+      msg.textContent = resp.message || "Tree reset.";
+      resetArmedUntil = 0;
+      renderTreeControls();
+      renderGiftButton();
+    } else if (resp?.message) {
+      msg.textContent = resp.message;
+      renderTreeControls();
+    } else {
+      window.close(); // dismantle: close so the show is visible
+    }
+  });
+}
+dismantleBtn?.addEventListener("click", () => {
+  dismantleBtn.disabled = true;
+  dismantleBtn.textContent = "Santa's coming…";
+  sendTreeAct("dismantle");
+});
+resetTreeBtn?.addEventListener("click", () => {
+  if (Date.now() > resetArmedUntil) {
+    resetArmedUntil = Date.now() + 4000;
+    resetTreeBtn.textContent = "Reset? Ornaments clear — click again";
+    resetTreeBtn.classList.add("armed");
+    $("#treeMsg").textContent = "Reset starts the season over: hung ornaments are cleared and past days' gifts wait unopened under the tree.";
+    setTimeout(renderTreeControls, 4100);
+    return;
+  }
+  resetArmedUntil = 0;
+  resetTreeBtn.textContent = "Reset tree";
+  resetTreeBtn.classList.remove("armed");
+  resetTreeBtn.disabled = true;
+  sendTreeAct("reset-tree");
+});
+
 function setTryEnabled(on) {
   pageReachable = on;
   tryButtons.forEach((b) => {
@@ -207,6 +293,7 @@ function setTryEnabled(on) {
     b.title = on ? "" : "Santa can't run on this page";
   });
   renderGiftButton();
+  renderTreeControls();
 }
 function showPageBanner(text, { reload = false } = {}) {
   if (!pageBanner) return;
@@ -304,6 +391,7 @@ chrome.storage.sync.get(null, (data) => {
 chrome.storage.local?.get({ [SANTA_ADVENT_KEY]: null }, (data) => {
   if (!chrome.runtime.lastError) rawAdvent = data?.[SANTA_ADVENT_KEY] || null;
   renderGiftButton();
+  renderTreeControls();
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -311,6 +399,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (changes[SANTA_ADVENT_KEY]) {
       rawAdvent = changes[SANTA_ADVENT_KEY].newValue || null;
       renderGiftButton();
+      renderTreeControls();
     }
     return;
   }
@@ -373,6 +462,7 @@ actBoxes.forEach((b) =>
     acts[b.dataset.act] = b.checked;
     saveSettings({ santaActs: acts });
     renderGiftButton();
+    renderTreeControls();
   })
 );
 

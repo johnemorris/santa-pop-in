@@ -47,8 +47,10 @@ test("advent day, season and gift-tag countdown follow the local date: 24 presen
   assert.equal(ctx.santaAdventChristmas(new Date(at(12, 24))), false);
   assert.equal(ctx.santaAdventDay(new Date(at(12, 26))), 0, "no presents after Christmas");
   assert.equal(ctx.santaAdventSeason(new Date(at(12, 31))), true, "ornaments stay through Dec 31");
-  assert.equal(ctx.santaAdventSeason(new Date(at(1, 1, 10, 2027))), false);
-  assert.equal(ctx.santaAdventState({ v: 1, year: 2026, hung: { 3: 0 } }, new Date(at(1, 1, 10, 2027))), null);
+  assert.equal(ctx.santaAdventSeason(new Date(at(1, 1, 10, 2027))), true, "the season runs into the Jan 1–7 dismantle window");
+  assert.equal(ctx.santaAdventSeason(new Date(at(1, 8, 10, 2027))), false, "Jan 8: quiet close");
+  assert.equal(ctx.santaAdventState({ v: 1, year: 2026, hung: { 3: 0 } }, new Date(at(1, 1, 10, 2027))).year, 2026, "January keeps last December's state");
+  assert.equal(ctx.santaAdventState({ v: 1, year: 2026, hung: { 3: 0 } }, new Date(at(1, 8, 10, 2027))), null);
   assert.equal(ctx.mergeSantaSettings({}).santaActs.advent, true, "Advent calendar is on by default");
   assert.equal(vm.runInContext("SANTA_ADVENT_DAYS", ctx), 24);
 });
@@ -204,7 +206,8 @@ test("advent pile: unopened presents accumulate back to Dec 1 or the install day
   // After Christmas Eve no new present joins, but unopened ones wait through Dec 31.
   const late = pile(null, at(12, 27), at(12, 22));
   assert.deepEqual(late, Array.from({ length: 24 }, (_, i) => i + 1));
-  assert.deepEqual(pile(null, at(1, 2, 10, 2027)), [], "the pile is cleared in January");
+  assert.deepEqual(pile(null, at(1, 2, 10, 2027)), Array.from({ length: 24 }, (_, i) => i + 1), "in the Jan 1–7 window every present still waits (dismantle week)");
+  assert.deepEqual(pile(null, at(1, 8, 10, 2027)), [], "the pile is cleared after Jan 7");
 });
 
 test("advent open: each ornament in its own slot, the treetop only ever holds the Dec 24 star", () => {
@@ -230,7 +233,8 @@ test("advent open: each ornament in its own slot, the treetop only ever holds th
   assert.equal(r.slot, STAR, "the star goes on top");
   r = ctx.santaAdventOpen(r.state, at(12, 27), 5);
   assert.notEqual(r.slot, STAR, "an unopened present still opens after Christmas, never onto the treetop");
-  assert.equal(ctx.santaAdventOpen(r.state, at(1, 2, 10, 2027), 6), null, "advent stops after December");
+  assert.notEqual(ctx.santaAdventOpen(r.state, at(1, 2, 10, 2027), 6), null, "a missed present still opens in the dismantle week");
+  assert.equal(ctx.santaAdventOpen(r.state, at(1, 8, 10, 2027), 6), null, "advent stops after Jan 7");
   // A stray ornament recorded on the treetop is moved off it; the star is moved onto it.
   const bad = ctx.santaAdventOpen({ v: 1, year: 2026, opened: {}, hung: { 9: STAR, 24: 4 } }, at(12, 24), 9);
   assert.notEqual(bad.slot, STAR);
@@ -716,7 +720,7 @@ test("v5 sign: the magic sign is a one-time offer, out only with more than 5 uno
   const s2 = ctx.santaAdventSignStamp(s1, at(12, 12, 12));
   assert.equal(s2.signShown, at(12, 10, 12), "second stamp keeps the first");
   assert.equal(ctx.santaAdventState(s2, new Date(at(12, 20, 12))).signShown, at(12, 10, 12), "sanitize keeps the stamp");
-  assert.equal(ctx.santaAdventSignStamp(null, at(1, 5, 12, 2027)), null, "no stamp outside December");
+  assert.equal(ctx.santaAdventSignStamp(null, at(1, 8, 12, 2027)), null, "no stamp after the season closes");
   const adventSrc = read("content/advent.js");
   assert.match(adventSrc, /santa-advent-sign-shown/, "the content script reports the first display");
   assert.equal(vm.runInContext("SANTA_ADVENT_SHOWN_MAX", ctx), 24, "all 24 gifts can be visible");
@@ -776,7 +780,7 @@ test("v5 open all: every waiting present is opened, each ornament at its default
   // Mid-month: today's not delivered yet, so only the missed days open.
   const mid = ctx.santaAdventOpenAll(null, at(12, 15, 10), at(12, 15, 9));
   assert.deepEqual([...mid.days], Array.from({ length: 14 }, (_, i) => i + 1));
-  assert.equal(ctx.santaAdventOpenAll(null, at(1, 2, 10, 2027)), null, "nothing outside December");
+  assert.equal(ctx.santaAdventOpenAll(null, at(1, 8, 10, 2027)), null, "nothing after Jan 7");
 });
 
 test("v5 worker: the sign's button opens everything in one write and stamps nothing left unopened", async () => {
@@ -853,4 +857,104 @@ test("v6 worker: the sign-shown report stamps the one-time offer once and keeps 
   const badPile = await new Promise((resolve) => listener({ type: "santa-advent-pile", spots: {} }, { frameId: 0 }, resolve));
   assert.equal(badPile.ok, false, "only from a tab");
   assert.deepEqual(JSON.parse(JSON.stringify(local.santaAdvent.pile)), spots, "a rejected write changes nothing");
+});
+
+test("dismantle window: the season runs through Jan 7, then closes quietly", () => {
+  const ctx = settingsCtx();
+  assert.equal(ctx.santaAdventSeason(new Date(at(12, 31))), true, "tree twinkles through Dec 31");
+  assert.equal(ctx.santaAdventSeason(new Date(at(1, 1, 10, 2027))), true, "Jan 1: dismantle day");
+  assert.equal(ctx.santaAdventSeason(new Date(at(1, 7, 10, 2027))), true, "Jan 7: last catch-up day");
+  assert.equal(ctx.santaAdventSeason(new Date(at(1, 8, 10, 2027))), false, "Jan 8: quiet close");
+  assert.equal(ctx.santaAdventSeasonYear(new Date(at(1, 3, 10, 2027))), 2026, "January belongs to last December");
+});
+
+test("dismantle claim: Jan 1 with a hung tree hands out the show; Dec 31 and Jan 8 do not", () => {
+  const ctx = settingsCtx();
+  let r = ctx.santaAdventClaim(null, at(12, 20, 9));
+  r.state.hung = { 1: 0, 2: 1, 24: 23 };
+  let d31 = ctx.santaAdventClaim(r.state, at(12, 31, 9));
+  assert.equal(Boolean(d31.dismantle), false, "Dec 31: no dismantle");
+  let j1 = ctx.santaAdventClaim(r.state, at(1, 1, 9, 2027));
+  assert.deepEqual([j1.day, j1.dismantle, j1.deliver, j1.wave], [26, true, false, false], "Jan 1: dismantle job");
+  assert.equal(Boolean(j1.state.closed), false, "claim does not close the season");
+  assert.equal(ctx.santaAdventClaim(r.state, at(1, 5, 9, 2027)).dismantle, true, "Jan 5: catch-up show");
+  assert.equal(ctx.santaAdventClaim(r.state, at(1, 8, 9, 2027)).day, 0, "Jan 8: quiet close, no job");
+});
+
+test("dismantle needs a tree: nothing hung, no show; closed seasons never re-show", () => {
+  const ctx = settingsCtx();
+  let bare = ctx.santaAdventClaim(null, at(12, 20, 9)).state;
+  assert.equal(ctx.santaAdventDismantleDue(bare, new Date(at(1, 1, 9, 2027))), false, "no ornaments: no show");
+  assert.equal(ctx.santaAdventClaim(bare, at(1, 1, 9, 2027)).day, 0);
+  let hung = { ...bare, hung: { 3: 2 } };
+  assert.equal(ctx.santaAdventDismantleDue(hung, new Date(at(1, 2, 9, 2027))), true);
+  const closed = ctx.santaAdventClose(hung, at(1, 2, 10, 2027));
+  assert.ok(closed.closed > 0, "close stamps the season");
+  assert.equal(ctx.santaAdventDismantleDue(closed, new Date(at(1, 3, 9, 2027))), false, "closed: never re-shows");
+  assert.equal(ctx.santaAdventClaim(closed, at(1, 3, 9, 2027)).day, 0);
+  assert.ok(ctx.santaAdventState(closed, new Date(at(1, 4, 9, 2027))).closed > 0, "the closed stamp survives the state round-trip");
+  const next = ctx.santaAdventState(closed, new Date(at(12, 1, 9, 2027)));
+  assert.deepEqual([next.year, Object.keys(next.hung).length, Boolean(next.closed)], [2027, 0, false], "next December starts fresh");
+});
+
+test("strip order: every hung ornament once, the star last", () => {
+  const ctx = settingsCtx();
+  const hung = { 5: 0, 24: 23, 2: 1, 9: 2 };
+  const order = ctx.santaAdventStripOrder(hung, () => 0.5);
+  assert.deepEqual([...order].sort((a, b) => a - b), [2, 5, 9, 24], "all hung days, once each");
+  assert.equal(order[order.length - 1], 24, "the star goes last");
+  assert.deepEqual([...ctx.santaAdventStripOrder({}, () => 0.5)], [], "bare tree: empty order");
+  assert.deepEqual([...ctx.santaAdventStripOrder({ 24: 23 }, () => 0.5)], [24], "star alone still strips");
+});
+
+test("manual dismantle claim: a standing tree in December hands out the show; closed or out of season does not", () => {
+  const ctx = settingsCtx();
+  let r = ctx.santaAdventClaim(null, at(12, 20, 9));
+  r.state.hung = { 1: 0, 2: 1 };
+  const job = ctx.santaAdventDismantleClaim(r.state, at(12, 20, 12));
+  assert.deepEqual([job.day, job.dismantle], [26, true], "Dec 20: manual dismantle job");
+  assert.equal(ctx.santaAdventTreeStanding(r.state, new Date(at(12, 20, 12))), true);
+  // A bare tree with presents waiting still stands (Dec 10, nothing opened).
+  let bare = ctx.santaAdventClaim(null, at(12, 10, 9)).state;
+  assert.equal(ctx.santaAdventTreeStanding(bare, new Date(at(12, 10, 9))), true, "waiting presents: tree stands");
+  assert.equal(ctx.santaAdventDismantleClaim(bare, at(12, 10, 9)).dismantle, true);
+  // Closed season: nothing to dismantle, and deliveries stop too.
+  const closed = ctx.santaAdventClose(r.state, at(12, 20, 13));
+  assert.equal(ctx.santaAdventDismantleClaim(closed, at(12, 21, 9)).day, 0, "closed: no dismantle job");
+  assert.equal(ctx.santaAdventTreeStanding(closed, new Date(at(12, 21, 9))), false, "closed: no tree standing");
+  assert.equal(ctx.santaAdventClaim(closed, at(12, 21, 9)).day, 0, "closed: no December delivery either");
+  assert.deepEqual([...ctx.santaAdventPile(closed, new Date(at(12, 21, 9)))], [], "closed: no pile");
+  // Out of season: no job.
+  assert.equal(ctx.santaAdventDismantleClaim(r.state, at(11, 20, 9)).day, 0, "November: no dismantle");
+});
+
+test("reset tree: past days wait unopened, ornaments cleared, today claimable again", () => {
+  const ctx = settingsCtx();
+  // Dec 10: gifts 1–5 opened and hung, 6–9 waiting, 10 delivered.
+  let r = ctx.santaAdventClaim(null, at(12, 10, 9));
+  let s = r.state;
+  for (const d of [1, 2, 3, 4, 5]) s = ctx.santaAdventOpen(s, at(12, 10, 9), d).state;
+  s.shown[10] = at(12, 10, 9);
+  s.signShown = at(12, 9, 9);
+  const fresh = ctx.santaAdventReset(s, at(12, 10, 15));
+  assert.deepEqual([fresh.year, Object.keys(fresh.hung).length, Object.keys(fresh.opened).length, Boolean(fresh.closed)], [2026, 0, 0, false], "reset wipes stamps and ornaments");
+  assert.deepEqual([...ctx.santaAdventPile(fresh, new Date(at(12, 10, 15)))], [1, 2, 3, 4, 5, 6, 7, 8, 9], "Dec 10 reset: gifts 1–9 wait unopened, none hung");
+  const claim = ctx.santaAdventClaim(fresh, at(12, 10, 16));
+  assert.deepEqual([claim.day, claim.deliver], [10, true], "today's delivery is claimable after reset");
+});
+
+test("reset tree after close: the season reopens with the full backlog; January opens work", () => {
+  const ctx = settingsCtx();
+  let r = ctx.santaAdventClaim(null, at(12, 20, 9));
+  r.state.hung = { 1: 0, 24: 23 };
+  const closed = ctx.santaAdventClose(r.state, at(1, 2, 10, 2027));
+  assert.equal(ctx.santaAdventClaim(closed, at(1, 3, 9, 2027)).day, 0, "closed before reset");
+  const fresh = ctx.santaAdventReset(closed, at(1, 3, 11, 2027));
+  assert.deepEqual([fresh.year, Boolean(fresh.closed)], [2026, false], "reset reopens last December's season");
+  assert.deepEqual([...ctx.santaAdventPile(fresh, new Date(at(1, 3, 11, 2027)))], Array.from({ length: 24 }, (_, i) => i + 1), "January reset: all 24 gifts wait");
+  assert.equal(ctx.santaAdventClaim(fresh, at(1, 3, 12, 2027)).day, 0, "nothing hung yet: no dismantle show");
+  const opened = ctx.santaAdventOpen(fresh, at(1, 3, 12, 2027), 24);
+  assert.ok(opened && opened.slot === 23, "the star can still be opened in January");
+  assert.equal(ctx.santaAdventDismantleDue(opened.state, new Date(at(1, 4, 9, 2027))), true, "once hung, the January show is due again");
+  assert.equal(ctx.santaAdventReset(closed, at(11, 20, 9)), null, "out of season: nothing to reset");
 });
