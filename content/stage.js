@@ -185,6 +185,54 @@ const CSS = `
   .rig-sleigh.gallop .leg-back  { animation: gallopHind 0.42s ease-in-out infinite; }
   .rig-sleigh.gallop .leg-front { animation: gallopFront 0.42s ease-in-out infinite; }
 
+  /* Full reindeer team (Dec 18-24): each deer gallops from the sprite's
+     extended suspension pose into a gathered tuck under the belly. The
+     --ph delay walks a phase wave down the team, front pair first. */
+  .rig-deer .leg-back {
+    clip-path: polygon(28% 68%, 54% 68%, 54% 100%, 28% 100%);
+    transform-origin: 46% 72%;
+  }
+  .rig-deer .leg-front {
+    clip-path: polygon(64% 66%, 100% 66%, 100% 100%, 64% 100%);
+    transform-origin: 72% 70%;
+  }
+  .rig-deer .torso {
+    clip-path: polygon(0% 0%, 100% 0%, 100% 70%, 86% 74%, 72% 76%, 60% 80%, 54% 82%, 46% 84%, 36% 82%, 28% 76%, 0% 70%);
+  }
+  .rig-deer.gallop { animation: teamBob 0.46s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+  .rig-deer.gallop .leg-back  { animation: teamGallopHind 0.46s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+  .rig-deer.gallop .leg-front { animation: teamGallopFront 0.46s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+  @keyframes teamGallopFront {
+    0%, 100% { transform: rotate(0deg); }
+    50%      { transform: translate(-2%, -3%) rotate(34deg); }
+  }
+  @keyframes teamGallopHind {
+    0%, 100% { transform: rotate(0deg); }
+    50%      { transform: translate(2%, -2%) rotate(-32deg); }
+  }
+  @keyframes teamBob {
+    0%, 100% { transform: translateY(-1.6%); }
+    50%      { transform: translateY(1%); }
+  }
+
+  /* Team sleigh: Santa holds the reins in one hand; the raised waving arm
+     is its own rig layer swinging from the shoulder. */
+  .team-sleigh { position: relative; }
+  .team-sleigh .rig { position: absolute; }
+  .rig-teamsleigh .wave-arm {
+    clip-path: polygon(36% 0%, 48% 0%, 48% 18%, 45% 27%, 42% 35%, 37% 37%, 36% 20%);
+    transform-origin: 38% 34%;
+    z-index: 3;
+  }
+  .rig-teamsleigh .torso {
+    clip-path: polygon(0% 0%, 36% 0%, 36% 34%, 40% 38%, 44% 44%, 100% 44%, 100% 100%, 0% 100%);
+  }
+  .rig-teamsleigh .wave-arm { animation: teamWave 0.9s ease-in-out infinite; }
+  @keyframes teamWave {
+    0%, 100% { transform: rotate(-5deg); }
+    50%      { transform: rotate(9deg); }
+  }
+
   /* Santa walk cycle: back leg starts behind -> lifts & passes center -> lands in front -> pushes back */
   @keyframes walkBackToFront {
     0%, 100% { transform: translate(0%, 0%) rotate(4deg); }
