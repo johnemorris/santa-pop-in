@@ -259,8 +259,8 @@ function summonAct(msg, reply) {
   }
   else if (msg.act === "reset-tree" && advent()) {
     advent().resetTree().then((r) => {
-      reply(r?.ok ? { ok: true, reset: true, message: "Tree reset — past days' gifts are waiting under the tree." } : { ok: false, message: r?.message || "The tree couldn't be reset right now." });
-    }).catch(() => reply({ ok: false, message: "The tree couldn't be reset right now." }));
+      reply(r?.ok ? { ok: true, reset: true, message: "Tree refreshed — past days' gifts are waiting under the tree." } : { ok: false, message: r?.message || "The tree couldn't be refreshed right now." });
+    }).catch(() => reply({ ok: false, message: "The tree couldn't be refreshed right now." }));
     return;
   }
   else if (msg.act === "gift" && advent()) {

@@ -2232,7 +2232,7 @@ const Advent = (() => {
     const r = await new Promise((resolve) => {
       safeSendMessage({ type: "santa-advent-reset" }, resolve);
     });
-    if (!r?.ok) return { ok: false, status: r?.status || "busy", message: r?.status === "season" ? "Advent runs Dec 1–Jan 7 — there's no season to reset right now." : "The tree couldn't be reset right now — try again in a moment." };
+    if (!r?.ok) return { ok: false, status: r?.status || "busy", message: r?.status === "season" ? "Advent runs Dec 1–Jan 7 — there's no season to refresh right now." : "The tree couldn't be refreshed right now — try again in a moment." };
     preview = 0;
     hold = 0;
     stripped = new Set();

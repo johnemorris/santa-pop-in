@@ -737,3 +737,153 @@ test("content/core.js Sound.loopFor idempotent stop and crossScreen() helper", a
   assert.equal(duration, ((1010 - (-160)) / 100) * 1000);
   assert.match(animArgs.frames[0].transform, /scaleX\(-1\)/);
 });
+
+test("popup.html accordion groups: controls land in their groups, tree controls renamed", () => {
+  const html = read("popup.html");
+  const groupSlice = (name) => {
+    const start = html.indexOf(`data-group="${name}"`);
+    assert.ok(start >= 0, `group ${name} exists`);
+    const next = html.indexOf('data-group="', start + 1);
+    return html.slice(start, next === -1 ? html.length : next);
+  };
+  const order = ["acts", "advent", "snow", "decor", "advanced"].map((g) => html.indexOf(`data-group="${g}"`));
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "groups appear in order: Santa acts, Advent, Snow, Decorations, Advanced");
+
+  const acts = groupSlice("acts");
+  for (const act of ["peek", "walk", "sleigh", "sign", "drop", "canes", "dance", "quotes", "blower", "elves"]) {
+    assert.ok(acts.includes(`data-act="${act}"`), `${act} toggle in Santa acts`);
+  }
+  for (const t of ["peek", "walk", "sleigh", "sign", "drop", "cane", "blower"]) {
+    assert.ok(acts.includes(`data-try="${t}"`), `${t} Try button kept with its act`);
+  }
+  assert.ok(acts.includes('id="freq"') && acts.includes('id="sound"') && acts.includes("data-size"), "frequency, size and sounds close out Santa acts");
+  assert.ok(!acts.includes('data-act="advent"') && !acts.includes('data-act="cloud"'), "Advent and snow toggles moved out of Santa acts");
+
+  const advent = groupSlice("advent");
+  assert.ok(advent.includes('data-act="advent"'), "Advent toggle in Advent group");
+  assert.ok(advent.includes('data-act="fingers"') && advent.includes('data-try="fingers"'), "finger countdown and its Try in Advent group");
+  assert.ok(advent.includes('id="giftDropBtn"'), "Gift drop-off lives in the Advent group, not Advanced");
+
+  const snow = groupSlice("snow");
+  assert.ok(snow.includes('data-act="cloud"') && snow.includes('data-try="cloud"'), "snow cloud and its Try in Snow group");
+  assert.ok(snow.includes('id="constantSnow"') && snow.includes('id="snowHint"'), "constant snow and its hint in Snow group");
+  assert.ok(snow.includes('data-act="cardSnow"'), "snow-on-boxes toggle in Snow group");
+
+  const decor = groupSlice("decor");
+  for (const d of ["lights", "garland", "trees", "ornaments"]) {
+    assert.ok(decor.includes(`data-decor="${d}"`), `${d} in Decorations`);
+  }
+  assert.ok(decor.includes('id="lightStyle"') && decor.includes('id="lightMode"'), "light options in Decorations");
+
+  const advanced = groupSlice("advanced");
+  assert.ok(advanced.includes('id="dismantleBtn">Take down tree<'), "dismantle renamed to Take down tree");
+  assert.ok(advanced.includes('id="resetTreeBtn">Refresh tree<'), "reset renamed to Refresh tree");
+  assert.ok(!advanced.includes('id="giftDropBtn"'), "Gift drop-off is not in Advanced");
+
+  assert.ok(!html.includes("<details"), "the old More… disclosure is gone");
+  assert.ok(!html.includes("Dismantle tree") && !html.includes(">Reset tree<"), "old tree-control labels are gone");
+  assert.ok(html.indexOf('id="pauseSiteBtn"') < order[0], "pause/snooze stay above the accordions");
+  assert.ok(html.indexOf('id="jingleLink"') > order[4], "Jingle Jinx footer link stays at the bottom");
+  assert.equal((html.match(/aria-expanded=/g) || []).length, 5, "every group head carries aria-expanded");
+  assert.ok(html.includes('data-group="acts"') && /class="group open" data-group="acts"/.test(html), "Santa acts starts open");
+});
+
+test("popup.js accordion groups: toggle, aria state, and remembered open/closed state", async () => {
+  const elements = new Map();
+  function makeEl(id, extra = {}) {
+    const classes = new Set();
+    const listeners = {};
+    const el = {
+      id,
+      value: "",
+      textContent: "",
+      checked: false,
+      disabled: false,
+      hidden: false,
+      inert: false,
+      href: "",
+      title: "",
+      dataset: {},
+      attrs: {},
+      parentElement: { classList: { toggle: () => {} } },
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        toggle: (c, force) => (force === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : force ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c),
+      },
+      addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); },
+      setAttribute(name, value) { el.attrs[name] = value; },
+      dispatch: (ev) => (listeners[ev] || []).forEach((fn) => fn({ target: el, preventDefault() {} })),
+      querySelector: () => null,
+      ...extra,
+    };
+    if (id) elements.set(`#${id}`, el);
+    return el;
+  }
+  for (const id of ["enabled", "freq", "freqText", "body", "sound", "countdown", "pauseSiteBtn", "snoozeBtn", "pauseNote", "caneStat", "constantSnow", "snowHint", "lightOpts", "lightStyle", "lightMode", "tryMsg", "pageBanner", "pageBannerText", "reloadTabBtn", "tipLink", "brandLink", "reviewLink", "jingleLink"]) makeEl(id);
+
+  function makeGroup(name) {
+    const head = makeEl("");
+    const groupBody = makeEl("");
+    const group = makeEl("", {
+      dataset: { group: name },
+      querySelector: (s) => (s === ".group-head" ? head : s === ".group-body" ? groupBody : null),
+    });
+    return { group, head, groupBody };
+  }
+  const groups = { acts: makeGroup("acts"), snow: makeGroup("snow") };
+
+  const localStore = { santaPopupGroups: { acts: false, snow: true } };
+  const ctx = {
+    document: {
+      querySelector: (s) => elements.get(s),
+      querySelectorAll: (s) => (s === "[data-group]" ? [groups.acts.group, groups.snow.group] : []),
+    },
+    window: { close: () => {} },
+    URL,
+    chrome: {
+      tabs: {
+        query: async () => [{ id: 1, url: "https://example.com/page" }],
+        sendMessage: (_id, _msg, cb) => cb({ ok: true }),
+      },
+      storage: {
+        sync: { get: (defaults, cb) => cb({ ...defaults }), set: () => {} },
+        local: {
+          get: (defaults, cb) => cb({ ...defaults, ...localStore }),
+          set: (obj) => Object.assign(localStore, obj),
+        },
+        onChanged: { addListener: () => {} },
+      },
+      runtime: {},
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(read("settings.js"), ctx);
+  vm.runInContext(read("popup.js"), ctx);
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Saved state wins over the defaults: acts closed, snow open.
+  assert.equal(groups.acts.group.classList.contains("open"), false);
+  assert.equal(groups.acts.head.attrs["aria-expanded"], "false");
+  assert.equal(groups.acts.groupBody.inert, true, "closed group body leaves the tab order");
+  assert.equal(groups.snow.group.classList.contains("open"), true);
+  assert.equal(groups.snow.head.attrs["aria-expanded"], "true");
+  assert.equal(groups.snow.groupBody.inert, false);
+
+  // Toggling flips the group and remembers the new state.
+  groups.acts.head.dispatch("click");
+  assert.equal(groups.acts.group.classList.contains("open"), true);
+  assert.equal(groups.acts.head.attrs["aria-expanded"], "true");
+  assert.equal(groups.acts.groupBody.inert, false);
+  assert.equal(localStore.santaPopupGroups.acts, true, "open state persisted");
+  assert.equal(localStore.santaPopupGroups.snow, true, "other groups' state preserved");
+  groups.snow.head.dispatch("click");
+  assert.equal(localStore.santaPopupGroups.snow, false, "closed state persisted");
+
+  // Tree controls carry the warmer labels, including the armed confirm.
+  const popupSrc = read("popup.js");
+  assert.match(popupSrc, /resetTreeBtn\.textContent = "Refresh tree"/);
+  assert.match(popupSrc, /"Refresh\? Ornaments clear — click again"/);
+  assert.ok(!popupSrc.includes('"Reset tree"'), "no stale Reset tree label in popup.js");
+});

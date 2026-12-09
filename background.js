@@ -185,7 +185,7 @@ async function forceAdvent(now, tabId) {
   } catch { return { ok: false, status: "busy" }; }
 }
 
-// The user pressed "Dismantle tree": reserve the dismantle show right now,
+// The user pressed "Take down tree": reserve the dismantle show right now,
 // whatever the date (the January show rides claimAdvent instead). The
 // season closes only when the show completes and the tab commits.
 async function dismantleAdvent(now, tabId) {
@@ -201,7 +201,7 @@ async function dismantleAdvent(now, tabId) {
   } catch { return { ok: false, status: "busy" }; }
 }
 
-// The user confirmed "Reset tree": the season starts over as if the
+// The user confirmed "Refresh tree": the season starts over as if the
 // calendar was just added. Any in-flight reservation is voided first so a
 // stale token can never commit onto the fresh state.
 async function resetAdvent(now) {

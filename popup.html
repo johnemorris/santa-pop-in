@@ -27,95 +27,162 @@
         <button id="snoozeBtn" type="button" class="pill-btn">Snooze 1h</button>
       </div>
       <div id="pauseNote" class="pause-note" hidden></div>
-
-      <div class="label row">
-        <label for="freq">How often</label>
-        <span id="freqText" class="muted"></span>
-      </div>
-      <input id="freq" type="range" min="1" max="5" step="1" />
-      <div class="row muted small"><span>Rare</span><span>Often</span></div>
-
-      <div class="row compact-bar">
-        <div class="size-group">
-          <span class="label inline">Size</span>
-          <div class="seg" role="group" aria-label="Santa size">
-            <button type="button" data-size="1" aria-label="Small" aria-pressed="false">S</button>
-            <button type="button" data-size="2" aria-label="Normal" aria-pressed="false">M</button>
-            <button type="button" data-size="3" aria-label="Large" aria-pressed="false">L</button>
-          </div>
-        </div>
-        <label class="sound-toggle">
-          <input id="sound" type="checkbox" />
-          <span>Soft sounds</span>
-        </label>
-      </div>
-
-      <div class="label">What Santa gets up to</div>
-      <div class="acts">
-        <label class="advent-toggle"><input type="checkbox" data-act="advent" /> <b>Advent calendar (Dec 1–24)</b></label>
-        <label><input type="checkbox" data-act="fingers" /> Finger countdown (Dec 15–24)</label>
-        <label><input type="checkbox" data-act="peek" /> Peeks in from the side</label>
-        <label><input type="checkbox" data-act="walk" /> Strolls across the bottom</label>
-        <label><input type="checkbox" data-act="sleigh" /> Reindeer sleigh ride</label>
-        <label><input type="checkbox" data-act="cloud" /> Snow cloud (click more for blizzard)</label>
-        <label><input type="checkbox" id="constantSnow" /> Constant snow (no clouds)</label>
-        <div id="snowHint" class="sub-hint muted small" hidden>Drag the icy bar on the right edge of the page to set how hard it snows. Double-click the bar to turn it off.</div>
-        <label><input type="checkbox" data-act="sign" /> Christmas countdown sign</label>
-        <label><input type="checkbox" data-act="drop" /> Candy-cane hang (click Santa!)</label>
-        <label><input type="checkbox" data-act="canes" /> Candy canes (click to glitter-pop!)</label>
-        <label><input type="checkbox" data-act="dance" /> Dances when you click him</label>
-        <label><input type="checkbox" data-act="quotes" /> Festive speech bubbles</label>
-        <label><input type="checkbox" data-act="blower" /> Leaf blower clears snow &amp; canes</label>
-        <label><input type="checkbox" data-act="cardSnow" /> Snow settles on top of boxes</label>
-        <label><input type="checkbox" data-act="elves" /> Snow swept clean</label>
-      </div>
-
-      <div class="label">Decorations</div>
-      <div class="acts">
-        <label><input type="checkbox" data-decor="lights" /> Christmas lights around the edge</label>
-        <div id="lightOpts" class="sub-opts">
-          <select id="lightStyle" aria-label="Light colors">
-            <option value="classic">Classic</option>
-            <option value="warm">Warm white</option>
-            <option value="icy">Icy blue</option>
-            <option value="candy">Candy cane</option>
-          </select>
-          <select id="lightMode" aria-label="Light pattern">
-            <option value="twinkle">Twinkle</option>
-            <option value="chase">Chase wave</option>
-            <option value="steady">Steady glow</option>
-          </select>
-        </div>
-        <label><input type="checkbox" data-decor="garland" /> Garland &amp; corner wreaths</label>
-        <label><input type="checkbox" data-decor="trees" /> Snowy pine trees and snow pack</label>
-        <label class="sub"><input type="checkbox" data-decor="ornaments" /> Glowing ornaments on pines</label>
-      </div>
-
-      <div class="label">Try it now</div>
-      <div class="try">
-        <button type="button" data-try="peek">Peek</button>
-        <button type="button" data-try="walk">Walk</button>
-        <button type="button" data-try="sleigh">Sleigh</button>
-        <button type="button" data-try="cloud">Cloud</button>
-        <button type="button" data-try="sign">Sign</button>
-        <button type="button" data-try="drop">Cane hang</button>
-        <button type="button" data-try="cane">Cane drop</button>
-        <button type="button" data-try="blower">Blower</button>
-        <button type="button" data-try="fingers">Fingers</button>
-        <button type="button" id="giftDropBtn" data-try="gift">Gift drop-off</button>
-      </div>
       <div id="tryMsg" class="muted small" role="status" aria-live="polite"></div>
 
-      <details class="more">
-        <summary>More…</summary>
-        <div class="label">Advent tree</div>
-        <div class="try">
-          <button type="button" id="dismantleBtn">Dismantle tree</button>
-          <button type="button" id="resetTreeBtn">Reset tree</button>
+      <div class="group open" data-group="acts">
+        <button type="button" class="group-head" aria-expanded="true" aria-controls="group-acts">
+          <span>Santa acts</span>
+          <span class="chev" aria-hidden="true"></span>
+        </button>
+        <div class="group-body" id="group-acts">
+          <div class="group-inner">
+            <div class="acts">
+              <div class="act-row">
+                <label><input type="checkbox" data-act="peek" /> Peeks in from the side</label>
+                <button type="button" class="try-mini" data-try="peek">Try</button>
+              </div>
+              <div class="act-row">
+                <label><input type="checkbox" data-act="walk" /> Strolls across the bottom</label>
+                <button type="button" class="try-mini" data-try="walk">Try</button>
+              </div>
+              <div class="act-row">
+                <label><input type="checkbox" data-act="sleigh" /> Reindeer sleigh ride</label>
+                <button type="button" class="try-mini" data-try="sleigh">Try</button>
+              </div>
+              <div class="act-row">
+                <label><input type="checkbox" data-act="sign" /> Christmas countdown sign</label>
+                <button type="button" class="try-mini" data-try="sign">Try</button>
+              </div>
+              <div class="act-row">
+                <label><input type="checkbox" data-act="drop" /> Candy-cane hang (click Santa!)</label>
+                <button type="button" class="try-mini" data-try="drop">Try</button>
+              </div>
+              <div class="act-row">
+                <label><input type="checkbox" data-act="canes" /> Candy canes (click to glitter-pop!)</label>
+                <button type="button" class="try-mini" data-try="cane">Try</button>
+              </div>
+              <label><input type="checkbox" data-act="dance" /> Dances when you click him</label>
+              <label><input type="checkbox" data-act="quotes" /> Festive speech bubbles</label>
+              <div class="act-row">
+                <label><input type="checkbox" data-act="blower" /> Leaf blower clears snow &amp; canes</label>
+                <button type="button" class="try-mini" data-try="blower">Try</button>
+              </div>
+              <label><input type="checkbox" data-act="elves" /> Snow swept clean</label>
+            </div>
+
+            <div class="label row">
+              <label for="freq">How often</label>
+              <span id="freqText" class="muted"></span>
+            </div>
+            <input id="freq" type="range" min="1" max="5" step="1" />
+            <div class="row muted small"><span>Rare</span><span>Often</span></div>
+
+            <div class="row compact-bar">
+              <div class="size-group">
+                <span class="label inline">Size</span>
+                <div class="seg" role="group" aria-label="Santa size">
+                  <button type="button" data-size="1" aria-label="Small" aria-pressed="false">S</button>
+                  <button type="button" data-size="2" aria-label="Normal" aria-pressed="false">M</button>
+                  <button type="button" data-size="3" aria-label="Large" aria-pressed="false">L</button>
+                </div>
+              </div>
+              <label class="sound-toggle">
+                <input id="sound" type="checkbox" />
+                <span>Soft sounds</span>
+              </label>
+            </div>
+          </div>
         </div>
-        <div id="treeMsg" class="muted small" role="status" aria-live="polite"></div>
-        <div class="muted small more-note">Dismantle takes the tree down now — the elves strip it, Santa snaps it away, and the season ends. Reset starts the season over like the calendar was just added: ornaments cleared, past days' gifts waiting under the tree.</div>
-      </details>
+      </div>
+
+      <div class="group" data-group="advent">
+        <button type="button" class="group-head" aria-expanded="false" aria-controls="group-advent">
+          <span>Advent &amp; countdown</span>
+          <span class="chev" aria-hidden="true"></span>
+        </button>
+        <div class="group-body" id="group-advent">
+          <div class="group-inner">
+            <div class="acts">
+              <label class="advent-toggle"><input type="checkbox" data-act="advent" /> <b>Advent calendar (Dec 1–24)</b></label>
+              <div class="act-row">
+                <label><input type="checkbox" data-act="fingers" /> Finger countdown (Dec 15–24)</label>
+                <button type="button" class="try-mini" data-try="fingers">Try</button>
+              </div>
+            </div>
+            <div class="try gift-row">
+              <button type="button" id="giftDropBtn" data-try="gift">Gift drop-off</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="group" data-group="snow">
+        <button type="button" class="group-head" aria-expanded="false" aria-controls="group-snow">
+          <span>Snow</span>
+          <span class="chev" aria-hidden="true"></span>
+        </button>
+        <div class="group-body" id="group-snow">
+          <div class="group-inner">
+            <div class="acts">
+              <div class="act-row">
+                <label><input type="checkbox" data-act="cloud" /> Snow cloud (click more for blizzard)</label>
+                <button type="button" class="try-mini" data-try="cloud">Try</button>
+              </div>
+              <label><input type="checkbox" id="constantSnow" /> Constant snow (no clouds)</label>
+              <div id="snowHint" class="sub-hint muted small" hidden>Drag the icy bar on the right edge of the page to set how hard it snows. Double-click the bar to turn it off.</div>
+              <label><input type="checkbox" data-act="cardSnow" /> Snow settles on top of boxes</label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="group" data-group="decor">
+        <button type="button" class="group-head" aria-expanded="false" aria-controls="group-decor">
+          <span>Decorations</span>
+          <span class="chev" aria-hidden="true"></span>
+        </button>
+        <div class="group-body" id="group-decor">
+          <div class="group-inner">
+            <div class="acts">
+              <label><input type="checkbox" data-decor="lights" /> Christmas lights around the edge</label>
+              <div id="lightOpts" class="sub-opts">
+                <select id="lightStyle" aria-label="Light colors">
+                  <option value="classic">Classic</option>
+                  <option value="warm">Warm white</option>
+                  <option value="icy">Icy blue</option>
+                  <option value="candy">Candy cane</option>
+                </select>
+                <select id="lightMode" aria-label="Light pattern">
+                  <option value="twinkle">Twinkle</option>
+                  <option value="chase">Chase wave</option>
+                  <option value="steady">Steady glow</option>
+                </select>
+              </div>
+              <label><input type="checkbox" data-decor="garland" /> Garland &amp; corner wreaths</label>
+              <label><input type="checkbox" data-decor="trees" /> Snowy pine trees and snow pack</label>
+              <label class="sub"><input type="checkbox" data-decor="ornaments" /> Glowing ornaments on pines</label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="group" data-group="advanced">
+        <button type="button" class="group-head" aria-expanded="false" aria-controls="group-advanced">
+          <span>Advanced</span>
+          <span class="chev" aria-hidden="true"></span>
+        </button>
+        <div class="group-body" id="group-advanced">
+          <div class="group-inner">
+            <div class="label">Advent tree</div>
+            <div class="try">
+              <button type="button" id="dismantleBtn">Take down tree</button>
+              <button type="button" id="resetTreeBtn">Refresh tree</button>
+            </div>
+            <div id="treeMsg" class="muted small" role="status" aria-live="polite"></div>
+            <div class="muted small group-note">Take down tree ends the season now — the elves strip it and Santa snaps it away. Refresh tree starts the season over like the calendar was just added: ornaments cleared, past days' gifts waiting under the tree.</div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <div id="caneStat" class="cane-stat" hidden></div>

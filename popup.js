@@ -18,6 +18,37 @@ const sizeButtons = [...document.querySelectorAll("[data-size]")];
 const actBoxes = [...document.querySelectorAll("[data-act]")];
 const decorBoxes = [...document.querySelectorAll("[data-decor]")];
 
+// Accordion groups: collapsible sections that remember how the user left
+// them. The open/closed state is a per-device UI preference, so it lives
+// in local storage rather than sync settings. Santa acts starts open.
+const groupEls = [...document.querySelectorAll("[data-group]")];
+const groupState = { acts: true };
+function applyGroup(groupEl) {
+  const open = Boolean(groupState[groupEl.dataset.group]);
+  groupEl.classList.toggle("open", open);
+  const head = groupEl.querySelector(".group-head");
+  if (head) head.setAttribute("aria-expanded", String(open));
+  const groupBody = groupEl.querySelector(".group-body");
+  if (groupBody) groupBody.inert = !open;
+}
+groupEls.forEach((groupEl) => {
+  applyGroup(groupEl);
+  groupEl.querySelector(".group-head")?.addEventListener("click", () => {
+    const key = groupEl.dataset.group;
+    groupState[key] = !groupState[key];
+    applyGroup(groupEl);
+    chrome.storage.local?.set({ santaPopupGroups: groupState });
+  });
+});
+chrome.storage.local?.get({ santaPopupGroups: null }, (data) => {
+  if (chrome.runtime.lastError) return;
+  const saved = data?.santaPopupGroups;
+  if (saved && typeof saved === "object") {
+    Object.assign(groupState, saved);
+    groupEls.forEach(applyGroup);
+  }
+});
+
 let acts = { ...SANTA_DEFAULTS.santaActs };
 let decor = { ...SANTA_DEFAULTS.santaDecor };
 let pausedSites = [];
@@ -199,9 +230,10 @@ function renderGiftButton() {
   giftDropBtn.setAttribute("aria-label", title ? `${label}: ${title}` : label);
 }
 
-// The More… Advent tree controls: Dismantle (the real show, season closes)
-// and Reset (season starts over, behind a two-click confirm — it clears
-// hung ornaments). Both follow the tree's actual state.
+// The Advanced Advent tree controls: Take down tree (the real show,
+// season closes) and Refresh tree (season starts over, behind a
+// two-click confirm — it clears hung ornaments). Both follow the
+// tree's actual state.
 const dismantleBtn = $("#dismantleBtn");
 const resetTreeBtn = $("#resetTreeBtn");
 let resetArmedUntil = 0;
@@ -229,7 +261,7 @@ function renderTreeControls() {
   resetTreeBtn.title = rTitle;
   if (rDisabled || Date.now() > resetArmedUntil) {
     resetArmedUntil = 0;
-    resetTreeBtn.textContent = "Reset tree";
+    resetTreeBtn.textContent = "Refresh tree";
     resetTreeBtn.classList.remove("armed");
   }
 }
@@ -252,7 +284,7 @@ async function sendTreeAct(act) {
       msg.textContent = "Santa is paused or snoozing right now. Resume first!";
       renderTreeControls();
     } else if (resp?.reset) {
-      msg.textContent = resp.message || "Tree reset.";
+      msg.textContent = resp.message || "Tree refreshed.";
       resetArmedUntil = 0;
       renderTreeControls();
       renderGiftButton();
@@ -272,14 +304,14 @@ dismantleBtn?.addEventListener("click", () => {
 resetTreeBtn?.addEventListener("click", () => {
   if (Date.now() > resetArmedUntil) {
     resetArmedUntil = Date.now() + 4000;
-    resetTreeBtn.textContent = "Reset? Ornaments clear — click again";
+    resetTreeBtn.textContent = "Refresh? Ornaments clear — click again";
     resetTreeBtn.classList.add("armed");
-    $("#treeMsg").textContent = "Reset starts the season over: hung ornaments are cleared and past days' gifts wait unopened under the tree.";
+    $("#treeMsg").textContent = "Refresh starts the season over: hung ornaments are cleared and past days' gifts wait unopened under the tree.";
     setTimeout(renderTreeControls, 4100);
     return;
   }
   resetArmedUntil = 0;
-  resetTreeBtn.textContent = "Reset tree";
+  resetTreeBtn.textContent = "Refresh tree";
   resetTreeBtn.classList.remove("armed");
   resetTreeBtn.disabled = true;
   sendTreeAct("reset-tree");
