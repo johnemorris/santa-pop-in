@@ -24,7 +24,8 @@ const SANTA_DEFAULTS = {
     cardSnow: true,
     elves: true,
     advent: true, // Advent calendar: a present a day, Dec 1–24
-    fingers: true, // Finger countdown: Santa leans in showing days left, Dec 15–24
+    // No fingers toggle: the Dec 15–24 finger countdown is part of the
+    // side-peek act and rides on the peek toggle.
   },
   santaDecor: {
     lights: false,
@@ -115,6 +116,9 @@ function mergeSantaSettings(data = {}) {
     santaActs: { ...SANTA_DEFAULTS.santaActs, ...(data.santaActs || {}) },
     santaDecor,
   };
+  // The finger countdown lost its own toggle (it rides on peek now); drop
+  // the stale key so old saves never resurrect it.
+  delete merged.santaActs.fingers;
   for (const key of ["santaEnabled", "santaSound", "santaConstantSnow"]) {
     if (typeof merged[key] !== "boolean") merged[key] = SANTA_DEFAULTS[key];
   }

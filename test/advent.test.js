@@ -66,8 +66,10 @@ test("finger countdown count follows the local date: Dec 15 shows 10, Dec 24 sho
   assert.equal(ctx.santaFingerCount(new Date(at(12, 26))), 0);
   assert.equal(ctx.santaFingerCount(new Date(at(11, 20))), 0, "December only");
   assert.equal(ctx.santaFingerCount(new Date(at(1, 15, 10, 2027))), 0);
-  assert.equal(ctx.mergeSantaSettings({}).santaActs.fingers, true, "finger countdown is on by default");
-  assert.equal(ctx.mergeSantaSettings({ santaActs: { fingers: false } }).santaActs.fingers, false, "the toggle sticks");
+  assert.equal("fingers" in ctx.mergeSantaSettings({}).santaActs, false, "no fingers toggle: the countdown rides on the peek act");
+  assert.equal("fingers" in ctx.mergeSantaSettings({ santaActs: { fingers: false } }).santaActs, false, "a stale saved fingers key is dropped, never resurrected");
+  assert.equal(ctx.mergeSantaSettings({}).santaActs.peek, true, "peek (and so the countdown) is on by default");
+  assert.equal(ctx.mergeSantaSettings({ santaActs: { peek: false } }).santaActs.peek, false, "peek off gates the countdown off");
 });
 
 test("finger preview count: requested count clamps to 1..10, otherwise today's count or 10", () => {
@@ -143,10 +145,10 @@ test("worker finger countdown: once per day Dec 15–24, behind review and deliv
   assert.equal((await send({ type: "santa-fingers-release" })).ok, true);
   r = await show();
   assert.equal(r.fingers, 6, "released: the count still gets shown today");
-  // Toggle off (fingersOk false) spends nothing.
+  // Peek off (fingersOk false) spends nothing.
   fakeNow = at(12, 20);
   r = await show({ fingersOk: false });
-  assert.equal(r.fingers, 0, "toggle off: no countdown");
+  assert.equal(r.fingers, 0, "peek off: no countdown");
   r = await show();
   assert.equal(r.fingers, 5, "turned back on the same day: still shown");
   // The review ask wins the appearance; fingers wait.

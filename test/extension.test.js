@@ -792,8 +792,14 @@ test("popup.html accordion groups: controls land in their groups, tree controls 
   assert.ok(!acts.includes('data-act="advent"') && !acts.includes('data-act="cloud"'), "Advent and snow toggles moved out of Santa acts");
 
   const advent = groupSlice("advent");
-  assert.ok(advent.includes('data-act="advent"'), "Advent toggle in Advent group");
-  assert.ok(advent.includes('data-act="fingers"') && advent.includes('data-try="fingers"'), "finger countdown and its Try in Advent group");
+  assert.ok(advent.includes("<span>Advent tree</span>"), "group renamed to Advent tree");
+  assert.ok(advent.includes('data-act="advent"') && advent.includes("<b>Tree (Dec 1–24)</b>"), "Tree toggle in Advent tree group");
+  assert.ok(!advent.includes('data-act="fingers"') && !advent.includes('data-try="fingers"'), "no finger countdown control: it is part of the side peek");
+  assert.ok(!html.includes('data-act="fingers"') && !html.includes('data-try="fingers"'), "no finger countdown toggle or Try anywhere in the popup groups");
+  const main = read("content/main.js");
+  assert.ok(main.includes("fingersOk: Boolean(settings.santaActs.peek)"), "finger countdown claim is gated on the peek toggle");
+  assert.ok(main.includes('settings.santaActs.peek && santaFingerCount(new Date()) ? "fingers"'), "finger fallback act is gated on the peek toggle");
+  assert.ok(!main.includes("santaActs.fingers"), "nothing gates on the retired fingers toggle");
   assert.ok(advent.includes('id="giftDropBtn"'), "Gift drop-off lives in the Advent group");
   assert.ok(advent.includes('id="dismantleBtn">Take down tree<'), "Take down tree in the Advent group");
   assert.ok(advent.includes('id="resetTreeBtn">Refresh tree<'), "Refresh tree in the Advent group");

@@ -57,7 +57,7 @@ function armSnoozeWake() {
 function mayShow(wantAdvent = false) {
   const [lo] = FREQ_MINUTES[settings.santaFreq] || FREQ_MINUTES[3];
   return new Promise((resolve) => {
-    _safeSend({ type: "santa-may-show", gapMs: lo * 60000 * .8, advent: wantAdvent, fingersOk: Boolean(settings.santaActs.fingers) && !(typeof fingerZoneBlocked === "function" && fingerZoneBlocked()), jingleOk: !advent()?.magicSignOut?.() }, (r) => {
+    _safeSend({ type: "santa-may-show", gapMs: lo * 60000 * .8, advent: wantAdvent, fingersOk: Boolean(settings.santaActs.peek) && !(typeof fingerZoneBlocked === "function" && fingerZoneBlocked()), jingleOk: !advent()?.magicSignOut?.() }, (r) => {
       if (!r) return resolve(false);
       reviewNext = Boolean(r.review); adventNext = r.advent?.day ? r.advent : null; jingleNext = Boolean(r.jingle);
       fingersNext = Number(r.fingers) || 0;
@@ -80,7 +80,7 @@ async function fire() {
   const epoch = scheduleEpoch;
   if (!canAnimateHere() || reducedMotion?.matches || current) return;
   const wantAdvent = Boolean(advent()?.wantsPresent());
-  const act = pickAct() || (wantAdvent ? "advent" : settings.santaActs.fingers && santaFingerCount(new Date()) ? "fingers" : null);
+  const act = pickAct() || (wantAdvent ? "advent" : settings.santaActs.peek && santaFingerCount(new Date()) ? "fingers" : null);
   if (act && wantAdvent) advent()?.holdToday();
   const ok = act && await mayShow(wantAdvent);
   if (ok) {
