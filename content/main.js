@@ -16,7 +16,7 @@ let remaining = 0, timerStartedAt = 0;
 let current = null;
 let scheduleEpoch = 0, activityRevision = 0, appearanceDue = 0;
 const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-let reviewNext = false, adventNext = null, jingleNext = false;
+let reviewNext = false, adventNext = null, jingleNext = false, fingersNext = 0;
 const advent = () => (typeof Advent === "undefined" ? null : Advent);
 
 function pickAct() {
@@ -57,9 +57,10 @@ function armSnoozeWake() {
 function mayShow(wantAdvent = false) {
   const [lo] = FREQ_MINUTES[settings.santaFreq] || FREQ_MINUTES[3];
   return new Promise((resolve) => {
-    _safeSend({ type: "santa-may-show", gapMs: lo * 60000 * .8, advent: wantAdvent, jingleOk: !advent()?.magicSignOut?.() }, (r) => {
+    _safeSend({ type: "santa-may-show", gapMs: lo * 60000 * .8, advent: wantAdvent, fingersOk: Boolean(settings.santaActs.fingers) && !(typeof fingerZoneBlocked === "function" && fingerZoneBlocked()), jingleOk: !advent()?.magicSignOut?.() }, (r) => {
       if (!r) return resolve(false);
       reviewNext = Boolean(r.review); adventNext = r.advent?.day ? r.advent : null; jingleNext = Boolean(r.jingle);
+      fingersNext = Number(r.fingers) || 0;
       resolve(Boolean(r.ok));
     });
   });
@@ -68,23 +69,29 @@ function releaseDelivery(job) {
   if (!job?.token) return;
   _safeSend({ type: "santa-advent-release", token: job.token });
 }
+function releaseFingers() {
+  if (!fingersNext) return;
+  fingersNext = 0;
+  _safeSend({ type: "santa-fingers-release" });
+}
 async function fire() {
   timerId = null;
   if (!_runtimeAlive()) return invalidateExtension();
   const epoch = scheduleEpoch;
   if (!canAnimateHere() || reducedMotion?.matches || current) return;
   const wantAdvent = Boolean(advent()?.wantsPresent());
-  const act = pickAct() || (wantAdvent ? "advent" : null);
+  const act = pickAct() || (wantAdvent ? "advent" : settings.santaActs.fingers && santaFingerCount(new Date()) ? "fingers" : null);
   if (act && wantAdvent) advent()?.holdToday();
   const ok = act && await mayShow(wantAdvent);
   if (ok) {
     if (epoch !== scheduleEpoch || !canAnimateHere() || current || reducedMotion?.matches) {
       releaseDelivery(adventNext);
+      releaseFingers();
       if (wantAdvent) advent()?.setNext(null);
       return;
     }
     if (wantAdvent) advent()?.setNext(adventNext);
-    await run(reviewNext ? "review" : adventNext ? "advent" : jingleNext ? "jingle" : act);
+    await run(reviewNext ? "review" : adventNext ? "advent" : fingersNext ? "fingers" : jingleNext ? "jingle" : act);
     return;
   }
   if (act && wantAdvent) advent()?.setNext(null);
@@ -234,6 +241,7 @@ function summonAct(msg, reply) {
   if (msg.act === "blower") { if (!Snow.hasPile()) Snow.seed(); onPileClick(null); }
   else if (msg.act === "cane") { ensureStage(); dropCane(rand(window.innerWidth * .25, window.innerWidth * .75), rand(60,140)); }
   else if (msg.act === "advent" && advent()) { advent().summon(); run("advent"); }
+  else if (msg.act === "fingers") { fingersPreview = santaFingerCount(new Date()) || 10; run("fingers"); }
   else if (msg.act === "gift" && advent()) {
     advent().forceDelivery().then((r) => {
       if (r?.ok) {

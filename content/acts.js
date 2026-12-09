@@ -106,58 +106,18 @@ function pickSleighPose() {
   return SLEIGH_POSES[i];
 }
 
-// The full reindeer team, Dec 18-24: four pairs in harness, Rudolph leading
-// as the ninth on Dec 24. Santa holds the reins in one hand and waves with
-// the other (the raised arm is a rig layer swinging from the shoulder).
-// Full-team flights are plain flybys with the wave — the single-reindeer
-// trick poses (handstand, role swap) stay with the classic sleigh.
-function buildTeamSleigh(actor, variant, width) {
-  const body = el("div", { className: "team-sleigh", style: `width:${width}px;aspect-ratio:100/36;` }, actor);
-  // Sleigh rig: torso layer with the waving arm cut out, arm layer on top.
-  const sleigh = el("div", { className: "rig rig-teamsleigh", style: "left:0%;bottom:0%;width:37%;" }, body);
-  el("img", { className: "rig-sizer", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
-  el("img", { className: "rig-part torso", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
-  el("img", { className: "rig-part wave-arm", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
-  const rudolph = variant === "rudolph";
-  const spacing = rudolph ? 14 : 16.5;
-  const rearLeft = rudolph ? 22 : 24;
-  const deer = (src, left, bottom, w, phase, z, far) => {
-    const rig = createRiggedSprite(src, 100, "rig-deer", "gallop", body);
-    rig.style.cssText = `left:${left}%;bottom:${bottom}%;width:${w}%;z-index:${z};--ph:${phase}s;${far ? "filter:brightness(.85) saturate(.92);" : ""}`;
-    return rig;
-  };
-  // Far row first (behind), then the near row; the gallop phase wave runs
-  // front-to-back so the team bounds in sequence, not in lockstep.
-  for (let pair = 3; pair >= 0; pair--) {
-    const left = rearLeft + (3 - pair) * spacing;
-    const phase = -((rudolph ? 1 : 0) + pair) * 0.07;
-    deer(SANTA_TEAM_DEER, left + 3.5, 17, 23, phase - 0.035, 1, true);
-  }
-  if (rudolph) deer(SANTA_TEAM_RUDOLPH, 75, 7, 25, 0, 2, false);
-  for (let pair = 3; pair >= 0; pair--) {
-    const left = rearLeft + (3 - pair) * spacing;
-    const phase = -((rudolph ? 1 : 0) + pair) * 0.07;
-    deer(SANTA_TEAM_DEER, left, 2, 25, phase, 3, false);
-  }
-  return body;
-}
-
 async function actSleigh(signal) {
   const W = window.innerWidth;
   const H = window.innerHeight;
   const holiday = isChristmasHoliday();
-  const team = santaSleighTeam();
-  const teamFlight = team !== "normal";
-  const width = teamFlight
-    ? Math.round(Math.min(620, W * 0.54) * sizeScale())
-    : Math.round(Math.min(340, W * 0.28) * sizeScale());
+  const width = Math.round(Math.min(340, W * 0.28) * sizeScale());
   const ltr = Math.random() < 0.5;
   const dir = ltr ? 1 : -1;
   const flip = ltr ? "" : " scaleX(-1)";
   const from = ltr ? -width - 10 : W + 10;
   const to = ltr ? W + 10 : -width - 10;
-  const pose = teamFlight ? { team: true } : pickSleighPose();
-  const duration = ((W + width + 20) / (pose.ground ? 150 : teamFlight ? 230 : 210)) * 1000; // reindeer are quick, Santa on foot less so
+  const pose = pickSleighPose();
+  const duration = ((W + width + 20) / (pose.ground ? 150 : 210)) * 1000; // reindeer are quick, Santa on foot less so
   const lift = pose.ground ? 0 : Math.min(170, H * 0.24) * rand(0.7, 1);
 
   // Run along the ground, take off in a gentle arc, glide back down.
@@ -174,12 +134,10 @@ async function actSleigh(signal) {
   }
 
   const actor = el("div", { className: "actor", style: `bottom:${6 + Snow.heightAt(W / 2) * 0.5}px;` });
-  const body = teamFlight
-    ? buildTeamSleigh(actor, team, width)
-    : pose.rig
-      ? createRiggedSprite(url(pose.img), width, "rig-sleigh", "gallop", actor)
-      : el("div", { className: "rig gallop", style: `width:${width}px;` }, actor);
-  if (!teamFlight && !pose.rig) el("img", { src: url(pose.img), alt: "", style: "width:100%;height:auto;" }, body);
+  const body = pose.rig
+    ? createRiggedSprite(url(pose.img), width, "rig-sleigh", "gallop", actor)
+    : el("div", { className: "rig gallop", style: `width:${width}px;` }, actor);
+  if (!pose.rig) el("img", { src: url(pose.img), alt: "", style: "width:100%;height:auto;" }, body);
   if (pose.legs) {
     // Two legs behind the coat, swinging front-to-back in opposite phase: a real running stride.
     const L = pose.legs;
@@ -517,6 +475,107 @@ async function actJingle(signal) {
     const leave = actor.animate(
       [{ transform: "translateY(4px)" }, { transform: `translateY(${hiddenY}px)` }],
       { duration: 900, easing: "cubic-bezier(.55,0,.75,.2)", fill: "forwards" }
+    );
+    await played(leave, signal).catch(() => {});
+  }
+  actor.remove();
+}
+
+// Finger countdown (Dec 15–24): Santa leans in from the left edge — the
+// Advent tree owns the right — and holds up the days left on his fingers.
+// No words; the count is the message. The worker claims the day (once per
+// local day, after the review ask and the delivery, before the Jingle
+// sign); a Try-it preview passes fingersPreview instead and stamps nothing.
+let fingersPreview = 0;
+const FINGER_SPRITE_W = 355, FINGER_SPRITE_H = 360;
+function fingerGeometry() {
+  const sc = sizeScale();
+  const h = Math.round(300 * sc);
+  const w = Math.round(h * FINGER_SPRITE_W / FINGER_SPRITE_H);
+  return { w, h, top: Math.round(window.innerHeight * 0.2) };
+}
+// The screen area Santa's lean-in occupies, for the textbox guard: nothing
+// Santa does may cover a text field someone is typing in.
+function fingerZoneRect() {
+  const { w, h, top } = fingerGeometry();
+  return { left: 0, right: Math.round(w * 0.96), top, bottom: top + h };
+}
+function fingerZoneBlocked() {
+  const ed = santaFocusedEditable();
+  if (!ed) return false;
+  return santaRectsIntersect(ed.getBoundingClientRect?.(), fingerZoneRect());
+}
+async function actFingers(signal) {
+  const count = fingersPreview || fingersNext;
+  fingersPreview = 0;
+  const src = typeof SANTA_FINGER_SPRITES !== "undefined" ? SANTA_FINGER_SPRITES[count] : null;
+  if (!src) return;
+  const calm = Boolean(reducedMotion?.matches);
+  const { w, h, top } = fingerGeometry();
+  const actor = el("div", {
+    className: "actor fingers click",
+    style: `left:0;top:${top}px;z-index:44;transition:opacity .25s ease;`,
+  });
+  actor.title = "Click Santa!";
+  const body = el("img", {
+    src, alt: "",
+    style: `width:${w}px;height:${h}px;transform-origin:30% 60%;`,
+  }, actor);
+  const hidden = -w - 12;
+  // Both hands span the sprite's full width, so he settles nearly fully in
+  // frame — a sliver cropped at the edge keeps the lean-in read while every
+  // finger stays countable.
+  const shown = -Math.round(w * 0.04);
+  const lean = `translateX(${shown}px) rotate(-3deg)`;
+  Sound.sign();
+  const enter = actor.animate(
+    [{ transform: `translateX(${hidden}px) rotate(0deg)` }, { transform: lean }],
+    { duration: calm ? 1 : 900, easing: "cubic-bezier(.22,1.28,.36,1)", fill: "forwards" }
+  );
+  await played(enter, signal).catch(() => {});
+  if (signal.aborted) { actor.remove(); return; }
+  let bob = null;
+  if (!calm) {
+    bob = body.animate(
+      [{ transform: "translateY(0)" }, { transform: "translateY(-5px)" }, { transform: "translateY(0)" }],
+      { duration: 1700, easing: "ease-in-out", iterations: Infinity }
+    );
+  }
+  let bouncing = false;
+  actor.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (bouncing || signal.aborted || calm) return;
+    bouncing = true;
+    await played(body.animate(
+      [
+        { transform: "translateY(0) scale(1)" },
+        { transform: "translateY(-14px) scale(1.04,.96)", offset: 0.35 },
+        { transform: "translateY(0) scale(.97,1.03)", offset: 0.65 },
+        { transform: "translateY(0) scale(1)" },
+      ],
+      { duration: 620, easing: "ease-in-out" }
+    ), signal).catch(() => {});
+    bouncing = false;
+  });
+  // Hold the count up for ~4.5s of clear view. If a focused textbox slides
+  // under him mid-hold, he ghosts back (like the tree) and the clock waits.
+  let heldMs = 0, last = performance.now();
+  while (heldMs < 4500 && !signal.aborted) {
+    await sleep(200, signal).catch(() => {});
+    if (signal.aborted) break;
+    const now = performance.now();
+    const blocked = fingerZoneBlocked();
+    actor.style.opacity = blocked ? ".16" : "1";
+    if (!blocked) heldMs += now - last;
+    last = now;
+  }
+  bob?.cancel();
+  if (!signal.aborted) {
+    actor.style.opacity = "1";
+    const leave = actor.animate(
+      [{ transform: lean }, { transform: `translateX(${hidden}px) rotate(0deg)` }],
+      { duration: calm ? 1 : 700, easing: "cubic-bezier(.55,0,.75,.2)", fill: "forwards" }
     );
     await played(leave, signal).catch(() => {});
   }
@@ -1000,6 +1059,7 @@ const ACTS = {
   blower: actBlower,
   review: actReview,
   jingle: actJingle,
+  fingers: actFingers,
 };
 
 // Clicking the snow pile: Santa comes to clear it (or it just melts away).

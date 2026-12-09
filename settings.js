@@ -24,6 +24,7 @@ const SANTA_DEFAULTS = {
     cardSnow: true,
     elves: true,
     advent: true, // Advent calendar: a present a day, Dec 1–24
+    fingers: true, // Finger countdown: Santa leans in showing days left, Dec 15–24
   },
   santaDecor: {
     lights: false,
@@ -142,17 +143,6 @@ function santaCountdownText(now = new Date()) {
   if (days === 0) return "Merry Christmas!";
   if (days === 1) return "Christmas Eve!";
   return `${days} days until Christmas`;
-}
-
-// The last week before Christmas, the sleigh act flies the full reindeer
-// team: eight reindeer Dec 18-23, and on Dec 24 Rudolph leads as the ninth.
-// Outside that window the classic single-reindeer sleigh poses fly.
-function santaSleighTeam(now = new Date()) {
-  if (now.getMonth() !== 11) return "normal";
-  const day = now.getDate();
-  if (day === 24) return "rudolph";
-  if (day >= 18 && day <= 23) return "team";
-  return "normal";
 }
 
 // Accurate local calendar days until Dec 25 based on the browser's clock.
@@ -294,6 +284,15 @@ function santaAdventPos(state, day) {
 // Advent day 1..24 for a local date, else 0 (Dec 25 has no present).
 function santaAdventDay(now = new Date()) {
   return now.getMonth() === 11 && now.getDate() <= SANTA_ADVENT_DAYS ? now.getDate() : 0;
+}
+
+// Finger countdown: fingers Santa holds up for a local date — days left
+// until Christmas, shown Dec 15 (10 fingers) through Dec 24 (1 finger).
+// 0 outside the window (Dec 25 gets the wave instead).
+function santaFingerCount(now = new Date()) {
+  if (now.getMonth() !== 11) return 0;
+  const day = now.getDate();
+  return day >= 15 && day <= 24 ? 25 - day : 0;
 }
 
 // Christmas Day: no present, Santa waves once.

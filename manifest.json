@@ -33,7 +33,7 @@
         "content/ledges.js",
         "content/decor.js",
         "content/carry-sprite.js",
-        "content/full-team-sprites.js",
+        "content/finger-sprites.js",
         "content/advent.js",
         "content/main.js"
       ],

@@ -98,6 +98,35 @@ async function claimJingle(now, jingleOk) {
   }
 }
 
+// The finger countdown rides on an approved appearance too: Dec 15–24, once
+// per local day, after the review ask and the day's delivery, before the
+// Jingle sign. Claiming stamps the day; the tab releases the stamp if the
+// appearance is lost before Santa leans in, so the count still gets shown.
+async function claimFingers(now, fingersOk) {
+  try {
+    if (!fingersOk) return 0;
+    const date = new Date(now);
+    const count = santaFingerCount(date);
+    if (!count) return 0;
+    const { santaFingers: f } = await chrome.storage.local.get({ santaFingers: null });
+    if (f && f.year === date.getFullYear() && f.day === date.getDate()) return 0;
+    await chrome.storage.local.set({ santaFingers: { year: date.getFullYear(), day: date.getDate(), count, shownAt: now } });
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+async function releaseFingers(now) {
+  try {
+    const date = new Date(now);
+    const { santaFingers: f } = await chrome.storage.local.get({ santaFingers: null });
+    if (f && f.year === date.getFullYear() && f.day === date.getDate()) {
+      await chrome.storage.local.set({ santaFingers: null });
+    }
+  } catch {}
+}
+
 // The day's advent delivery (or the Christmas wave) rides on an approved appearance too (never with the review ask).
 // Every advent write also stamps the presents still waiting under the tree (state.unopened).
 async function saveAdvent(state, now) {
@@ -273,6 +302,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     });
     return true;
   }
+  if (msg?.type === "santa-fingers-release") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      await releaseFingers(Date.now());
+      reply({ ok: true });
+    });
+    return true;
+  }
   if (msg?.type === "santa-advent-delivered" || msg?.type === "santa-advent-release") {
     if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
     appearanceQueue = appearanceQueue.then(async () => {
@@ -380,8 +417,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await chrome.storage.session.set({ santaLastShown: now });
       const review = await claimReview(now);
       const advent = !review && msg.advent ? await claimAdvent(now, tab.id) : null;
-      const jingle = !review && !advent ? await claimJingle(now, Boolean(msg.jingleOk)) : false;
-      reply({ ok: true, review, advent, jingle });
+      const fingers = !review && !advent ? await claimFingers(now, Boolean(msg.fingersOk)) : 0;
+      const jingle = !review && !advent && !fingers ? await claimJingle(now, Boolean(msg.jingleOk)) : false;
+      reply({ ok: true, review, advent, fingers, jingle });
     } catch {
       reply({ ok: false });
     }

@@ -53,6 +53,111 @@ test("advent day, season and gift-tag countdown follow the local date: 24 presen
   assert.equal(vm.runInContext("SANTA_ADVENT_DAYS", ctx), 24);
 });
 
+test("finger countdown count follows the local date: Dec 15 shows 10, Dec 24 shows 1, nothing outside", () => {
+  const ctx = settingsCtx();
+  assert.equal(ctx.santaFingerCount(new Date(at(12, 14))), 0, "too early");
+  assert.equal(ctx.santaFingerCount(new Date(at(12, 15))), 10, "ten days left");
+  assert.equal(ctx.santaFingerCount(new Date(at(12, 18))), 7);
+  assert.equal(ctx.santaFingerCount(new Date(at(12, 20))), 5);
+  assert.equal(ctx.santaFingerCount(new Date(at(12, 24))), 1, "Christmas Eve: one finger");
+  assert.equal(ctx.santaFingerCount(new Date(at(12, 25))), 0, "Christmas Day gets the wave, not fingers");
+  assert.equal(ctx.santaFingerCount(new Date(at(12, 26))), 0);
+  assert.equal(ctx.santaFingerCount(new Date(at(11, 20))), 0, "December only");
+  assert.equal(ctx.santaFingerCount(new Date(at(1, 15, 10, 2027))), 0);
+  assert.equal(ctx.mergeSantaSettings({}).santaActs.fingers, true, "finger countdown is on by default");
+  assert.equal(ctx.mergeSantaSettings({ santaActs: { fingers: false } }).santaActs.fingers, false, "the toggle sticks");
+});
+
+test("worker finger countdown: once per day Dec 15–24, behind review and delivery, ahead of the Jingle sign", async () => {
+  const local = {};
+  const session = {};
+  const RealDate = Date;
+  let fakeNow = at(12, 18);
+  class FakeDate extends RealDate {
+    constructor(...a) { super(...(a.length ? a : [fakeNow])); }
+    static now() { return fakeNow; }
+  }
+  const ctx = {
+    Date: FakeDate,
+    importScripts: (p) => vm.runInContext(read(p), ctx),
+    chrome: {
+      action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+      alarms: { clear() {}, create() {}, onAlarm: { addListener() {} } },
+      storage: {
+        sync: { get: (d, cb) => cb(d) },
+        session: { async get(k) { return { [k]: session[k] }; }, async set(o) { Object.assign(session, o); } },
+        local: {
+          get(d, cb) {
+            const out = { ...d };
+            for (const k of Object.keys(d)) if (k in local) out[k] = structuredClone(local[k]);
+            return cb ? cb(out) : Promise.resolve(out);
+          },
+          async set(o) { Object.assign(local, structuredClone(o)); },
+          remove(k) { delete local[k]; },
+        },
+        onChanged: { addListener() {} },
+      },
+      runtime: { onInstalled: { addListener() {} }, onStartup: { addListener() {} }, onMessage: { addListener: (fn) => { ctx._onMsg = fn; } } },
+      tabs: { get: async (id) => ({ id, active: true, windowId: 1 }) },
+      windows: { get: async () => ({ focused: true, state: "normal" }) },
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(read("background.js"), ctx);
+  const tab = { tab: { active: true, windowId: 1 }, frameId: 0 };
+  const send = (msg, sender = tab) => new Promise((res) => ctx._onMsg(msg, sender, res));
+  const show = (extra = {}) => send({ type: "santa-may-show", gapMs: 0, advent: false, fingersOk: true, jingleOk: true, ...extra });
+
+  // Dec 18: the delivery rides first; fingers wait for the next appearance.
+  let r = await show({ advent: true });
+  assert.equal(r.advent.day, 18, "the delivery rides first");
+  assert.equal(r.fingers, 0, "fingers wait behind the delivery");
+  assert.equal(local.santaFingers ?? null, null, "a blocked claim spends nothing");
+  await send({ type: "santa-advent-delivered", day: 18, token: r.advent.token });
+  // Next appearance: fingers (7) ride ahead of the Jingle sign.
+  local.santaJingle = { after: 0, done: false };
+  r = await show();
+  assert.equal(r.fingers, 7, "Dec 18 shows seven fingers");
+  assert.equal(r.jingle, false, "the Jingle sign waits behind the fingers");
+  assert.deepEqual([local.santaFingers.year, local.santaFingers.day, local.santaFingers.count], [2026, 18, 7], "claiming stamps the day");
+  r = await show();
+  assert.equal(r.fingers, 0, "once per day");
+  assert.equal(r.jingle, true, "with fingers spent, the Jingle sign rides");
+  // A released claim (appearance lost before Santa leaned in) restores the day.
+  fakeNow = at(12, 19);
+  r = await show();
+  assert.equal(r.fingers, 6, "Dec 19 shows six");
+  assert.equal((await send({ type: "santa-fingers-release" })).ok, true);
+  r = await show();
+  assert.equal(r.fingers, 6, "released: the count still gets shown today");
+  // Toggle off (fingersOk false) spends nothing.
+  fakeNow = at(12, 20);
+  r = await show({ fingersOk: false });
+  assert.equal(r.fingers, 0, "toggle off: no countdown");
+  r = await show();
+  assert.equal(r.fingers, 5, "turned back on the same day: still shown");
+  // The review ask wins the appearance; fingers wait.
+  fakeNow = at(12, 21);
+  local.santaReview = { after: 0, done: false };
+  r = await show();
+  assert.equal(r.review, true);
+  assert.equal(r.fingers, 0, "fingers wait behind the review ask");
+  r = await show();
+  assert.equal(r.fingers, 4, "Dec 21 shows four on the next appearance");
+  // Window edges: Dec 24 shows 1; Dec 14 and Dec 25 show nothing.
+  fakeNow = at(12, 24);
+  r = await show();
+  assert.equal(r.fingers, 1, "Christmas Eve: one finger");
+  session.santaLastShown = 0;
+  fakeNow = at(12, 14);
+  r = await show();
+  assert.equal(r.fingers, 0, "Dec 14 is too early");
+  fakeNow = at(12, 25);
+  r = await show({ advent: true });
+  assert.equal(r.fingers, 0, "Christmas Day: the wave, not fingers");
+  assert.equal(r.advent.wave, true);
+});
+
 test("advent claim: Santa delivers each new day's present once; unopened ones never need a re-show; Christmas is one wave", () => {
   const ctx = settingsCtx();
   assert.equal(vm.runInContext("typeof SANTA_ADVENT_RESHOW_MS", ctx), "undefined", "the 20-minute re-show is gone");
