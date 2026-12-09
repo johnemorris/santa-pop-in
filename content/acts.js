@@ -106,18 +106,62 @@ function pickSleighPose() {
   return SLEIGH_POSES[i];
 }
 
+// The full reindeer team, Dec 18-24: four pairs in harness, Rudolph leading
+// as the ninth on Dec 24. Santa rides the traditional large red sleigh —
+// gold trim, jingle bells, gold runners, a huge toy sack overflowing behind
+// him — holding the reins in one hand and waving with the other (the raised
+// arm is a rig layer swinging from the shoulder). Full-team flights are
+// plain flybys with the wave — the single-reindeer trick poses (handstand,
+// role swap) stay with the classic sleigh.
+function buildTeamSleigh(actor, variant, width) {
+  const body = el("div", { className: "team-sleigh", style: `width:${width}px;aspect-ratio:100/40;` }, actor);
+  // Sleigh rig: torso layer with the waving arm cut out, arm layer on top.
+  // The big red sleigh takes 40% of the team width; its reins run the full
+  // sprite width so they meet the rear pair's harness lines.
+  const sleigh = el("div", { className: "rig rig-teamsleigh", style: "left:0%;bottom:0%;width:40%;" }, body);
+  el("img", { className: "rig-sizer", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
+  el("img", { className: "rig-part torso", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
+  el("img", { className: "rig-part wave-arm", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
+  const rudolph = variant === "rudolph";
+  const spacing = rudolph ? 14.5 : 16;
+  const rearLeft = rudolph ? 24 : 26;
+  const deer = (src, left, bottom, w, phase, z, far) => {
+    const rig = createRiggedSprite(src, 100, "rig-deer", "gallop", body);
+    rig.style.cssText = `left:${left}%;bottom:${bottom}%;width:${w}%;z-index:${z};--ph:${phase}s;${far ? "filter:brightness(.85) saturate(.92);" : ""}`;
+    return rig;
+  };
+  // Far row first (behind), then the near row; the gallop phase wave runs
+  // front-to-back so the team bounds in sequence, not in lockstep.
+  for (let pair = 3; pair >= 0; pair--) {
+    const left = rearLeft + (3 - pair) * spacing;
+    const phase = -((rudolph ? 1 : 0) + pair) * 0.07;
+    deer(SANTA_TEAM_DEER, left + 3.5, 19, 23, phase - 0.035, 1, true);
+  }
+  if (rudolph) deer(SANTA_TEAM_RUDOLPH, 75, 8, 25, 0, 2, false);
+  for (let pair = 3; pair >= 0; pair--) {
+    const left = rearLeft + (3 - pair) * spacing;
+    const phase = -((rudolph ? 1 : 0) + pair) * 0.07;
+    deer(SANTA_TEAM_DEER, left, 3, 25, phase, 3, false);
+  }
+  return body;
+}
+
 async function actSleigh(signal) {
   const W = window.innerWidth;
   const H = window.innerHeight;
   const holiday = isChristmasHoliday();
-  const width = Math.round(Math.min(340, W * 0.28) * sizeScale());
+  const team = santaSleighTeam();
+  const teamFlight = team !== "normal";
+  const width = teamFlight
+    ? Math.round(Math.min(620, W * 0.54) * sizeScale())
+    : Math.round(Math.min(340, W * 0.28) * sizeScale());
   const ltr = Math.random() < 0.5;
   const dir = ltr ? 1 : -1;
   const flip = ltr ? "" : " scaleX(-1)";
   const from = ltr ? -width - 10 : W + 10;
   const to = ltr ? W + 10 : -width - 10;
-  const pose = pickSleighPose();
-  const duration = ((W + width + 20) / (pose.ground ? 150 : 210)) * 1000; // reindeer are quick, Santa on foot less so
+  const pose = teamFlight ? { team: true } : pickSleighPose();
+  const duration = ((W + width + 20) / (pose.ground ? 150 : teamFlight ? 230 : 210)) * 1000; // reindeer are quick, Santa on foot less so
   const lift = pose.ground ? 0 : Math.min(170, H * 0.24) * rand(0.7, 1);
 
   // Run along the ground, take off in a gentle arc, glide back down.
@@ -134,10 +178,12 @@ async function actSleigh(signal) {
   }
 
   const actor = el("div", { className: "actor", style: `bottom:${6 + Snow.heightAt(W / 2) * 0.5}px;` });
-  const body = pose.rig
-    ? createRiggedSprite(url(pose.img), width, "rig-sleigh", "gallop", actor)
-    : el("div", { className: "rig gallop", style: `width:${width}px;` }, actor);
-  if (!pose.rig) el("img", { src: url(pose.img), alt: "", style: "width:100%;height:auto;" }, body);
+  const body = teamFlight
+    ? buildTeamSleigh(actor, team, width)
+    : pose.rig
+      ? createRiggedSprite(url(pose.img), width, "rig-sleigh", "gallop", actor)
+      : el("div", { className: "rig gallop", style: `width:${width}px;` }, actor);
+  if (!teamFlight && !pose.rig) el("img", { src: url(pose.img), alt: "", style: "width:100%;height:auto;" }, body);
   if (pose.legs) {
     // Two legs behind the coat, swinging front-to-back in opposite phase: a real running stride.
     const L = pose.legs;

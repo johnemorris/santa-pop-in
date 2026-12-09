@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
-const CONTENT_FILES = ["core", "stage", "effects", "acts", "snow", "ledges", "decor", "carry-sprite", "finger-sprites", "advent", "main"].map((f) => `content/${f}.js`);
+const CONTENT_FILES = ["core", "stage", "effects", "acts", "snow", "ledges", "decor", "carry-sprite", "full-team-sprites", "finger-sprites", "advent", "main"].map((f) => `content/${f}.js`);
 
 test("manifest.json and package.json versions and scripts are consistent", () => {
   const manifest = JSON.parse(read("manifest.json"));
@@ -101,6 +101,17 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
 
   assert.equal(ctx.santaDaysUntilChristmas(new Date(2026, 11, 25)), 0);
   assert.equal(ctx.santaDaysUntilChristmas(new Date(2026, 11, 24)), 1);
+
+  // Full reindeer team: eight Dec 18-23, Rudolph leads as the ninth on
+  // Dec 24, classic sleigh outside the window.
+  assert.equal(ctx.santaSleighTeam(new Date(2026, 11, 17)), "normal");
+  assert.equal(ctx.santaSleighTeam(new Date(2026, 11, 18)), "team");
+  assert.equal(ctx.santaSleighTeam(new Date(2026, 11, 20)), "team");
+  assert.equal(ctx.santaSleighTeam(new Date(2026, 11, 23)), "team");
+  assert.equal(ctx.santaSleighTeam(new Date(2026, 11, 24)), "rudolph");
+  assert.equal(ctx.santaSleighTeam(new Date(2026, 11, 25)), "normal");
+  assert.equal(ctx.santaSleighTeam(new Date(2026, 10, 24)), "normal");
+  assert.equal(ctx.santaSleighTeam(new Date(2026, 0, 24)), "normal");
   assert.equal(ctx.santaDaysUntilChristmas(new Date(2026, 11, 26)), 364);
 });
 

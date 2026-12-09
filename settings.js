@@ -145,6 +145,17 @@ function santaCountdownText(now = new Date()) {
   return `${days} days until Christmas`;
 }
 
+// The last week before Christmas, the sleigh act flies the full reindeer
+// team: eight reindeer Dec 18-23, and on Dec 24 Rudolph leads as the ninth.
+// Outside that window the classic single-reindeer sleigh poses fly.
+function santaSleighTeam(now = new Date()) {
+  if (now.getMonth() !== 11) return "normal";
+  const day = now.getDate();
+  if (day === 24) return "rudolph";
+  if (day >= 18 && day <= 23) return "team";
+  return "normal";
+}
+
 // Accurate local calendar days until Dec 25 based on the browser's clock.
 function santaDaysUntilChristmas(now = new Date()) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());

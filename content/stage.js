@@ -216,16 +216,19 @@ const CSS = `
   }
 
   /* Team sleigh: Santa holds the reins in one hand; the raised waving arm
-     is its own rig layer swinging from the shoulder. */
+     is its own rig layer swinging from the shoulder. Clip geometry measured
+     on the big red sleigh sprite: arm spans x 42-51%, y 10-38%, shoulder
+     at ~(44%, 36%). The torso clip cuts the arm out so the layer can swing
+     without doubling the sleeve. */
   .team-sleigh { position: relative; }
   .team-sleigh .rig { position: absolute; }
   .rig-teamsleigh .wave-arm {
-    clip-path: polygon(36% 0%, 48% 0%, 48% 18%, 45% 27%, 42% 35%, 37% 37%, 36% 20%);
-    transform-origin: 38% 34%;
+    clip-path: polygon(43% 6%, 52% 6%, 52% 24%, 48% 34%, 45% 40%, 42% 35%, 42% 18%);
+    transform-origin: 44% 36%;
     z-index: 3;
   }
   .rig-teamsleigh .torso {
-    clip-path: polygon(0% 0%, 36% 0%, 36% 34%, 40% 38%, 44% 44%, 100% 44%, 100% 100%, 0% 100%);
+    clip-path: polygon(0% 0%, 42% 0%, 42% 35%, 45% 40%, 50% 46%, 100% 46%, 100% 100%, 0% 100%);
   }
   .rig-teamsleigh .wave-arm { animation: teamWave 0.9s ease-in-out infinite; }
   @keyframes teamWave {
