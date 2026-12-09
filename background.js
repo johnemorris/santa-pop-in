@@ -160,28 +160,41 @@ async function claimAdvent(now, tabId) {
   } catch { return null; }
 }
 
-// The user pressed "Gift drop-off": claim today's delivery right now. This
+// The user pressed "Gift drop-off": claim the delivery right now. This
 // skips the appearance gap and the review/Jingle precedence (the user asked
 // for the gift, not a random appearance), but the reservation still commits
-// only at visible placement, and a delivered day stays delivered.
+// only at visible placement. A gift that already went out can be delivered
+// again — the user may have been away for it — so an already-delivered day
+// is reset first (pile present withdrawn, ornament or star taken down) and
+// Santa carries it out fresh. The reset is saved up front: if the show is
+// interrupted, the day is simply undelivered again and the next appearance
+// (or another press) delivers it. After Christmas the button replays the
+// latest gift still waiting unopened.
 async function forceAdvent(now, tabId) {
   try {
-    const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+    const { [SANTA_ADVENT_KEY]: old = null, [SANTA_INSTALLED_KEY]: inst = 0 } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null, [SANTA_INSTALLED_KEY]: 0 });
     const date = new Date(now);
     const state = santaAdventState(old, date);
     if (!state) return { ok: false, status: "season" };
+    if (state.closed) return { ok: false, status: "closed" };
     if (santaAdventChristmas(date)) {
       if (state.waved) return { ok: false, status: "done" };
       const job = await claimAdvent(now, tabId);
       return job ? { ok: true, job } : { ok: false, status: "busy" };
     }
-    const day = santaAdventDay(date);
-    if (!day) return { ok: false, status: "season" };
-    if (state.opened[day] || state.shown[day]) return { ok: false, status: "delivered" };
+    const day = santaAdventReplayDay(state, date, inst);
+    if (!day) return { ok: false, status: "allopened" };
     const { santaDelivery: pending } = await chrome.storage.session.get("santaDelivery");
-    if (pending && pending.expires > now && pending.day === day && pending.year === state.year) return { ok: false, status: "busy" };
-    const job = await claimAdvent(now, tabId);
-    return job ? { ok: true, job } : { ok: false, status: "busy" };
+    if (pending && pending.expires > now && pending.year === state.year) return { ok: false, status: "busy" };
+    const replay = Boolean(state.shown[day] || state.opened[day]) || day !== santaAdventDay(date);
+    if (replay) {
+      const reset = santaAdventReplayReset(state, now, day);
+      if (!reset) return { ok: false, status: "busy" };
+      await saveAdvent(reset, now);
+    }
+    const token = `${now}:${tabId}:${++deliverySerial}`;
+    await chrome.storage.session.set({ santaDelivery: { token, tabId, day, year: state.year, expires: now + 120000, replay } });
+    return { ok: true, job: { day, deliver: true, wave: false, token, replay } };
   } catch { return { ok: false, status: "busy" }; }
 }
 
@@ -356,9 +369,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           const now = Date.now();
           if (pending.expires < now || !await foregroundTab(sender.tab)) return reply({ ok: false });
           const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
-          const { state, day } = santaAdventClaim(old, now);
-          if (day !== pending.day || day !== msg.day || state.year !== pending.year) return reply({ ok: false });
-          await saveAdvent(state, now);
+          if (pending.replay) {
+            // A replayed delivery (Gift drop-off after the gift already went
+            // out): the day was reset at claim time; placement stamps it
+            // just-delivered again.
+            const committed = santaAdventReplayCommit(old, now, pending.day);
+            if (!committed || pending.day !== msg.day || committed.year !== pending.year) return reply({ ok: false });
+            await saveAdvent(committed, now);
+          } else {
+            const { state, day } = santaAdventClaim(old, now);
+            if (day !== pending.day || day !== msg.day || state.year !== pending.year) return reply({ ok: false });
+            await saveAdvent(state, now);
+          }
         }
         await chrome.storage.session.set({ santaDelivery: null });
         reply({ ok: true });

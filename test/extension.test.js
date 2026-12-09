@@ -378,13 +378,17 @@ test("popup.js page banner: stale tab offers reload, browser page explains up fr
   assert.equal(blocked.tryBtn.disabled, true);
 });
 
-test("popup.js gift drop-off button: forces today's delivery, disabled once delivered", async () => {
+test("popup.js gift drop-off button: forces today's delivery, and replays it after delivery", async () => {
   const fakeNow = new Date(2026, 11, 7, 10).getTime();
   class FakeDate extends Date {
     constructor(...a) { super(...(a.length ? a : [fakeNow])); }
     static now() { return fakeNow; }
   }
-  async function popupWith({ adventState = null, adventOn = true, giftReply = { ok: true } } = {}) {
+  async function popupWith({ adventState = null, adventOn = true, giftReply = { ok: true }, nowMs = fakeNow } = {}) {
+    class PopupDate extends Date {
+      constructor(...a) { super(...(a.length ? a : [nowMs])); }
+      static now() { return nowMs; }
+    }
     const elements = new Map();
     const makeEl = (id, extra = {}) => {
       const classes = new Set(); const listeners = {};
@@ -399,7 +403,7 @@ test("popup.js gift drop-off button: forces today's delivery, disabled once deli
     const sent = [];
     let closed = false;
     const ctx = {
-      Date: FakeDate,
+      Date: PopupDate,
       document: { querySelector: (sel) => elements.get(sel), querySelectorAll: (sel) => (sel === "[data-try]" ? [giftBtn] : []) },
       window: { close: () => { closed = true; } }, URL, setTimeout,
       chrome: {
@@ -433,23 +437,51 @@ test("popup.js gift drop-off button: forces today's delivery, disabled once deli
   assert.deepEqual(ready.sent.filter((m) => m.type === "santa-summon").map((m) => m.act), ["gift"]);
   assert.equal(ready.closed(), true, "Santa is on his way: the popup closes");
 
-  // Already delivered today: disabled until tomorrow.
+  // Already delivered today: still live — Santa brings it out again for
+  // anyone who was away for the first delivery.
   const done = await popupWith({ adventState: { v: 1, year: 2026, opened: {}, hung: {}, pos: {}, shown: { 7: fakeNow }, waved: 0 } });
-  assert.equal(done.giftBtn.disabled, true);
-  assert.equal(done.giftBtn.textContent, "Gift delivered");
+  assert.equal(done.giftBtn.disabled, false, "replay stays available after delivery");
+  assert.equal(done.giftBtn.textContent, "Gift drop-off");
+  assert.match(done.giftBtn.title, /See today's delivery again/);
+  done.giftBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(done.sent.filter((m) => m.type === "santa-summon").map((m) => m.act), ["gift"], "replay forces a fresh delivery");
+  assert.equal(done.closed(), true);
+
+  // Opened and hung today: still replayable (the ornament comes down).
+  const hung = await popupWith({ adventState: { v: 1, year: 2026, opened: { 7: fakeNow }, hung: { 7: 0 }, pos: {}, shown: { 7: fakeNow }, waved: 0 } });
+  assert.equal(hung.giftBtn.disabled, false);
+  assert.match(hung.giftBtn.title, /See today's delivery again/);
+
+  // Season closed (tree dismantled): disabled with the way back named.
+  const closedSeason = await popupWith({ adventState: { v: 1, year: 2026, opened: {}, hung: {}, pos: {}, shown: { 7: fakeNow }, waved: 0, closed: fakeNow } });
+  assert.equal(closedSeason.giftBtn.disabled, true);
+  assert.match(closedSeason.giftBtn.title, /tree is down for the season/);
+
+  // January catch-up: the latest unopened gift replays; all open disables.
+  const jan = new Date(2027, 0, 3, 10).getTime();
+  const janState = (opened) => ({ v: 1, year: 2026, opened, hung: {}, pos: {}, shown: {}, waved: 1 });
+  const janReplay = await popupWith({ nowMs: jan, adventState: janState({ 1: 1, 2: 1, 3: 1 }) });
+  assert.equal(janReplay.giftBtn.disabled, false, "January replays the latest waiting gift");
+  assert.match(janReplay.giftBtn.title, /Dec 24 delivery again/);
+  const allOpened = {};
+  for (let d = 1; d <= 24; d++) allOpened[d] = 1;
+  const janDone = await popupWith({ nowMs: jan, adventState: janState(allOpened) });
+  assert.equal(janDone.giftBtn.disabled, true);
+  assert.match(janDone.giftBtn.title, /Every gift is already open/);
 
   // Advent switched off: disabled with the reason on the button.
   const off = await popupWith({ adventOn: false });
   assert.equal(off.giftBtn.disabled, true);
   assert.match(off.giftBtn.title, /Turn on the Advent calendar/);
 
-  // The tab says the gift is already there (state raced): the popup explains
-  // instead of closing.
-  const raced = await popupWith({ giftReply: { ok: false, gift: "delivered", message: "Today's gift is already under the tree." } });
+  // The tab can't run the delivery right now (state raced): the popup
+  // explains instead of closing.
+  const raced = await popupWith({ giftReply: { ok: false, gift: "busy", message: "Santa is already on his way with today's gift." } });
   raced.giftBtn.dispatch("click");
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(raced.closed(), false);
-  assert.match(raced.elements.get("#tryMsg").textContent, /already under the tree/);
+  assert.match(raced.elements.get("#tryMsg").textContent, /already on his way/);
 });
 
 test("content scripts lifecycle: stopAll during blower, hover translucency, cloud single-click, and cane-pop decor stability", async () => {

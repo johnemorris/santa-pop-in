@@ -189,9 +189,12 @@ let activeTabId = null;
 let pageReachable = true;
 let rawAdvent = null;
 
-// The gift drop-off button forces today's real delivery (it is not a
-// preview): once today's gift is under the tree it stays disabled until
-// tomorrow. On Dec 25 the day's event is Santa's wave instead.
+// The gift drop-off button forces the real delivery (it is not a preview).
+// A gift that already went out can be delivered again — the user may have
+// been away for it — so the button stays live: Santa takes the old gift
+// back (or the ornament/star down) and carries it out fresh. After
+// Christmas it replays the latest gift still waiting unopened. On Dec 25
+// the day's event is Santa's wave instead.
 function renderGiftButton() {
   if (!giftDropBtn) return;
   const now = new Date();
@@ -207,6 +210,9 @@ function renderGiftButton() {
   } else if (!acts.advent) {
     disabled = true;
     title = "Turn on the Advent calendar first";
+  } else if (s?.closed) {
+    disabled = true;
+    title = "The tree is down for the season — Reset tree brings it back";
   } else if (christmas) {
     if (s?.waved) {
       label = "Wave done";
@@ -216,13 +222,21 @@ function renderGiftButton() {
       label = "Christmas wave";
       title = "Bring Santa out for his Christmas wave now";
     }
-  } else if (!day) {
+  } else if (day) {
+    if (s?.opened?.[day] || s?.shown?.[day]) {
+      title = "See today's delivery again — Santa brings the gift out fresh";
+    }
+  } else if (santaAdventSeason(now)) {
+    const replayDay = santaAdventReplayDay(s, now);
+    if (replayDay) {
+      title = `See the Dec ${replayDay} delivery again — Santa brings that gift out fresh`;
+    } else {
+      disabled = true;
+      title = "Every gift is already open";
+    }
+  } else {
     disabled = true;
     title = "Advent gifts run Dec 1–24";
-  } else if (s?.opened?.[day] || s?.shown?.[day]) {
-    label = "Gift delivered";
-    disabled = true;
-    title = "Today's gift is already under the tree";
   }
   giftDropBtn.textContent = label;
   giftDropBtn.disabled = disabled;

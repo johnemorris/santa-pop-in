@@ -356,7 +356,8 @@ test("worker hands out the advent present with an approved appearance, records o
   r = await send({ type: "santa-may-show", gapMs: 0, advent: false, jingleOk: true });
   assert.equal(r.jingle, false, "not before its date");
   // Gift drop-off (forced): bypasses the appearance gap and the review ask,
-  // reserves like a scheduled delivery, and a delivered day stays delivered.
+  // reserves like a scheduled delivery, and a delivered day can be
+  // delivered again (the user may have been away for it).
   fakeNow = at(12, 7);
   session.santaLastShown = fakeNow; // the gap would block a normal appearance
   local.santaReview = { after: 0, done: false }; // the review ask is due too
@@ -374,10 +375,49 @@ test("worker hands out the advent present with an approved appearance, records o
   assert.equal(r.ok, true, "an interrupted forced delivery can be forced again");
   assert.equal((await send({ type: "santa-advent-delivered", day: 7, token: r.job.token })).ok, true);
   assert.equal(local.santaAdvent.shown[7], fakeNow);
+  // Replay from the pile (delivered, unopened): the gift is withdrawn and
+  // Santa carries it out again; placement stamps it just-delivered.
   r = await send({ type: "santa-advent-force" });
-  assert.deepEqual([r.ok, r.status], [false, "delivered"], "already dropped off: disabled until tomorrow");
+  assert.equal(r.ok, true, "already dropped off: replayable, not disabled");
+  assert.deepEqual([r.job.day, r.job.replay], [7, true]);
+  assert.equal(local.santaAdvent.shown[7], undefined, "the pile gift is withdrawn at claim time");
+  assert.ok(!local.santaAdvent.unopened.includes(7), "today leaves the pile until Santa sets it down again");
+  r = await send({ type: "santa-advent-force" });
+  assert.deepEqual([r.ok, r.status], [false, "busy"], "one delivery at a time, replays included");
+  assert.equal((await send({ type: "santa-advent-release", token: session.santaDelivery.token })).ok, true);
+  assert.equal(local.santaAdvent.shown[7], undefined, "an interrupted replay leaves the day undelivered, not lost");
+  r = await send({ type: "santa-advent-force" });
+  assert.equal(r.ok, true, "and it can be forced again");
+  assert.equal((await send({ type: "santa-advent-delivered", day: 7, token: r.job.token })).ok, true);
+  assert.equal(local.santaAdvent.shown[7], fakeNow, "replay placement stamps just-delivered");
+  assert.ok(local.santaAdvent.unopened.includes(7), "the fresh gift waits unopened");
+  // Replay after opening + hanging: the ornament comes down, the day resets.
+  r = await send({ type: "santa-advent-open", day: 7 });
+  assert.equal(r.ok, true);
+  assert.notEqual(local.santaAdvent.hung[7], undefined, "the ornament hangs on its slot");
+  r = await send({ type: "santa-advent-force" });
+  assert.deepEqual([r.ok, r.job.day, r.job.replay], [true, 7, true]);
+  assert.equal(local.santaAdvent.opened[7], undefined, "opened stamp cleared for the replay");
+  assert.equal(local.santaAdvent.hung[7], undefined, "the ornament is taken down");
+  assert.equal(local.santaAdvent.pos[7], undefined);
+  assert.equal((await send({ type: "santa-advent-delivered", day: 7, token: r.job.token })).ok, true);
+  assert.equal(local.santaAdvent.shown[7], fakeNow);
+  assert.equal(local.santaAdvent.opened[7], undefined, "just-delivered: the user can open it again");
   assert.equal((await send({ type: "santa-advent-force" }, { frameId: 0 })).ok, false, "only page tabs");
   local.santaReview = { after: 0, done: true };
+
+  // Christmas Eve replay: the placed star comes down, Santa re-delivers
+  // day 24, and the star can be placed again.
+  fakeNow = at(12, 24);
+  local.santaAdvent = { v: 1, year: 2026, opened: { 24: fakeNow }, hung: { 24: 23 }, pos: { 24: [0.49, 0.08] }, shown: { 24: fakeNow }, waved: 0, signShown: 0, pile: {}, unopened: [] };
+  r = await send({ type: "santa-advent-force" });
+  assert.deepEqual([r.ok, r.job.day, r.job.replay], [true, 24, true]);
+  assert.equal(local.santaAdvent.hung[24], undefined, "the star is taken down");
+  assert.equal(local.santaAdvent.opened[24], undefined);
+  assert.equal((await send({ type: "santa-advent-delivered", day: 24, token: r.job.token })).ok, true);
+  assert.equal(local.santaAdvent.shown[24], fakeNow);
+  r = await send({ type: "santa-advent-open", day: 24 });
+  assert.equal(r.slot, 23, "the star goes back on top when re-opened");
 
   // Christmas Day: Santa comes out once to wave, and the button forces that wave.
   fakeNow = at(12, 25);
@@ -387,6 +427,56 @@ test("worker hands out the advent present with an approved appearance, records o
   assert.deepEqual([r.ok, r.status], [false, "done"], "he waves once");
   r = await send({ type: "santa-may-show", gapMs: 0, advent: true });
   assert.equal(r.advent, null);
+
+  // January catch-up: the button replays the latest gift still waiting
+  // unopened; once every gift is open there is nothing to carry.
+  fakeNow = at(1, 3, 10, 2027);
+  local.santaAdvent = { v: 1, year: 2026, opened: { 1: 1, 2: 1, 3: 1 }, hung: { 1: 0, 2: 1, 3: 2 }, pos: {}, shown: {}, waved: 1, signShown: 0, pile: {}, unopened: [] };
+  r = await send({ type: "santa-advent-force" });
+  assert.deepEqual([r.ok, r.job.day, r.job.replay], [true, 24, true], "the latest waiting gift replays first");
+  assert.equal((await send({ type: "santa-advent-delivered", day: 24, token: r.job.token })).ok, true);
+  assert.equal(local.santaAdvent.shown[24], fakeNow, "January replay placement commits");
+  assert.equal(local.santaAdvent.opened[24], undefined, "still unopened, ready to open");
+  const allOpened = {};
+  for (let d = 1; d <= 24; d++) allOpened[d] = 1;
+  local.santaAdvent = { v: 1, year: 2026, opened: allOpened, hung: {}, pos: {}, shown: {}, waved: 1, signShown: 0, pile: {}, unopened: [] };
+  r = await send({ type: "santa-advent-force" });
+  assert.deepEqual([r.ok, r.status], [false, "allopened"], "every gift open: nothing to carry");
+  local.santaAdvent.closed = fakeNow;
+  r = await send({ type: "santa-advent-force" });
+  assert.deepEqual([r.ok, r.status], [false, "closed"], "a dismantled season stays closed");
+});
+
+test("gift replay helpers: replay day picks today in December, the latest waiting gift after Christmas", () => {
+  const ctx = settingsCtx();
+  const state = (over = {}) => ({ v: 1, year: 2026, opened: {}, hung: {}, pos: {}, shown: {}, waved: 0, signShown: 0, ...over });
+  assert.equal(ctx.santaAdventReplayDay(state(), new Date(at(12, 9))), 9, "December: today");
+  assert.equal(ctx.santaAdventReplayDay(state({ shown: { 9: 1 } }), new Date(at(12, 9))), 9, "delivered today still replays today");
+  assert.equal(ctx.santaAdventReplayDay(state({ opened: { 9: 1 }, hung: { 9: 0 } }), new Date(at(12, 9))), 9, "opened and hung still replays today");
+  assert.equal(ctx.santaAdventReplayDay(state(), new Date(at(12, 25))), 0, "Christmas Day is the wave");
+  assert.equal(ctx.santaAdventReplayDay(state({ opened: { 24: 1 } }), new Date(at(12, 27))), 23, "after Christmas: latest unopened");
+  assert.equal(ctx.santaAdventReplayDay(state({ opened: { 1: 1 } }), new Date(at(1, 3, 10, 2027))), 24, "January: Dec 24 first");
+  const allOpened = {};
+  for (let d = 1; d <= 24; d++) allOpened[d] = 1;
+  assert.equal(ctx.santaAdventReplayDay(state({ opened: allOpened }), new Date(at(1, 3, 10, 2027))), 0, "all open: nothing to replay");
+  assert.equal(ctx.santaAdventReplayDay(state({ closed: 5 }), new Date(at(12, 9))), 0, "closed season replays nothing");
+  assert.equal(ctx.santaAdventReplayDay(state(), new Date(at(11, 20))), 0, "out of season");
+
+  // Reset withdraws the day (gift, ornament, star) but keeps its pile spot.
+  const hung = state({ shown: { 24: 5 }, opened: { 24: 6 }, hung: { 24: 23 }, pos: { 24: [0.49, 0.08] }, pile: { 9: { h: 3 } } });
+  const reset = ctx.santaAdventReplayReset(hung, at(12, 24), 24);
+  assert.equal(reset.shown[24], undefined);
+  assert.equal(reset.opened[24], undefined);
+  assert.equal(reset.hung[24], undefined, "the star comes down");
+  assert.equal(reset.pos[24], undefined);
+  assert.equal(reset.pile[9].h, 3, "other presents keep their spots");
+  assert.equal(ctx.santaAdventReplayReset(hung, at(12, 24), 25), null, "bad day");
+  assert.equal(ctx.santaAdventReplayReset(state({ closed: 5 }), at(12, 9), 9), null, "closed season");
+
+  // Commit stamps just-delivered and refuses an opened day.
+  const committed = ctx.santaAdventReplayCommit(reset, at(12, 24), 24);
+  assert.equal(committed.shown[24], at(12, 24));
+  assert.equal(ctx.santaAdventReplayCommit(state({ opened: { 9: 1 } }), at(12, 9), 9), null, "an opened day cannot commit as delivered");
 });
 
 test("worker stamps santaInstalledAt once: now on a fresh install, 'before this season' for an older install", () => {

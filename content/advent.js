@@ -2239,10 +2239,13 @@ const Advent = (() => {
     if (treeWrap?.isConnected) restoreTree();
     return { ok: true };
   }
-  // The popup's Gift drop-off button: claim today's real delivery from the
+  // The popup's Gift drop-off button: claim the real delivery from the
   // worker and hand it to the act. Unlike the Try-it preview (summon), this
   // consumes the day — but only once Santa visibly sets the present down,
-  // exactly like a scheduled delivery.
+  // exactly like a scheduled delivery. A gift that already went out is
+  // delivered again (the user may have been away for it): the worker resets
+  // the day first — pile present withdrawn, ornament or star taken down —
+  // and Santa carries it out fresh.
   async function forceDelivery() {
     // Re-read settings before the enabled check: enabling Advent in the
     // popup writes storage, and this tab's onChanged update may not have
@@ -2252,15 +2255,14 @@ const Advent = (() => {
       if (data) settings.santaActs = mergeSantaSettings(data).santaActs;
     } catch {}
     if (!on()) return { ok: false, status: "off", message: "Turn on the Advent calendar first, then Santa can drop off today's gift." };
-    if (opening || bulk || reveal) return { ok: false, status: "busy", message: "Finish opening this present first — then Santa can drop off today's gift." };
+    if (opening || bulk || reveal || dismantling || moveCtl) return { ok: false, status: "busy", message: "Finish opening this present first — then Santa can drop off today's gift." };
     if (forced || next) return { ok: false, status: "busy", message: "Santa is already on his way with today's gift." };
     const d = now();
-    const day = santaAdventDay(d);
     const christmas = santaAdventChristmas(d);
-    if (!christmas && !day) return { ok: false, status: "season", message: "Advent gifts run Dec 1–24." };
+    if (!santaAdventSeason(d)) return { ok: false, status: "season", message: "Advent gifts run Dec 1–24." };
     const s = state();
+    if (s?.closed) return { ok: false, status: "closed", message: "The tree is down for the season — Reset tree brings it back." };
     if (christmas && s?.waved) return { ok: false, status: "done", message: "Santa already waved today." };
-    if (day && (s?.opened?.[day] || s?.shown?.[day])) return { ok: false, status: "delivered", message: "Today's gift is already under the tree." };
     if (wantsTree() && !treeWrap?.isConnected) sync();
     else renderPile();
     const r = await new Promise((resolve) => {
@@ -2268,11 +2270,21 @@ const Advent = (() => {
     });
     if (!r?.ok || !r.job?.day) {
       const status = r?.status || "busy";
-      const message = status === "delivered" ? "Today's gift is already under the tree."
-        : status === "done" ? "Santa already waved today."
+      const message = status === "done" ? "Santa already waved today."
+        : status === "closed" ? "The tree is down for the season — Reset tree brings it back."
+        : status === "allopened" ? "Every gift is already open — Santa has nothing left to carry."
         : status === "season" ? "Advent gifts run Dec 1–24."
         : "Santa is already on his way with today's gift.";
       return { ok: false, status, message };
+    }
+    // A replay reset the day in storage (gift withdrawn, ornament or star
+    // down): repaint from the stored state before Santa walks, so the old
+    // gift is gone the moment he appears with the fresh one.
+    if (r.job.replay) {
+      try {
+        const data = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+        applyState(data?.[SANTA_ADVENT_KEY]);
+      } catch {}
     }
     preview = 0;
     setNext(r.job);

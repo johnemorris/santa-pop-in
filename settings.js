@@ -381,6 +381,50 @@ function santaAdventReset(state, now = Date.now()) {
   return { v: 1, year: santaAdventSeasonYear(date), opened: {}, hung: {}, pos: {}, shown: {}, waved: 0, signShown: 0 };
 }
 
+// Gift drop-off replay: the user may have been away when Santa delivered,
+// so the button can always bring the gift out again. Which present it
+// (re)delivers: today's, Dec 1–24; after Christmas (Dec 26–Jan 7 catch-up)
+// the latest gift still waiting unopened. 0 when there is nothing to carry
+// (Christmas Day's wave, a closed season, every gift already open).
+function santaAdventReplayDay(state, now = new Date(), installedAt = 0) {
+  const date = now instanceof Date ? now : new Date(now);
+  const s = santaAdventState(state, date);
+  if (!s || s.closed) return 0;
+  const day = santaAdventDay(date);
+  if (day) return day;
+  if (santaAdventChristmas(date)) return 0;
+  const pile = santaAdventPile(s, date, installedAt);
+  return pile.length ? pile[pile.length - 1] : 0;
+}
+
+// Reset one day back to undelivered so Santa can carry it out fresh: the
+// pile present (or the hung ornament, or the placed star) is withdrawn and
+// the day's stamps cleared. The pile spot is kept when there is one, so the
+// re-delivery sets the present back where it sat. Returns the state to
+// save, or null for a bad day / out of season.
+function santaAdventReplayReset(state, now, day) {
+  const s = santaAdventState(state, new Date(now));
+  day = Number(day);
+  if (!s || s.closed || !Number.isInteger(day) || day < 1 || day > SANTA_ADVENT_DAYS) return null;
+  delete s.shown[day];
+  delete s.opened[day];
+  delete s.hung[day];
+  delete s.pos[day];
+  return s;
+}
+
+// Commit a replay delivery at visible placement: the day is just-delivered
+// again (unopened, ornament unhung — the reset already cleared those).
+// Null when the day can't commit (closed season, bad day, already opened).
+function santaAdventReplayCommit(state, now, day) {
+  const s = santaAdventState(state, new Date(now));
+  day = Number(day);
+  if (!s || s.closed || !Number.isInteger(day) || day < 1 || day > SANTA_ADVENT_DAYS) return null;
+  if (s.opened[day]) return null;
+  s.shown[day] = now;
+  return s;
+}
+
 // The tree stays up all of December and into the first week of January, when
 // Santa dismantles it. After Jan 7 the season closes quietly (no show).
 function santaAdventSeason(now = new Date()) {
