@@ -73,9 +73,9 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
 
   // Drag math: up raises the level, a full track of drag sweeps the range,
   // and the bar position clamps inside the viewport.
-  assert.equal(ctx.santaSnowLevelFromDrag(0.12, -90, 180), 0.62);
-  assert.equal(ctx.santaSnowLevelFromDrag(0.12, 90, 180), 0);
-  assert.equal(ctx.santaSnowLevelFromDrag(0.5, -180, 180), 1);
+  assert.equal(ctx.santaSnowLevelFromDrag(0.12, -60, 120), 0.62);
+  assert.equal(ctx.santaSnowLevelFromDrag(0.12, 60, 120), 0);
+  assert.equal(ctx.santaSnowLevelFromDrag(0.5, -120, 120), 1);
   assert.equal(ctx.santaSnowBarYFromDrag(400, 800), 0.5);
   assert.equal(ctx.santaSnowBarYFromDrag(0, 800), 0.08);
   assert.equal(ctx.santaSnowBarYFromDrag(800, 800), 0.92);

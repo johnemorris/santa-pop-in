@@ -249,7 +249,7 @@ const CSS = `
   canvas.snow.back { opacity: .16; filter: blur(1.5px); }
   /* Constant-snow slider: a subtle icy strip on the right edge; the track and
      thumb fade in on hover or while adjusting. Only the strip takes clicks. */
-  .snowbar { position: fixed; right: 0; width: 14px; height: 180px; transform: translateY(-50%);
+  .snowbar { position: fixed; right: 0; width: 14px; height: 120px; transform: translateY(-50%);
              z-index: 3; pointer-events: auto; cursor: ns-resize; touch-action: none;
              display: flex; justify-content: center; outline: none; }
   .snowbar-track { position: relative; width: 4px; height: 100%; border-radius: 2px;

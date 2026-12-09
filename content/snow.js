@@ -632,7 +632,7 @@ const Snow = (() => {
 // double-click turns constant snow (and the bar) off. Only the strip itself
 // takes pointer events, so the page underneath stays clickable.
 const SnowBar = (() => {
-  const TRACK_H = 180;
+  const TRACK_H = 120; // compact segment; matches .snowbar height in stage.js
   const HOLD_MS = 350;
   let bar = null, thumb = null, fill = null;
   let drag = null, holdTimer = null;
