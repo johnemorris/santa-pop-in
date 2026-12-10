@@ -50,9 +50,16 @@
   "web_accessible_resources": [
     {
       "resources": [
+        "images/santa-fingers-1-wave.webp",
+        "images/santa-fingers-2-wave.webp",
+        "images/santa-fingers-3-wave.webp",
+        "images/santa-fingers-4-wave.webp",
+        "images/santa-fingers-5-wave.webp",
         "images/santa-walk.webp",
         "images/peek-santa.webp",
         "images/sleigh.webp",
+        "images/santa-team-sleigh-wave.webp",
+        "images/santa-lounge-sleigh-wave.webp",
         "images/santa-blower.webp",
         "images/sleigh-lounge.webp",
         "images/sleigh-handstand.webp",

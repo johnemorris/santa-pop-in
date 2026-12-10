@@ -113,55 +113,61 @@ test("finger entrance eases in slowly; single-hand counts wave the raised hand",
   assert.match(acts, /\{ duration: calm \? 1 : 1800, easing: "cubic-bezier\(\.25,\.6,\.3,1\)", fill: "forwards" \}/, "entrance is a slow ease-out");
   assert.match(acts, /\{ transform: "translate\(6px, 0\) rotate\(15\.2deg\)", offset: 0\.82 \}/, "soft settle just past the lean before resting");
   assert.doesNotMatch(acts, /duration: calm \? 1 : 900, easing: "cubic-bezier\(\.22,1\.28/, "the old aggressive pop-in is gone");
-  // Wave (John, Dec 10): counts 5 and under wave ONLY the hand
-  // holding the digits — the body stays perfectly still. The raised
-  // arm is a clipped rig layer; the base clip cuts it out.
-  assert.match(acts, /const waveSide = count === 5 \? "l" : count <= 5 \? "r" : null;/, "count 5 waves the sprite-left hand; counts 4-1 the sprite-right; 6-10 no wave");
-  assert.match(acts, /className: `finger-rig rig-fingers-\$\{waveSide\}`/, "single-hand counts build the arm rig");
-  assert.match(acts, /className: "rig-part finger-base"/, "base layer present under the arm");
-  assert.match(acts, /className: `rig-part finger-arm\$\{calm \? "" : " waving"\}`/, "arm layer waves only when not reduced-motion");
-  assert.doesNotMatch(acts, /waveWrap/, "the old whole-sprite wave wrapper is gone");
-  assert.doesNotMatch(acts, /let bob = null/, "no body bob during the hold");
-  const hold = acts.slice(acts.indexOf("const waveSide"), acts.indexOf("let heldMs = 0"));
+  const hold = acts.slice(acts.indexOf("const size ="), acts.indexOf("let heldMs = 0"));
   assert.doesNotMatch(hold, /body\.animate\(\s*\[.*rotate/, "no rotation animation on the body during the hold");
   assert.doesNotMatch(hold, /translateY\(-5px\)/, "no idle body bob keyframes remain");
   // Click bounce is a vertical hop only — no rotation, no squash sway.
   assert.match(acts, /\{ transform: "translateY\(-14px\)", offset: 0\.35 \}/, "click bounce is a small vertical hop");
   const bounce = acts.slice(acts.indexOf("actor.addEventListener(\"click\""), acts.indexOf("let heldMs = 0"));
   assert.doesNotMatch(bounce, /rotate\(|scale\(/, "bounce never rotates or squashes the body");
-  // Rig geometry in stage.js: ARC seams (John, Dec 10). The arm/base
-  // boundary is an arc of the circle centered on the rotation pivot,
-  // so rotation maps the seam onto itself and no background gap can
-  // open at either wave extreme. Base clips are exact complements.
-  const stage = read("content/stage.js");
-  assert.doesNotMatch(stage, /finger-patch|wave-patch/, "no flat backing patches — arc seam plus static sprite band");
-  assert.match(acts, /className: "rig-part finger-band"/, "static overlap band under the waving arm");
-  assert.match(acts, /className: "rig-part wave-band"/, "sleigh builds carry the overlap band");
-  // v8 rig (John, Dec 10): arm clips enclose the COMPLETE hand (the
-  // old diagonal boundary cut through fingertips, doubling fingers);
-  // the base layer is a pre-erased sprite variant, so no base hand
-  // can ever show under the waving arm. Seams are pivot-centered
-  // arcs through the cuff/sleeve.
-  assert.match(stage, /\.rig-fingers-r \.finger-arm \{\s*clip-path: polygon\(72\.5% 0\.0%, 100\.0% 0\.0%, 100\.0% 34\.5%.*73\.0% 8\.9%\);\s*transform-origin: 75% 34\.52%;/, "right arm clip encloses the whole hand, deep elbow-pivot arc seam");
-  assert.match(stage, /\.rig-fingers-r \.finger-band \{/, "right overlap band present");
-  assert.match(stage, /\.rig-fingers-l \.finger-arm \{\s*clip-path: polygon\(0\.0% 0\.0%, 28\.0% 0\.0%.*0\.0% 17\.9%\);\s*transform-origin: 43% 39\.88%;/, "left arm clip encloses the whole hand, deep elbow-pivot arc seam");
-  assert.match(stage, /\.rig-fingers-l \.finger-band \{/, "left overlap band present");
-  assert.doesNotMatch(stage, /\.finger-base \{\s*clip-path/, "base layer needs no clip — its sprite is pre-erased");
-  assert.match(acts, /SANTA_FINGER_BASE_SPRITES\[count\]/, "base layer uses the erased-arm sprite variant");
-  assert.match(acts, /SANTA_FINGER_BAND_SPRITES\[count\]/, "band layer uses the cuff-inpainted sprite variant");
-  const fingerSprites = read("content/finger-sprites.js");
-  assert.match(fingerSprites, /const SANTA_FINGER_BASE_SPRITES = \{/, "erased base variants ship for the waving counts");
-  assert.match(fingerSprites, /const SANTA_FINGER_BAND_SPRITES = \{/, "cuff-inpainted band variants ship for the waving counts");
-  // Sleigh wave-arms use the same arc-seam construction.
-  assert.match(stage, /\.rig-teamsleigh \.wave-arm \{\s*clip-path: polygon\(36\.3% 36\.0%/, "team arm seam is the pivot-centered arc");
-  assert.match(stage, /\.rig-teamsleigh \.torso \{\s*clip-path: polygon\(0% 0%, 36% 0%, 36% 36%, 36\.1% 32\.7%/, "team torso clip is the arc complement");
-  assert.match(stage, /\.rig-teamsleigh \.wave-band \{/, "team overlap band present");
-  assert.match(stage, /\.rig-sleigh-wave \.wave-arm \{\s*clip-path: polygon\(18\.7% 33\.0%/, "lounge arm seam is the pivot-centered arc");
-  assert.match(stage, /\.rig-sleigh-wave \.torso \{\s*clip-path: polygon\(0% 0%, 18\.3% 0%, 18\.3% 33%, 18\.6% 28\.5%/, "lounge torso clip is the arc complement");
-  assert.match(stage, /\.rig-sleigh-wave \.wave-band \{/, "lounge overlap band present");
-  assert.match(stage, /@keyframes fingerWave \{\s*from \{ transform: rotate\(-10deg\); \}\s*to\s+\{ transform: rotate\(10deg\); \}/, "casual +-10 degree hand wave, fingers stay readable");
-  assert.match(stage, /\.finger-rig \.finger-arm\.waving \{ animation: fingerWave 1s ease-in-out infinite alternate; \}/, "wave pace ~1 Hz, smooth ease-in-out");
-  assert.match(stage, /\.finger-rig \.finger-arm \{ z-index: 3; \}/, "arm layer renders in front of the base");
+});
+
+test("only single-hand counts select a complete animated sprite with a still fallback", async () => {
+  const acts = read("content/acts.js");
+  const render = acts.slice(acts.indexOf("async function actFingers"), acts.indexOf("// Santa rappels"));
+  const manifest = JSON.parse(read("manifest.json"));
+  const resources = manifest.web_accessible_resources.flatMap(group => group.resources);
+  for (let count = 1; count <= 10; count++) {
+    const actor = { children: [], animate() {}, remove() {} };
+    const still = `still-${count}`;
+    const ctx = vm.createContext({
+      fingersPreview: count, SANTA_FINGER_SPRITES: { [count]: still },
+      reducedMotion: { matches: false }, fingerGeometry: () => ({ w: 232, h: 390, left: 0, top: 0 }),
+      FINGER_FOOT_X: 0.624, FINGER_FOOT_Y: 0.97, FINGER_TILT_DEG: 14,
+      el(tag, props, parent) {
+        if (!parent) return actor;
+        const node = { tag, ...props, children: [],
+          addEventListener(event, handler) { this[event] = handler; },
+          remove() { parent.children.splice(parent.children.indexOf(this), 1); },
+        };
+        parent.children.push(node);
+        return node;
+      },
+      url: file => file, Sound: { sign() {} }, played: async () => {},
+    });
+    await vm.runInContext(`${render}\nactFingers({ aborted: true })`, ctx);
+    assert.equal(actor.children.length, 1, "one complete pose renders");
+    const [body] = actor.children;
+    if (count > 5) {
+      assert.equal(body.tag, "img");
+      assert.equal(body.src, still);
+      continue;
+    }
+    assert.equal(body.tag, "picture");
+    assert.equal(body.children.length, 2);
+    const [source, fallback] = body.children;
+    assert.equal(source.tag, "source");
+    assert.equal(source.media, "(prefers-reduced-motion: no-preference)");
+    assert.equal(source.srcset, `images/santa-fingers-${count}-wave.webp`);
+    assert.equal(fallback.tag, "img");
+    assert.equal(fallback.src, still);
+    assert.ok(resources.includes(source.srcset), "wave asset is packaged and available on host pages");
+    const webp = fs.readFileSync(path.join(__dirname, "..", source.srcset));
+    assert.equal(webp.toString("ascii", 8, 16), "WEBPVP8X");
+    assert.ok(webp[20] & 0x02, "wave sprite is animated");
+    fallback.error();
+    assert.deepEqual(body.children, [fallback], "a blocked wave asset falls back to the still pose");
+  }
 });
 
 test("finger preview count: requested count clamps to 1..10, otherwise today's count or 10", () => {

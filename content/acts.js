@@ -95,7 +95,7 @@ function sparkle(x, y, golden = false) {
 // rig class (rig-sleigh) serves them all.
 const SLEIGH_POSES = [
   { img: "images/sleigh.webp", rig: true },
-  { img: "images/sleigh-lounge.webp", rig: true, wave: true }, // raised hand waves as he flies by
+  { img: "images/sleigh-lounge.webp", rig: true, wave: "images/santa-lounge-sleigh-wave.webp" }, // raised hand waves as he flies by
   { img: "images/sleigh-handstand.webp", rig: true, canes: 7, pocket: [0.2, 0.34, 0.36] }, // upside down: candy canes fall out of his pockets
   // Role swap: Santa runs on foot pulling the sled (rigged legs swing from the hips), so it never takes off.
   { img: "images/sleigh-swap.webp", legs: { img: "images/santa-leg.webp", hips: [0.783, 0.828], top: 0.69, w: 0.068 }, ground: true },
@@ -110,77 +110,73 @@ function pickSleighPose() {
   return SLEIGH_POSES[i];
 }
 
-// The full reindeer team, Dec 18-24: four pairs in harness, Rudolph leading
-// as the ninth on Dec 24. Santa rides the traditional large red sleigh —
-// gold trim, jingle bells, gold runners, a huge toy sack overflowing behind
-// him — holding the reins in one hand and waving with the other (the raised
-// arm is a rig layer swinging from the shoulder). Full-team flights are
-// plain flybys with the wave — the single-reindeer trick poses (handstand,
-// role swap) stay with the classic sleigh.
+// The wave frames contain the whole sleigh pose. The same still sprite
+// provides the fallback and the reduced-motion pose.
+function addSleighWave(parent, stillSrc, wavePath, className, style = "") {
+  const picture = el("picture", { className: `sleigh-wave ${className}`, style }, parent);
+  const source = el("source", {
+    media: "(prefers-reduced-motion: no-preference)",
+    srcset: url(wavePath),
+  }, picture);
+  const image = el("img", { src: stillSrc, alt: "" }, picture);
+  image.addEventListener("error", () => source.remove(), { once: true });
+}
+
+// The full reindeer team, Dec 18–24: four pairs in harness, with Rudolph
+// leading on Dec 24. The classic single-reindeer poses keep their own rigs.
 function buildTeamSleigh(actor, variant, width) {
   const body = el("div", { className: "team-sleigh", style: `width:${width}px;aspect-ratio:100/40;` }, actor);
-  // Sleigh rig: torso layer with the waving arm cut out, arm layer on top.
-  // The big red sleigh takes 40% of the team width; its reins run the full
-  // sprite width so they meet the rear pair's harness lines.
-  const sleigh = el("div", { className: "rig rig-teamsleigh", style: "left:0%;bottom:0%;width:40%;" }, body);
-  el("img", { className: "rig-sizer", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
-  el("img", { className: "rig-part torso", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
-  el("img", { className: "rig-part wave-band", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
-  el("img", { className: "rig-part wave-arm", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
+  addSleighWave(body, SANTA_TEAM_SLEIGH, "images/santa-team-sleigh-wave.webp",
+    "rig", "left:0%;bottom:0%;width:40%;z-index:1;");
   const rudolph = variant === "rudolph";
   const spacing = rudolph ? 14.5 : 16;
   const rearLeft = rudolph ? 24 : 26;
-  // Reins: SVG paths from the sleigh-front bells to each rear pair's
-  // harness ring, routed through the deer sprite's baked trace geometry.
-  // The sprite's two traces converge at sprite (0.5%, 64.5%) — body
-  // (rearLeft + 0.5, 34.4) near row, (rearLeft + 3.9, 28.35) far row —
-  // then diverge to the ring at sprite (73%, 55%). Routing the SVG
-  // through that convergence point keeps the lines collinear with the
-  // baked traces; the old straight bells->ring line passed ~19px above
-  // the stub ends and left them dangling mid-gap. Endpoints extend just
-  // past the ring so they tuck under the deer (near row z3) or land on
-  // the ring (far row z1). Coordinates are body units (viewBox 100x40);
-  // bells at (24.6, 30.7), where the sleigh sprite's own rein segment
-  // from Santa's hand ends.
-  const reins = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const farRow = { left: rearLeft + 3.5, bottom: 19, width: 23, far: true };
+  const nearRow = { left: rearLeft, bottom: 3, width: 25, far: false };
+  const leader = { left: 75, bottom: 8, width: 25, far: false };
+
+  const svgNS = "http://www.w3.org/2000/svg";
+  const reins = document.createElementNS(svgNS, "svg");
   reins.setAttribute("class", "team-reins");
   reins.setAttribute("viewBox", "0 0 100 40");
   reins.setAttribute("preserveAspectRatio", "none");
-  const reinPath = (cx, cy, mx, my, rx, ry) => {
-    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    p.setAttribute("d", `M24.6 30.7 Q${cx - 1.6} ${cy - 0.8} ${cx} ${cy} L${mx} ${my} ${rx} ${ry}`);
-    reins.appendChild(p);
+  // One visible trace per row, from the sleigh-front guide through each
+  // harness ring. The curves tuck behind the sprites and their harness straps.
+  // The ring sits 75% across the sprite and 0.175 sprite widths above its base.
+  const ring = ({ left, bottom, width }) => [left + width * 0.75, (100 - bottom) * 0.4 - width * 0.175];
+  const addRein = (row, withLeader) => {
+    const [x, y] = ring(row);
+    const ends = Array.from({ length: 4 }, (_, i) => [x + i * spacing, y]);
+    if (withLeader) ends.push(ring(leader));
+    const path = [`M24.6 30.7 C${x - 14} ${y + 1.1} ${x - 6} ${y + 1.4} ${x} ${y}`];
+    for (let i = 1; i < ends.length; i++) {
+      const [prevX, prevY] = ends[i - 1];
+      const [nextX, nextY] = ends[i];
+      path.push(`Q${(prevX + nextX) / 2} ${(prevY + nextY) / 2 + 0.85} ${nextX} ${nextY}`);
+    }
+    const trace = document.createElementNS(svgNS, "path");
+    trace.setAttribute("d", path.join(" "));
+    reins.appendChild(trace);
   };
-  // Near rear pair: convergence (rearLeft+0.5, 34.4), ring (rearLeft+18.25, 33.2/34.1)
-  reinPath(rearLeft + 0.5, 34.4, rearLeft + 9, 33.8, rearLeft + 19.25, 33.1);
-  reinPath(rearLeft + 0.5, 34.5, rearLeft + 9, 34.2, rearLeft + 19.25, 34.1);
-  // Far rear pair: convergence (rearLeft+3.9, 28.35), ring (rearLeft+20.3, 27.3/28.0)
-  reinPath(rearLeft + 3.9, 28.35, rearLeft + 12, 27.8, rearLeft + 21.3, 27.2);
-  reinPath(rearLeft + 3.9, 28.45, rearLeft + 12, 28.2, rearLeft + 21.3, 28.0);
+  addRein(farRow, false);
+  addRein(nearRow, rudolph);
   body.appendChild(reins);
-  const deer = (src, left, bottom, w, z, far) => {
+
+  const deer = (src, { left, bottom, width, far }, z) => {
     const rig = createRiggedSprite(src, 100, "rig-deer", "gallop", body);
-    rig.style.cssText = `left:${left}%;bottom:${bottom}%;width:${w}%;z-index:${z};${far ? "filter:brightness(.85) saturate(.92);" : ""}`;
+    rig.style.cssText = `left:${left}%;bottom:${bottom}%;width:${width}%;z-index:${z};${far ? "filter:brightness(.85) saturate(.92);" : ""}`;
     return rig;
   };
-  // Far row first (behind), then the near row. No per-deer phase offset:
-  // the whole team gallops in sync, legs and bob in unison, front/hind
-  // pairs opposing within each deer.
-  for (let pair = 3; pair >= 0; pair--) {
-    const left = rearLeft + (3 - pair) * spacing;
-    deer(SANTA_TEAM_DEER, left + 3.5, 19, 23, 1, true);
-  }
+  const addRow = (row, z) => {
+    for (let i = 0; i < 4; i++) deer(SANTA_TEAM_DEER, { ...row, left: row.left + i * spacing }, z);
+  };
+  addRow(farRow, 1);
   if (rudolph) {
-    const rud = deer(SANTA_TEAM_RUDOLPH, 75, 8, 25, 2, false);
-    // Rudolph's nose actually glows: a pulsing red halo over the nose
-    // (sprite nose measured at ~92% x, ~40% y), riding the rig so it
-    // tracks the gallop bob. CSS: .rudolph-glow in stage.js.
+    const rud = deer(SANTA_TEAM_RUDOLPH, leader, 2);
+    // The halo shares Rudolph's gallop so it stays on his nose.
     el("div", { className: "rudolph-glow" }, rud);
   }
-  for (let pair = 3; pair >= 0; pair--) {
-    const left = rearLeft + (3 - pair) * spacing;
-    deer(SANTA_TEAM_DEER, left, 3, 25, 3, false);
-  }
+  addRow(nearRow, 3);
   return body;
 }
 
@@ -229,11 +225,11 @@ async function actSleigh(signal) {
       : el("div", { className: "rig gallop", style: `width:${width}px;` }, actor);
   if (!teamFlight && !pose.rig) el("img", { src: url(pose.img), alt: "", style: "width:100%;height:auto;" }, body);
   if (pose.wave) {
-    // Raised-hand wave: the arm is its own rig layer swinging from the
-    // shoulder (clip geometry in stage.js, .rig-sleigh-wave).
-    body.classList.add("rig-sleigh-wave");
-    el("img", { className: "rig-part wave-band", src: url(pose.img), alt: "" }, body);
-    el("img", { className: "rig-part wave-arm", src: url(pose.img), alt: "" }, body);
+    const torso = body.querySelector(".torso");
+    // The lounge artwork places its traces just above the hind legs.
+    body.classList.add("rig-sleigh-lounge");
+    addSleighWave(body, torso.src, pose.wave, "rig-part torso");
+    torso.remove();
   }
   if (pose.legs) {
     // Two legs behind the coat, swinging front-to-back in opposite phase: a real running stride.
@@ -687,36 +683,20 @@ async function actFingers(signal) {
     style: `left:${left}px;top:${top}px;z-index:44;transition:opacity .25s ease;transform-origin:${FINGER_FOOT_X * 100}% ${FINGER_FOOT_Y * 100}%;`,
   });
   actor.title = "Click Santa!";
-  // Hand-wave rig (John, Dec 10): at counts 5 and under Santa waves
-  // ONLY the hand holding the digits — his body, head and torso stay
-  // perfectly still in the lean. The raised arm (hand + cuff +
-  // forearm) is clipped into its own rig layer that oscillates about
-  // the elbow; the arm/base seam is an arc centered on the pivot, so
-  // rotation maps it onto itself and no background gap opens at the
-  // wave extremes (John, Dec 10; same construction as the sleigh
-  // wave-arms).
-  // Count 5 counts on the sprite-left hand; counts 4-1 on the
-  // sprite-right. Counts 6-10 hold both hands steady on a plain
-  // sprite. Clip geometry lives in stage.js (.rig-fingers-l/r),
-  // measured from the v4 sprites.
-  const waveSide = count === 5 ? "l" : count <= 5 ? "r" : null;
+  const size = `width:${w}px;height:${h}px;`;
   let body;
-  if (waveSide) {
-    const rig = el("div", {
-      className: `finger-rig rig-fingers-${waveSide}`,
-      style: `position:relative;width:${w}px;height:${h}px;`,
-    }, actor);
-    const baseSrc = typeof SANTA_FINGER_BASE_SPRITES !== "undefined" ? SANTA_FINGER_BASE_SPRITES[count] : src;
-    const bandSrc = typeof SANTA_FINGER_BAND_SPRITES !== "undefined" ? SANTA_FINGER_BAND_SPRITES[count] : src;
-    el("img", { className: "rig-part finger-base", src: baseSrc || src, alt: "" }, rig);
-    el("img", { className: "rig-part finger-band", src: bandSrc || src, alt: "" }, rig);
-    el("img", { className: `rig-part finger-arm${calm ? "" : " waving"}`, src, alt: "" }, rig);
-    body = rig;
+  if (count <= 5) {
+    // Each frame contains the complete pose, with a continuous bend through the
+    // waving sleeve. Count 5 waves on screen-left, and counts 4–1 on screen-right.
+    body = el("picture", { className: "finger-wave", style: size }, actor);
+    const wave = el("source", {
+      media: "(prefers-reduced-motion: no-preference)",
+      srcset: url(`images/santa-fingers-${count}-wave.webp`),
+    }, body);
+    const image = el("img", { src, alt: "" }, body);
+    image.addEventListener("error", () => wave.remove(), { once: true });
   } else {
-    body = el("img", {
-      src, alt: "",
-      style: `width:${w}px;height:${h}px;`,
-    }, actor);
+    body = el("img", { src, alt: "", style: size }, actor);
   }
   // He leans in from the left edge at mid height into the tilted pose:
   // boots planted against the edge line, the 14-degree tilt about the
@@ -737,9 +717,7 @@ async function actFingers(signal) {
   );
   await played(enter, signal).catch(() => {});
   if (signal.aborted) { actor.remove(); return; }
-  // The hold is perfectly still (John, Dec 10): no body bob, no sway.
-  // The only motion is the digit hand's wave, and it lives entirely
-  // inside the arm rig layer's CSS animation.
+  // The body stays still during the hold. The wave is baked into the sprite.
   let bouncing = false;
   actor.addEventListener("click", async (e) => {
     e.stopPropagation();

@@ -189,6 +189,12 @@ const CSS = `
   .rig-sleigh .torso {
     clip-path: polygon(0% 0%, 100% 0%, 100% 66%, 96% 66%, 90% 65%, 82.5% 64%, 75% 66%, 68% 70%, 62% 78%, 62% 100%, 0% 100%);
   }
+  .rig-sleigh-lounge .leg-back {
+    clip-path: polygon(63% 83%, 67% 79%, 69% 74%, 76% 71%, 82.5% 69%, 82.5% 100%, 63% 100%);
+  }
+  .rig-sleigh-lounge .torso {
+    clip-path: polygon(0% 0%, 100% 0%, 100% 66%, 96% 66%, 90% 65%, 82.5% 69%, 76% 73%, 69% 76%, 67% 81%, 63% 85%, 63% 100%, 0% 100%);
+  }
   .rig-sleigh.gallop { animation: teamBob 0.46s ease-in-out infinite; }
   .rig-sleigh.gallop .leg-back  { animation: teamGallopHind 0.46s ease-in-out infinite; }
   .rig-sleigh.gallop .leg-front { animation: teamGallopFront 0.46s ease-in-out infinite; }
@@ -239,106 +245,24 @@ const CSS = `
     50%      { transform: translateY(1%); }
   }
 
-  /* Team sleigh: Santa holds the reins in one hand; the raised waving arm
-     is its own rig layer swinging from the shoulder. Clip geometry measured
-     on the big red sleigh sprite: arm spans x 42-51%, y 10-38%, shoulder
-     at ~(44%, 36%). The torso clip cuts the arm out so the layer can swing
-     without doubling the sleeve. */
   .team-sleigh { position: relative; }
   .team-sleigh .rig { position: absolute; }
-  /* Rein lines from the sleigh-front bells to the rear harness rings:
-     over the far row, under the near row, so they read as attached. */
-  .team-reins { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
-  .team-reins path { fill: none; stroke: #9a6224; stroke-width: 0.55; stroke-linecap: round; }
-  /* Arc seam (John, Dec 10): the arm/torso boundary is an arc of the
-     circle centered on the rotation pivot, so rotating the arm maps
-     the seam onto itself — the arm edge always coincides with the
-     torso edge and no background gap can open at any wave angle. */
-  .rig-teamsleigh .wave-arm {
-    clip-path: polygon(36.3% 36.0%, 36.5% 32.8%, 36.9% 29.7%, 37.6% 26.9%, 38.6% 24.4%, 39.7% 22.4%, 41.1% 20.9%, 42.5% 20.0%, 44.0% 19.7%, 45.5% 20.0%, 46.9% 20.9%, 48.3% 22.4%, 49.4% 24.4%, 50.4% 26.9%, 51.1% 29.7%, 51.5% 32.8%, 51.7% 36.0%, 49% 27%, 48% 18%, 47% 10%, 47% 4%, 36.3% 4%);
-    transform-origin: 44% 36%;
-    z-index: 3;
-  }
-  .rig-teamsleigh .torso {
-    clip-path: polygon(0% 0%, 36% 0%, 36% 36%, 36.1% 32.7%, 36.6% 29.5%, 37.3% 26.5%, 38.3% 23.9%, 39.5% 21.8%, 40.9% 20.2%, 42.4% 19.2%, 44.0% 18.9%, 45.6% 19.2%, 47.1% 20.2%, 48.5% 21.8%, 49.7% 23.9%, 50.7% 26.5%, 51.4% 29.5%, 51.9% 32.7%, 52.0% 36.0%, 49% 27%, 48% 18%, 47% 10%, 47% 4%, 54% 4%, 54% 30%, 50% 46%, 100% 46%, 100% 100%, 0% 100%);
-  }
-  /* Static overlap band along the arm's inner edge: base-arm pixels
-     that stay put while the arm layer rotates, so the seam zone
-     never shows background (the band is sleeve-toned sprite pixels,
-     identical to the arm at rest). */
-  .rig-teamsleigh .wave-band {
-    clip-path: polygon(52% 36%, 46.5% 27%, 45% 18%, 44% 12%, 47% 12%, 48% 18%, 49% 27%);
-    z-index: 2;
-  }
-  .rig-teamsleigh .wave-arm { animation: teamWave 1.1s ease-in-out infinite; }
-  @keyframes teamWave {
-    0%, 100% { transform: rotate(-10deg); }
-    50%      { transform: rotate(16deg); }
-  }
-  /* Classic lounge pose: Santa's raised hand waves as he flies by. The
-     arm layer clips the raised arm (sprite x 25-38%, y 0-33%, shoulder
-     at ~(30%, 33%)) and swings from the shoulder; the torso clip cuts
-     the arm out so the sleeve never doubles. Reduced-motion stills it
-     via the .rig-part rule below. */
-  /* Arc seam centered on the shoulder pivot (30%, 33%): rotation maps
-     the seam onto itself, so no background gap opens (see team sleigh). */
-  .rig-sleigh-wave .wave-arm {
-    clip-path: polygon(18.7% 33.0%, 18.9% 28.6%, 19.5% 24.4%, 20.6% 20.5%, 22.0% 17.1%, 23.7% 14.3%, 25.7% 12.3%, 27.8% 11.0%, 30.0% 10.6%, 32.2% 11.0%, 34.3% 12.3%, 36.3% 14.3%, 38.0% 17.1%, 39.4% 20.5%, 40.5% 24.4%, 41.1% 28.6%, 41.3% 33.0%, 40% 26%, 38.5% 18%, 37.5% 10%, 37% 0%, 18.7% 0%);
-    transform-origin: 30% 33%;
-    z-index: 3;
-    animation: sleighWave 1.1s ease-in-out infinite;
-  }
-  .rig-sleigh-wave .torso {
-    clip-path: polygon(0% 0%, 18.3% 0%, 18.3% 33%, 18.6% 28.5%, 19.2% 24.2%, 20.3% 20.2%, 21.8% 16.7%, 23.5% 13.8%, 25.5% 11.7%, 27.7% 10.3%, 30.0% 9.9%, 32.3% 10.3%, 34.5% 11.7%, 36.5% 13.8%, 38.2% 16.7%, 39.7% 20.2%, 40.8% 24.2%, 41.4% 28.5%, 41.7% 33.0%, 40% 26%, 38.5% 18%, 37.5% 10%, 37% 0%, 100% 0%, 100% 66%, 96% 66%, 90% 65%, 82.5% 64%, 75% 66%, 68% 70%, 62% 78%, 62% 100%, 0% 100%);
-  }
-  .rig-sleigh-wave .wave-band {
-    clip-path: polygon(41.7% 33%, 37% 24%, 35% 16%, 34.5% 10%, 36.5% 10%, 37.5% 16%, 38.5% 18%, 40% 26%);
-    z-index: 2;
-  }
-  @keyframes sleighWave {
-    0%, 100% { transform: rotate(-11deg); }
-    50%      { transform: rotate(13deg); }
-  }
+  .sleigh-wave { display: block; }
+  .sleigh-wave img { width: 100%; height: auto; }
+  .team-reins { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+  .team-reins path { fill: none; stroke: #794720; stroke-width: 0.32; stroke-linecap: round; }
 
-  /* Finger countdown hand wave (John, Dec 10): at counts 5 and under
-     Santa waves ONLY the hand holding the digits — his body stays
-     perfectly still in the lean. The arm layer clips the raised arm
-     (measured from the v4 sprites: right hand x 73-95%, left hand
-     x 0-24%, both merging into the torso at y~23%) and swings it
-     about the elbow along an arc seam centered on the pivot (see
-     below). Reduced-motion stills it via
-     the .rig-part rule below (and acts.js omits .waving when calm). */
-  .finger-rig .finger-arm { z-index: 3; }
-  .finger-rig .finger-arm.waving { animation: fingerWave 1s ease-in-out infinite alternate; }
-  /* Elbow-pivot wave (John, Dec 10): the arm rotates about the true
-     elbow (right sprite 300,232; left 172,268 of 400x672) and its
-     clip boundary runs well down the forearm, past the cuff, ending
-     in an arc centered on the pivot so the seam maps onto itself.
-     The static band underlays the cuff and sleeve through the whole
-     +-10 degree sweep; its sprite variant (SANTA_FINGER_BAND_SPRITES)
-     has the wrist/thumb skin inpainted as cuff, so the band fills
-     the cuff corner without ever showing a second hand. The base
-     layer is a pre-erased sprite variant (SANTA_FINGER_BASE_SPRITES;
-     count 5 keeps the pompom, hat tip, and brim tip). */
-  @keyframes fingerWave {
-    from { transform: rotate(-10deg); }
-    to   { transform: rotate(10deg); }
-  }
-  .rig-fingers-r .finger-arm {
-    clip-path: polygon(72.5% 0.0%, 100.0% 0.0%, 100.0% 34.5%, 89.5% 34.5%, 89.4% 33.8%, 89.3% 33.0%, 89.0% 32.3%, 88.6% 31.6%, 88.1% 30.9%, 87.6% 30.2%, 86.9% 29.6%, 86.1% 29.0%, 85.3% 28.4%, 84.3% 27.9%, 83.3% 27.5%, 82.2% 27.0%, 81.1% 26.7%, 80.0% 26.4%, 78.8% 26.2%, 77.5% 26.0%, 76.3% 25.9%, 75.0% 25.9%, 73.7% 25.9%, 72.5% 26.0%, 71.4% 26.2%, 72.0% 24.6%, 72.5% 20.8%, 73.2% 16.4%, 73.0% 8.9%);
-    transform-origin: 75% 34.52%;
-  }
-  .rig-fingers-r .finger-band {
-    clip-path: polygon(74.0% 13.4%, 76.0% 12.8%, 78.0% 13.1%, 80.0% 13.7%, 82.0% 14.3%, 84.0% 15.2%, 87.0% 14.9%, 90.5% 14.6%, 94.0% 15.2%, 97.0% 16.7%, 99.0% 18.8%, 100.0% 34.5%, 85.5% 34.5%, 85.5% 34.0%, 85.3% 33.4%, 85.1% 32.9%, 84.9% 32.4%, 84.5% 31.9%, 84.1% 31.4%, 83.6% 30.9%, 83.0% 30.5%, 82.4% 30.1%, 81.7% 29.7%, 81.0% 29.4%, 80.2% 29.1%, 79.4% 28.9%, 78.6% 28.7%, 77.7% 28.5%, 76.8% 28.4%, 75.9% 28.3%, 75.0% 28.3%, 74.1% 28.3%, 73.2% 28.4%, 72.4% 28.5%, 71.0% 27.1%, 70.8% 23.5%, 71.8% 19.6%, 72.8% 16.7%);
-    z-index: 2;
-  }
-  .rig-fingers-l .finger-arm {
-    clip-path: polygon(0.0% 0.0%, 28.0% 0.0%, 28.0% 7.4%, 29.0% 11.9%, 30.5% 15.6%, 32.0% 18.6%, 32.0% 21.6%, 31.5% 24.6%, 31.0% 27.1%, 32.0% 29.5%, 34.5% 31.2%, 37.5% 32.4%, 38.8% 32.1%, 37.6% 32.3%, 36.5% 32.7%, 35.5% 33.0%, 34.5% 33.4%, 33.6% 33.9%, 32.8% 34.4%, 32.0% 35.0%, 31.3% 35.5%, 30.7% 36.2%, 30.3% 36.8%, 29.9% 37.5%, 29.6% 38.2%, 29.4% 38.7%, 33.0% 37.5%, 29.5% 35.4%, 25.5% 33.0%, 21.5% 30.7%, 12.5% 28.3%, 5.0% 24.1%, 0.0% 17.9%);
-    transform-origin: 43% 39.88%;
-  }
-  .rig-fingers-l .finger-band {
-    clip-path: polygon(0.0% 20.8%, 1.2% 26.8%, 3.0% 30.1%, 10.0% 32.4%, 18.0% 34.8%, 24.5% 37.2%, 27.0% 39.0%, 33.1% 39.1%, 33.3% 38.5%, 33.5% 38.0%, 33.8% 37.6%, 34.2% 37.1%, 34.6% 36.6%, 35.1% 36.2%, 35.7% 35.8%, 36.3% 35.5%, 37.0% 35.1%, 37.7% 34.8%, 38.5% 34.6%, 39.3% 34.4%, 39.9% 34.2%, 39.5% 31.8%, 38.0% 28.3%, 37.0% 24.6%, 36.5% 19.6%, 35.0% 18.2%, 33.2% 18.8%, 31.5% 19.3%, 29.8% 19.6%, 28.0% 20.2%, 27.0% 22.0%, 26.2% 24.4%, 25.5% 26.8%, 24.5% 27.7%, 23.0% 26.8%, 21.0% 25.9%, 19.0% 25.0%, 15.5% 24.4%, 11.5% 23.5%, 7.0% 22.0%, 2.5% 20.8%);
-    z-index: 2;
+  .finger-wave { position: relative; display: block; }
+  .finger-wave img { width: 100%; height: 100%; pointer-events: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    /* Animated frames add 16 px above and to both sides of the 400 × 672 pose. */
+    .finger-wave:has(source) img {
+      position: absolute;
+      left: -4%;
+      top: calc(-100% * 16 / 672);
+      width: 108%;
+      height: calc(100% * 688 / 672);
+    }
   }
 
   /* Santa walk cycle: back leg starts behind -> lifts & passes center -> lands in front -> pushes back */

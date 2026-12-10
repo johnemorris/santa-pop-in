@@ -265,31 +265,64 @@ test("reindeer gallop: team legs run in sync, classic single deer shares the leg
   assert.match(acts, /createRiggedSprite\(url\(pose\.img\), width, "rig-sleigh", "gallop", actor\)/);
 });
 
-test("team sleigh: reins anchored bells-to-harness, trail emitter rides the runners", () => {
-  const stage = read("content/stage.js");
+test("team sleigh draws one trace per row, with a lead connection for Rudolph", () => {
+  const acts = read("content/acts.js");
+  const build = acts.slice(acts.indexOf("function addSleighWave"), acts.indexOf("// TODO: temporary preview drawer"));
+  const makeNode = (tag, props, parent) => {
+    const node = {
+      tag, ...props, children: [], style: { cssText: props?.style || "" },
+      appendChild(child) { this.children.push(child); },
+      setAttribute(name, value) { this[name] = value; },
+      addEventListener() {},
+    };
+    parent?.appendChild(node);
+    return node;
+  };
+  const ctx = vm.createContext({
+    el: makeNode, createRiggedSprite: (src, _width, rig, _motion, parent) => makeNode(rig, { src }, parent),
+    document: { createElementNS: (_ns, tag) => makeNode(tag) },
+    SANTA_TEAM_SLEIGH: "still", SANTA_TEAM_DEER: "deer", SANTA_TEAM_RUDOLPH: "rudolph",
+    url: file => file,
+  });
+  vm.runInContext(build, ctx);
+  for (const variant of ["team", "rudolph"]) {
+    const body = ctx.buildTeamSleigh(makeNode("actor"), variant, 620);
+    const [wave, reins, ...deer] = body.children;
+    assert.equal(deer.length, variant === "rudolph" ? 9 : 8);
+    assert.equal(wave.tag, "picture");
+    assert.equal(wave.children[0].srcset, "images/santa-team-sleigh-wave.webp");
+    assert.equal(wave.children[0].media, "(prefers-reduced-motion: no-preference)");
+    assert.equal(wave.children[1].src, "still");
+    assert.equal(reins.children.length, 2);
+    const [far, near] = reins.children.map(trace => trace.d);
+    assert.match(far, /^M24\.6 30\.7 C/);
+    assert.match(near, /^M24\.6 30\.7 C/);
+    assert.equal((far.match(/Q/g) || []).length, 3);
+    assert.equal((near.match(/Q/g) || []).length, variant === "rudolph" ? 4 : 3);
+    if (variant === "rudolph") {
+      const [x, y] = near.split(" ").slice(-2).map(Number);
+      assert.equal(x, 93.75);
+      assert.ok(Math.abs(y - 32.425) < 0.001);
+    }
+  }
+});
+
+test("both sleigh wave poses use packaged animated sprites", () => {
+  const manifest = JSON.parse(read("manifest.json"));
+  const resources = manifest.web_accessible_resources.flatMap(group => group.resources);
+  for (const variant of ["team", "lounge"]) {
+    const file = `images/santa-${variant}-sleigh-wave.webp`;
+    assert.ok(resources.includes(file));
+    const webp = fs.readFileSync(path.join(ROOT, file));
+    assert.equal(webp.toString("ascii", 8, 16), "WEBPVP8X");
+    assert.ok(webp[20] & 0x02);
+  }
+  assert.match(read("content/acts.js"), /sleigh-lounge\.webp", rig: true, wave: "images\/santa-lounge-sleigh-wave\.webp"/);
+});
+
+test("sleigh trail emitter rides the runners", () => {
   const acts = read("content/acts.js");
   const snow = read("content/snow.js");
-
-  // Reins are SVG paths anchored at the sleigh-front bells (24.6, 30.7),
-  // routed through the deer sprite's baked-trace convergence points
-  // (near rearLeft+0.5, 34.4; far rearLeft+3.9, 28.35) and on to both
-  // rear pairs' harness rings, so they stay collinear with the baked
-  // traces instead of leaving stub ends dangling mid-gap.
-  assert.match(acts, /team-reins/, "rein SVG is built with the team sleigh");
-  assert.match(acts, /M24\.6 30\.7 Q/, "rein paths start at the sleigh-front bells");
-  assert.match(acts, /reinPath\(rearLeft \+ 0\.5, 34\.4/, "near reins route through the baked-trace convergence");
-  assert.match(acts, /reinPath\(rearLeft \+ 3\.9, 28\.35/, "far reins route through the baked-trace convergence");
-  assert.match(acts, /rearLeft \+ 19\.25, 33\.1/, "near rein ends past the harness ring");
-  assert.match(acts, /rearLeft \+ 21\.3, 27\.2/, "far rein ends past the harness ring");
-  assert.match(stage, /\.team-reins \{[^}]*z-index: 2/, "reins layer over far row, under near row");
-
-  // Waving hand: team Santa's raised arm swings from the shoulder, and
-  // the classic lounge pose gets its own wave layer.
-  assert.match(stage, /@keyframes teamWave \{\s*0%, 100% \{ transform: rotate\(-10deg\); \}/, "team wave swings wide enough to read");
-  assert.match(acts, /sleigh-lounge\.webp", rig: true, wave: true/, "lounge pose carries the wave flag");
-  assert.match(acts, /rig-sleigh-wave/, "wave pose adds the wave rig class");
-  assert.match(stage, /\.rig-sleigh-wave \.wave-arm \{[^}]*transform-origin: 30% 33%/, "lounge arm swings from the shoulder");
-  assert.match(stage, /@keyframes sleighWave/, "lounge wave keyframes exist");
 
   // Trail: powder spawns at the analytic runner anchor (flight
   // keyframes + tilt rotation, never the live rect — the rect's
