@@ -480,6 +480,48 @@ test("multi-cloud snow shares a global cap, gusts are bounded, and clear release
   snow.clear();assert.equal(frames.size,0);
 });
 
+test("constant snow fills gradually from the top with soft flakes and opaque piles", () => {
+  let now=0, next=0; const frames=new Map(); const stops=[];
+  const drawing={setTransform(){},clearRect(){},createLinearGradient(){return {addColorStop(o,c){stops.push(c);}};},createRadialGradient(){return {addColorStop(){}};},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},stroke(){},save(){},restore(){},arc(){},rotate(){},drawImage(){}};
+  const nodes=[];
+  const node=()=>({isConnected:true,style:{},classList:{toggle(){}},getContext:()=>drawing,addEventListener(){},remove(){this.isConnected=false;}});
+  const ctx=vm.createContext({
+    window:{innerWidth:1200,innerHeight:800,devicePixelRatio:1,addEventListener(){}},document:{createElement:()=>node()},
+    Float32Array,performance:{now:()=>now},rand:(a,b)=>(a+b)/2,
+    requestAnimationFrame(fn){frames.set(++next,fn);return next;},cancelAnimationFrame(id){frames.delete(id);},setTimeout,clearTimeout,
+    el:()=>{const n=node();nodes.push(n);return n;},Ledges:{frame(){},catchFlake:()=>false,draw(){},busy:()=>false,clear(){}},
+    blowCanes(){},settings:{santaActs:{blower:false}},
+  });
+  const source=read('content/snow.js').replace('return { suspend, emit,', 'return { inspect:()=>({flakes, puffs, emitters, raf}), suspend, emit,');
+  vm.runInContext(source,ctx);const snow=vm.runInContext('Snow',ctx);
+  const advance=(n)=>{for(let i=0;i<n;i++){now+=16;const batch=[...frames.values()];frames.clear();for(const fn of batch)fn(now);}};
+  const midCount=()=>snow.inspect().flakes.filter(f=>f.y>320).length;
+
+  snow.setConstant(14, 1, 0.2);
+  advance(30); // ~0.5s in: flakes exist but only near the top
+  const early=snow.inspect().flakes;
+  assert.ok(early.length>0, "first flakes appear within a second of enabling");
+  assert.ok(early.every(f=>f.y<140), "early flakes stay in the top band — no instant full column");
+  assert.equal(midCount(), 0, "mid-screen is still bare at half a second");
+  assert.ok(early.every(f=>f.a>=0.3 && f.a<=0.45), "constant flakes render at alpha 0.3-0.45");
+
+  advance(220); // ~4s total: the front is descending but has not reached mid-screen
+  assert.equal(midCount(), 0, "mid-screen still bare at four seconds — the column is filling, not filled");
+  const totalAt4=snow.inspect().flakes.length;
+
+  advance(375); // ~10s total: the front has reached mid-screen and density grew
+  assert.ok(midCount()>0, "mid-screen density grows as the column fills");
+  assert.ok(snow.inspect().flakes.length>totalAt4, "total flake count grows over time");
+
+  // Settled snow draws fully opaque: seed a pile, run a frame, and check
+  // the pile gradient stops the canvas actually received.
+  stops.length=0;
+  snow.seed(); advance(2);
+  assert.ok(stops.includes("#ffffff") && stops.includes("#e2eaf5"), "pile gradient uses opaque stops");
+  assert.ok(!stops.some(c=>/rgba\(255,255,255,\.95\)|rgba\(226,234,245,\.92\)/.test(c)), "no translucent pile stops reach the canvas");
+  snow.setConstant(0); snow.clear();
+});
+
 test("gust scheduling tracks frequency and cancels pending powder and detached tree animations", () => {
   let now=1000,id=0, enabled=true, powder=0;const timers=new Map(), animations=[];
   class Node {
