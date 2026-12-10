@@ -685,34 +685,37 @@ const Snow = (() => {
   return { suspend, emit, setConstant, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, trail, drop, gust, evaporate, setHover, redraw, wake };
 })();
 
-// ---------------------------------------------------------- constant-snow bar
-// A narrow icy strip on the right edge of the viewport, shown only while
-// constant snow is on. The bar stays faintly visible at rest so it can be
-// found without hunting (it pulses once when it first appears); hover
-// widens it to a scrollbar-like ~14px with a pill thumb so it's easy to
-// grab. Pressing the bar adjusts at once — the level jumps to the
-// pointer and sliding follows it, at rest size too; the grip caps at
-// either end drag the bar itself up or down the edge. Double-click
-// turns constant snow (and the bar) off. Only the strip itself takes
-// pointer events, so the page underneath stays clickable.
-const SnowBar = (() => {
-  const TRACK_H = 120; // compact segment; matches .snowbar height in stage.js
-  let bar = null, thumb = null, fill = null;
-  let drag = null;
+// ------------------------------------------------------- constant-snow icon
+// A small icy-blue snowflake at the page's top-right corner, shown only
+// while constant snow is on (the old right-edge slider bar fought the
+// page scrollbar, John, Dec 10). Hovering gives the flake a soft icy
+// glow; clicking it drops a slider panel down — drag the thumb or click
+// the track to set how hard it snows — and moving away collapses the
+// panel back to the flake. Double-click turns constant snow off. Only
+// the flake and the open panel take pointer events, so the page
+// underneath stays clickable, and the control ghosts like the other
+// decorations when a focused textbox sits under it.
+const SnowControl = (() => {
+  const TRACK_H = 120; // slider track height; matches .snowctl-track in stage.js
+  const CLOSE_MS = 400; // grace before the panel collapses after the pointer leaves
+  const CLICK_MS = 230; // lets a double-click (turn off) beat the click (open/close)
+  const FLAKE_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="#38bdf8" stroke-width="1.7" stroke-linecap="round"><path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17"/><path d="M12 2 9.8 4.6M12 2l2.2 2.6M12 22l-2.2-2.6M12 22l2.2-2.6M3.3 7l3.4.4M3.3 7l.7 3.3M20.7 17l-3.4-.4M20.7 17l-.7-3.3M20.7 7l-3.4.4M20.7 7l-.7 3.3M3.3 17l3.4-.4M3.3 17l.7-3.3"/></g><circle cx="12" cy="12" r="1.6" fill="#e0f2fe" stroke="#0284c7" stroke-width=".8"/></svg>`;
+  let wrap = null, icon = null, track = null, thumb = null, fill = null;
+  let open = false, drag = null, closeTimer = null, clickTimer = null, ctl = null, ghostRaf = 0;
 
   const save = (values) => { try { globalThis.chrome?.storage?.sync?.set(values); } catch {} };
 
   function paint() {
-    if (!bar) return;
+    if (!wrap) return;
     const level = santaSnowClamp01(settings.santaSnowLevel, SANTA_DEFAULTS.santaSnowLevel);
     thumb.style.bottom = `${(level * 100).toFixed(1)}%`;
     fill.style.height = `${(level * 100).toFixed(1)}%`;
-    bar.style.top = `${(santaSnowClamp01(settings.santaSnowBarY, SANTA_DEFAULTS.santaSnowBarY) * 100).toFixed(2)}%`;
-    bar.setAttribute("aria-valuenow", String(Math.round(level * 100)));
+    track.setAttribute("aria-valuenow", String(Math.round(level * 100)));
+    icon.setAttribute("aria-expanded", String(open));
   }
 
   function levelAt(clientY) {
-    const r = bar.getBoundingClientRect();
+    const r = track.getBoundingClientRect();
     return santaSnowLevelFromPoint(clientY, r.top, r.height || TRACK_H);
   }
 
@@ -720,96 +723,131 @@ const SnowBar = (() => {
     settings.santaSnowLevel = level;
     const { rate, vyScale, depositScale } = santaSnowRate(level);
     // Constant snow is decoupled from the appearance/ownership system:
-    // the bar only exists while it is on, so the new rate applies at once.
+    // the control only exists while it is on, so the new rate applies at once.
     Snow.setConstant(rate, vyScale, depositScale);
     paint();
   }
 
-  function build() {
-    bar = el("div", {
-      className: "snowbar",
-      title: "Constant snow — drag to adjust, drag the end grips to move the bar, double-click to turn off",
-      role: "slider", "aria-label": "Constant snow intensity",
-      "aria-valuemin": "0", "aria-valuemax": "100", tabindex: "0",
-    });
-    el("div", { className: "snowbar-grip top", title: "Drag to move the slider" }, bar);
-    const track = el("div", { className: "snowbar-track" }, bar);
-    fill = el("div", { className: "snowbar-fill" }, track);
-    thumb = el("div", { className: "snowbar-thumb" }, track);
-    el("div", { className: "snowbar-grip bottom", title: "Drag to move the slider" }, bar);
-    bar.addEventListener("pointerdown", onDown);
-    bar.addEventListener("pointermove", onMove);
-    bar.addEventListener("pointerup", onUp);
-    bar.addEventListener("pointercancel", onUp);
-    bar.addEventListener("dblclick", onDoubleClick);
-    bar.addEventListener("keydown", onKey);
-    // A brief bright pulse when the bar first appears, so the eye catches
-    // where the new control lives; it settles to the faint rest state.
-    bar.classList.add("intro");
-    bar.addEventListener("animationend", () => bar.classList.remove("intro"), { once: true });
+  function setOpen(next, focusTrack = false) {
+    open = Boolean(next);
+    wrap.classList.toggle("open", open);
     paint();
+    if (open && focusTrack) track.focus();
+    checkGhost();
   }
 
-  function onDown(e) {
-    e.preventDefault();
-    bar.setPointerCapture?.(e.pointerId);
-    // The end grips move the bar; anywhere else adjusts at once — press
-    // and slide works at the slim resting size, no hold needed.
-    const grip = e.target?.classList?.contains("snowbar-grip");
-    drag = {
-      id: e.pointerId, startY: e.clientY,
-      mode: grip ? "move" : "adjust", moved: false,
+  function cancelClose() { clearTimeout(closeTimer); closeTimer = null; }
+  function scheduleClose() {
+    cancelClose();
+    closeTimer = setTimeout(() => { closeTimer = null; if (open && !drag) setOpen(false); }, CLOSE_MS);
+  }
+
+  // Textbox protection: a focused text field under the control ghosts it
+  // (and an open panel closes) so typing is never covered or blocked.
+  function checkGhost() {
+    ghostRaf = 0;
+    if (!wrap) return;
+    const edRect = santaFocusedEditable()?.getBoundingClientRect?.() || null;
+    if (edRect && open && !drag && santaRectsIntersect(edRect, wrap.getBoundingClientRect())) setOpen(false);
+    const over = Boolean(edRect) && santaRectsIntersect(edRect, icon.getBoundingClientRect());
+    wrap.classList.toggle("ghost", over && !drag);
+  }
+  function queueGhost() { if (wrap && !ghostRaf) ghostRaf = requestAnimationFrame(checkGhost); }
+
+  function build() {
+    ctl = new AbortController();
+    const { signal } = ctl;
+    wrap = el("div", { className: "snowctl" });
+    icon = el("button", {
+      className: "snowctl-icon", type: "button",
+      title: "Constant snow — click to adjust, double-click to turn off",
+    }, wrap);
+    icon.setAttribute("aria-label", "Constant snow intensity controls");
+    icon.setAttribute("aria-haspopup", "true");
+    icon.setAttribute("aria-expanded", "false");
+    icon.innerHTML = FLAKE_SVG;
+    const panel = el("div", { className: "snowctl-panel" }, wrap);
+    track = el("div", { className: "snowctl-track", tabindex: "0" }, panel);
+    track.setAttribute("role", "slider");
+    track.setAttribute("aria-label", "Constant snow intensity");
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    track.setAttribute("aria-orientation", "vertical");
+    fill = el("div", { className: "snowctl-fill" }, track);
+    thumb = el("div", { className: "snowctl-thumb" }, track);
+
+    wrap.addEventListener("mouseenter", cancelClose, { signal });
+    wrap.addEventListener("mouseleave", () => { if (open) scheduleClose(); }, { signal });
+    icon.addEventListener("click", (e) => {
+      // Keyboard clicks (detail 0) toggle at once; pointer clicks wait a
+      // beat so a double-click can turn snow off instead of toggling twice.
+      if (e.detail === 0) { setOpen(!open, !open); return; }
+      clearTimeout(clickTimer);
+      clickTimer = setTimeout(() => { clickTimer = null; setOpen(!open); }, CLICK_MS);
+    }, { signal });
+    icon.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      clearTimeout(clickTimer); clickTimer = null;
+      settings.santaConstantSnow = false;
+      Snow.setConstant(0);
+      sync(false);
+      save({ santaConstantSnow: false }); // popup toggle follows via storage
+    }, { signal });
+    track.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      track.setPointerCapture?.(e.pointerId);
+      drag = { id: e.pointerId };
+      cancelClose();
+      applyLevel(levelAt(e.clientY)); // click on the track jumps to the pointer
+    }, { signal });
+    track.addEventListener("pointermove", (e) => {
+      if (drag && e.pointerId === drag.id) applyLevel(levelAt(e.clientY));
+    }, { signal });
+    const endDrag = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag = null;
+      save({ santaSnowLevel: settings.santaSnowLevel });
+      if (open && !wrap.matches(":hover")) scheduleClose();
+      checkGhost();
     };
-    bar.classList.add("active");
-    if (drag.mode === "adjust") {
-      bar.classList.add("adjusting");
-      applyLevel(levelAt(e.clientY)); // jump to the pointer, scrollbar-style
-    }
-  }
-
-  function onMove(e) {
-    if (!drag || e.pointerId !== drag.id) return;
-    if (Math.abs(e.clientY - drag.startY) > 2) drag.moved = true;
-    if (drag.mode === "adjust") {
-      applyLevel(levelAt(e.clientY));
-    } else {
-      settings.santaSnowBarY = santaSnowBarYFromDrag(e.clientY, window.innerHeight);
-      paint();
-    }
-  }
-
-  function onUp(e) {
-    if (!drag || e.pointerId !== drag.id) return;
-    bar.classList.remove("active", "adjusting");
-    if (drag.mode === "adjust") save({ santaSnowLevel: settings.santaSnowLevel });
-    if (drag.mode === "move" && drag.moved) save({ santaSnowBarY: settings.santaSnowBarY });
-    drag = null;
-  }
-
-  function onDoubleClick(e) {
-    e.preventDefault();
-    settings.santaConstantSnow = false;
-    Snow.setConstant(0);
-    sync(false);
-    save({ santaConstantSnow: false }); // popup toggle follows via storage
-  }
-
-  function onKey(e) {
-    const step = e.key === "ArrowUp" ? 0.05 : e.key === "ArrowDown" ? -0.05 : 0;
-    if (!step) return;
-    e.preventDefault();
-    applyLevel(santaSnowClamp01(settings.santaSnowLevel + step, SANTA_DEFAULTS.santaSnowLevel));
-    save({ santaSnowLevel: settings.santaSnowLevel });
+    track.addEventListener("pointerup", endDrag, { signal });
+    track.addEventListener("pointercancel", endDrag, { signal });
+    wrap.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && open) { e.preventDefault(); setOpen(false); icon.focus(); return; }
+      if (!open) return;
+      const step = e.key === "ArrowUp" || e.key === "ArrowRight" ? 0.05
+        : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -0.05
+        : e.key === "PageUp" ? 0.2 : e.key === "PageDown" ? -0.2 : 0;
+      const target = e.key === "Home" ? 0 : e.key === "End" ? 1 : null;
+      if (!step && target === null) return;
+      e.preventDefault();
+      applyLevel(target !== null ? target : santaSnowClamp01(settings.santaSnowLevel + step, SANTA_DEFAULTS.santaSnowLevel));
+      save({ santaSnowLevel: settings.santaSnowLevel });
+    }, { signal });
+    document.addEventListener("focusin", queueGhost, { signal, capture: true });
+    document.addEventListener("focusout", queueGhost, { signal, capture: true });
+    document.addEventListener("scroll", queueGhost, { signal, capture: true, passive: true });
+    window.addEventListener("resize", queueGhost, { signal });
+    // A brief bright pulse when the flake first appears, so the eye
+    // catches where the new control lives; it settles to the rest state.
+    wrap.classList.add("intro");
+    wrap.addEventListener("animationend", () => wrap?.classList.remove("intro"), { signal, once: true });
+    paint();
+    checkGhost();
   }
 
   function sync(on) {
     if (on) {
-      if (!bar || !bar.isConnected) build();
+      if (!wrap || !wrap.isConnected) build();
       paint();
-    } else if (bar) {
-      bar.remove();
-      bar = thumb = fill = null;
-      drag = null;
+      checkGhost();
+    } else if (wrap) {
+      clearTimeout(closeTimer); clearTimeout(clickTimer);
+      if (ghostRaf) cancelAnimationFrame(ghostRaf);
+      ctl?.abort();
+      wrap.remove();
+      wrap = icon = track = thumb = fill = null;
+      open = false; drag = null; closeTimer = clickTimer = ctl = null; ghostRaf = 0;
     }
   }
 

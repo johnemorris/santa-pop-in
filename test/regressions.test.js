@@ -62,7 +62,7 @@ function scheduler() {
     document: { visibilityState: "visible", fullscreenElement: null, hasFocus: () => true, addEventListener() {} },
     FREQ_MINUTES: { 3: [3, 6] }, ACT_WEIGHTS: { walk: 1 }, rand: (a) => a,
     isActiveHere() { return ctx.enabled; }, isSitePaused: () => false, enabled: true,
-    Decor: { render() {}, clear() {}, activity() {} }, Sound: { stop() {} }, Snow: { clear() {}, suspend() {}, setConstant() {}, evaporate() {} }, SnowBar: { sync() {} }, activeCanes: [],
+    Decor: { render() {}, clear() {}, activity() {} }, Sound: { stop() {} }, Snow: { clear() {}, suspend() {}, setConstant() {}, evaporate() {} }, SnowControl: { sync() {} }, activeCanes: [],
     ACTS: { walk: async () => { starts++; } },
     chrome: {
       runtime: { id: "test-extension", sendMessage(m, cb) { if (m.type === "santa-may-show") approval = cb; else cb({ok:true,active:true,revision:1,due:Date.now()+180000}); }, onMessage: { addListener() {} } },
@@ -522,6 +522,138 @@ test("constant snow fills gradually from the top with soft flakes and opaque pil
   snow.setConstant(0); snow.clear();
 });
 
+test("snowflake control: icon opens the slider, drag adjusts, leave collapses, double-click turns snow off", () => {
+  const timers = new Map(); let timerSeq = 0;
+  const flushTimers = () => { const fns = [...timers.values()]; timers.clear(); for (const fn of fns) fn(); };
+  let rafSeq = 0; const rafs = new Map();
+  const flushRaf = () => { const fns = [...rafs.values()]; rafs.clear(); for (const fn of fns) fn(0); };
+  const saved = [];
+  const docListeners = new Map(), winListeners = new Map();
+  const addTo = (map) => (ev, fn, opts) => {
+    if (!map.has(ev)) map.set(ev, new Set());
+    const rec = { fn }; map.get(ev).add(rec);
+    opts?.signal?.addEventListener("abort", () => map.get(ev).delete(rec), { once: true });
+  };
+  const emit = (map, ev) => { for (const { fn } of [...(map.get(ev) || [])]) fn({}); };
+  const drawing = { setTransform() {}, clearRect() {}, createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }), beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {}, stroke() {}, save() {}, restore() {}, arc() {}, rotate() {}, drawImage() {} };
+  const created = [];
+  class Node {
+    constructor(tag) {
+      this.tagName = String(tag).toUpperCase(); this.children = []; this.parent = null;
+      this.style = {}; this.attrs = {}; this.listeners = new Map(); this.isConnected = true;
+      this._classes = new Set(); this.hover = false; this.innerHTML = "";
+      this.classList = {
+        add: (...cs) => cs.forEach((c) => this._classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => this._classes.delete(c)),
+        toggle: (c, f) => { const on = f === undefined ? !this._classes.has(c) : Boolean(f); on ? this._classes.add(c) : this._classes.delete(c); return on; },
+        contains: (c) => this._classes.has(c),
+      };
+    }
+    set className(v) { this._classes = new Set(String(v).split(/\s+/).filter(Boolean)); }
+    get className() { return [...this._classes].join(" "); }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k] ?? null; }
+    addEventListener(ev, fn, opts) {
+      if (!this.listeners.has(ev)) this.listeners.set(ev, new Set());
+      const rec = { fn }; this.listeners.get(ev).add(rec);
+      opts?.signal?.addEventListener("abort", () => this.listeners.get(ev).delete(rec), { once: true });
+    }
+    dispatch(ev, data = {}) { for (const { fn } of [...(this.listeners.get(ev) || [])]) fn({ type: ev, preventDefault() {}, stopPropagation() {}, ...data }); }
+    getBoundingClientRect() {
+      if (this._classes.has("snowctl-track")) return { left: 1240, right: 1262, top: 100, bottom: 220, width: 22, height: 120 };
+      if (this._classes.has("snowctl-icon")) return { left: 1224, right: 1258, top: 12, bottom: 46, width: 34, height: 34 };
+      if (this._classes.has("snowctl")) return { left: 1224, right: 1258, top: 12, bottom: this._classes.has("open") ? 230 : 46, width: 34, height: this._classes.has("open") ? 218 : 34 };
+      return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
+    }
+    matches(sel) { return sel === ":hover" ? this.hover : false; }
+    focus() { this.focused = true; }
+    setPointerCapture() {}
+    getContext() { return drawing; }
+    remove() { this.isConnected = false; if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); }
+  }
+  const documentStub = { createElement: (t) => new Node(t), addEventListener: addTo(docListeners), activeElement: null };
+  const ctx = vm.createContext({
+    AbortController, Float32Array, performance: { now: () => 0 },
+    setTimeout: (fn) => { timers.set(++timerSeq, fn); return timerSeq; },
+    clearTimeout: (id) => timers.delete(id),
+    requestAnimationFrame: (fn) => { rafs.set(++rafSeq, fn); return rafSeq; },
+    cancelAnimationFrame: (id) => rafs.delete(id),
+    window: { innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1, addEventListener: addTo(winListeners) },
+    document: documentStub,
+    rand: (a, b) => (a + b) / 2,
+    el: (tag, props = {}, parent) => { const n = new Node(tag); Object.assign(n, props); n.parent = parent || null; parent?.children.push(n); created.push(n); return n; },
+    Ledges: { frame() {}, catchFlake: () => false, draw() {}, busy: () => false, clear() {} },
+    blowCanes() {}, layer: null,
+    settings: { santaConstantSnow: true, santaSnowLevel: 0.12, santaActs: { blower: false } },
+    chrome: { storage: { sync: { set: (v) => saved.push(v) } } },
+  });
+  vm.runInContext(read("settings.js") + "\n" + read("content/snow.js"), ctx);
+  const control = vm.runInContext("SnowControl", ctx);
+  const byClass = (c) => created.find((n) => n._classes.has(c));
+
+  // Snow on: the snowflake appears top-right, panel closed.
+  control.sync(true);
+  const wrap = byClass("snowctl"), icon = byClass("snowctl-icon"), track = byClass("snowctl-track");
+  assert.ok(wrap && icon && track, "snowflake icon and slider panel are built");
+  assert.match(icon.innerHTML, /#38bdf8/, "the snowflake is icy blue");
+  assert.equal(wrap.classList.contains("open"), false, "panel starts collapsed to the flake");
+  assert.equal(icon.getAttribute("aria-expanded"), "false");
+
+  // Pointer click opens after the double-click grace beat.
+  icon.dispatch("click", { detail: 1 });
+  assert.equal(wrap.classList.contains("open"), false, "click waits out the double-click beat");
+  flushTimers();
+  assert.equal(wrap.classList.contains("open"), true, "click opens the slider panel");
+  assert.equal(icon.getAttribute("aria-expanded"), "true");
+
+  // Dragging the track adjusts live and saves on release.
+  track.dispatch("pointerdown", { pointerId: 1, clientY: 130 });
+  assert.equal(ctx.settings.santaSnowLevel, 0.75, "track click jumps to the pointer");
+  track.dispatch("pointermove", { pointerId: 1, clientY: 190 });
+  assert.equal(ctx.settings.santaSnowLevel, 0.25, "dragging follows the pointer");
+  track.dispatch("pointerup", { pointerId: 1 });
+  assert.equal(saved.at(-1).santaSnowLevel, 0.25, "release saves the level");
+
+  // Moving away collapses after the grace delay; re-entering cancels it.
+  wrap.dispatch("mouseleave");
+  flushTimers();
+  assert.equal(wrap.classList.contains("open"), false, "moving away collapses back to the flake");
+  icon.dispatch("click", { detail: 0 });
+  assert.equal(wrap.classList.contains("open"), true, "keyboard click opens at once");
+  wrap.dispatch("mouseleave");
+  wrap.dispatch("mouseenter");
+  flushTimers();
+  assert.equal(wrap.classList.contains("open"), true, "re-entering before the grace delay keeps the panel open");
+
+  // Arrows adjust while open; Escape closes.
+  wrap.dispatch("keydown", { key: "ArrowUp" });
+  assert.ok(Math.abs(ctx.settings.santaSnowLevel - 0.3) < 1e-9, "ArrowUp raises the level");
+  wrap.dispatch("keydown", { key: "Escape" });
+  assert.equal(wrap.classList.contains("open"), false, "Escape collapses the panel");
+
+  // A focused textbox under the flake ghosts the control; blur restores it.
+  documentStub.activeElement = { tagName: "INPUT", type: "text", getBoundingClientRect: () => ({ left: 1100, right: 1270, top: 8, bottom: 40 }) };
+  emit(docListeners, "focusin"); flushRaf();
+  assert.equal(wrap.classList.contains("ghost"), true, "focused textbox under the flake ghosts it");
+  documentStub.activeElement = null;
+  emit(docListeners, "focusout"); flushRaf();
+  assert.equal(wrap.classList.contains("ghost"), false, "blur restores the flake");
+
+  // Double-click turns constant snow off and removes the control.
+  icon.dispatch("dblclick");
+  assert.equal(ctx.settings.santaConstantSnow, false, "double-click turns snow off");
+  assert.equal(saved.at(-1).santaConstantSnow, false, "double-click syncs the popup toggle off");
+  assert.equal(wrap.isConnected, false, "snow off removes the icon entirely");
+
+  // Turning snow back on rebuilds the flake; sync off removes it again.
+  ctx.settings.santaConstantSnow = true;
+  control.sync(true);
+  const rebuilt = created.filter((n) => n._classes.has("snowctl")).at(-1);
+  assert.ok(rebuilt.isConnected, "snow on brings the flake back");
+  control.sync(false);
+  assert.equal(rebuilt.isConnected, false, "snow off leaves no icon");
+});
+
 test("gust scheduling tracks frequency and cancels pending powder and detached tree animations", () => {
   let now=1000,id=0, enabled=true, powder=0;const timers=new Map(), animations=[];
   class Node {
@@ -610,7 +742,7 @@ test("invalidated extension context cleans up safely without breaking disable/re
     },
     Sound: { stop() {} },
     Snow: { clear() { snowClears++; }, suspend() {}, setConstant() {}, evaporate() {} },
-    SnowBar: { sync() {} },
+    SnowControl: { sync() {} },
     Decor: { render() { decorRenders++; }, clear() {}, activity() {} },
     host: { remove() { hostRemoved = true; } }, root: null, layer: null,
     ACTS: {}, activeCanes: new Set(), blowerCtl: null,
@@ -656,7 +788,7 @@ test("invalidated extension context cleans up safely without breaking disable/re
   assert.ok(snowClears >= 2);
 });
 
-test("constant snow toggle shows the bar and starts flakes at once; off removes both", () => {
+test("constant snow toggle shows the snowflake icon and starts flakes at once; off removes both", () => {
   const winListeners = new Map(), docListeners = new Map();
   const addTo = (map) => (ev, fn, opts) => {
     if (!map.has(ev)) map.set(ev, new Set());
@@ -684,7 +816,7 @@ test("constant snow toggle shows the bar and starts flakes at once; off removes 
     },
     Sound: { stop() {} },
     Snow: { clear() {}, suspend() {}, setConstant(rate) { constantRates.push(rate); }, evaporate() { evaporations++; } },
-    SnowBar: { sync(on) { barSyncs.push(on); } },
+    SnowControl: { sync(on) { barSyncs.push(on); } },
     Decor: { render() {}, clear() {}, activity() {} },
     host: { remove() {} }, root: null, layer: null,
     ACTS: {}, activeCanes: new Set(), blowerCtl: null,
@@ -705,13 +837,13 @@ test("constant snow toggle shows the bar and starts flakes at once; off removes 
   // Page load with the toggle already on, and no ownership grant yet:
   // constant snow is decoupled from the appearance system, so the bar and
   // flakes start at load — no appearance clock, cloud act, or mayShow.
-  assert.equal(barSyncs.at(-1), true, "bar shows on page load when constant snow is on");
+  assert.equal(barSyncs.at(-1), true, "snowflake icon shows on page load when constant snow is on");
   assert.equal(constantRates.at(-1), 4, "flakes start on page load at the gentle default rate");
 
   // Toggle OFF: bar and snow go away immediately.
   syncData = { santaEnabled: true, santaConstantSnow: false };
   storageChanged({ santaConstantSnow: { newValue: false } }, "sync");
-  assert.equal(barSyncs.at(-1), false, "disabling removes the bar");
+  assert.equal(barSyncs.at(-1), false, "disabling removes the snowflake icon");
   assert.equal(constantRates.at(-1), 0, "disabling stops the snow");
   assert.ok(evaporations > 0, "disabling evaporates falling flakes at once");
 
@@ -719,18 +851,18 @@ test("constant snow toggle shows the bar and starts flakes at once; off removes 
   // the current page with no reload or appearance wait.
   syncData = { santaEnabled: true, santaConstantSnow: true };
   storageChanged({ santaConstantSnow: { newValue: true } }, "sync");
-  assert.equal(barSyncs.at(-1), true, "enabling shows the slider bar immediately");
+  assert.equal(barSyncs.at(-1), true, "enabling shows the snowflake icon immediately");
   assert.equal(constantRates.at(-1), 4, "enabling starts flakes at the gentle default rate");
 
   // Ownership changes (another window takes/releases the animation) never
   // gate constant snow: it is a persistent visual like the decorations.
   activeReply = true;
   emit(winListeners, "focus");
-  assert.equal(barSyncs.at(-1), true, "bar stays after the ownership grant");
+  assert.equal(barSyncs.at(-1), true, "icon stays after the ownership grant");
   assert.equal(constantRates.at(-1), 4, "snow keeps falling after the ownership grant");
   activeReply = false;
   emit(winListeners, "focus");
-  assert.equal(barSyncs.at(-1), true, "bar stays after ownership loss");
+  assert.equal(barSyncs.at(-1), true, "icon stays after ownership loss");
   assert.equal(constantRates.at(-1), 4, "snow keeps falling after ownership loss");
 });
 
@@ -817,7 +949,7 @@ function stageHarness() {
     FREQ_MINUTES: { 3: [3, 6] }, ACT_WEIGHTS: { walk: 1 }, rand: (a) => a,
     isActiveHere() { return ctx.enabled; }, isSitePaused: () => false, enabled: true,
     Decor: { render() {}, clear() {}, activity() {} }, Sound: { stop() {} },
-    Snow: { clear() {}, suspend() {}, setConstant() {}, evaporate() {} }, SnowBar: { sync() {} }, activeCanes: [],
+    Snow: { clear() {}, suspend() {}, setConstant() {}, evaporate() {} }, SnowControl: { sync() {} }, activeCanes: [],
     ACTS: { walk: mkAct("walk"), peek: mkAct("peek"), fingers: mkAct("fingers"), advent: mkAct("advent"), sleigh: mkAct("sleigh"), cloud: async () => {} },
     chrome: {
       runtime: { id: "test-extension", sendMessage(m, cb) { sent.push(m); if (m.type === "santa-may-show") approval = cb; else cb({ ok: true, active: true, revision: 1, due: Date.now() + 180000 }); }, onMessage: { addListener() {} } },

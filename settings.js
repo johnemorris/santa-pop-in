@@ -6,7 +6,6 @@ const SANTA_DEFAULTS = {
   santaSound: false,
   santaConstantSnow: false, // gentle snow falling all the time, no clouds
   santaSnowLevel: 0.12, // in-page slider position 0..1; low end = gentle flurries
-  santaSnowBarY: 0.5, // slider bar center, as a share of viewport height
   santaPausedSites: [],
   santaSnoozeUntil: 0,
   santaCanesCaught: 0,
@@ -100,11 +99,6 @@ function santaFocusedEditable(doc) {
   return santaIsEditableEl(el) ? el : null;
 }
 
-function santaSnowBarYFromDrag(yPx, viewportH) {
-  if (!(viewportH > 0)) return SANTA_DEFAULTS.santaSnowBarY;
-  return Math.min(0.92, Math.max(0.08, yPx / viewportH));
-}
-
 const SANTA_SIZE_TEXT = {
   1: "Small",
   2: "Normal",
@@ -130,7 +124,9 @@ function mergeSantaSettings(data = {}) {
     if (typeof merged[key] !== "boolean") merged[key] = SANTA_DEFAULTS[key];
   }
   merged.santaSnowLevel = santaSnowClamp01(merged.santaSnowLevel, SANTA_DEFAULTS.santaSnowLevel);
-  merged.santaSnowBarY = santaSnowClamp01(merged.santaSnowBarY, SANTA_DEFAULTS.santaSnowBarY);
+  // The right-edge slider bar is gone (a snowflake icon at the top-right
+  // opens the slider now); drop its saved position so it never resurrects.
+  delete merged.santaSnowBarY;
   for (const [key, max] of [["santaFreq", 5], ["santaSize", 3]]) {
     if (!Number.isInteger(merged[key]) || merged[key] < 1 || merged[key] > max) merged[key] = SANTA_DEFAULTS[key];
   }

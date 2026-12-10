@@ -218,7 +218,7 @@ function applyActivity(state) {
 // and every ownership change re-syncs the emitter.
 function syncConstantSnow() {
   const on = settings.santaConstantSnow && isActiveHere() && document.visibilityState === "visible" && !document.fullscreenElement && !reducedMotion?.matches;
-  SnowBar.sync(on);
+  SnowControl.sync(on);
   if (on) {
     const { rate, vyScale, depositScale } = santaSnowRate(settings.santaSnowLevel);
     Snow.setConstant(rate, vyScale, depositScale);
@@ -315,7 +315,7 @@ function stopTransient() {
     if (!a.effect?.target?.closest?.(".decor, .advent-tree")) a.cancel();
   });
   for (const node of [...(layer?.children || [])]) {
-    if (!node.matches?.(".decor, .advent-tree, .advent-pile, .advent-today, .advent-present, canvas.snow, .pilehit, .snowbar")) node.remove();
+    if (!node.matches?.(".decor, .advent-tree, .advent-pile, .advent-today, .advent-present, canvas.snow, .pilehit, .snowctl")) node.remove();
   }
   layer?.classList.add("suspended");
 }

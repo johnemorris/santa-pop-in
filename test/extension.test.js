@@ -48,13 +48,14 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   // Constant snow: opt-in toggle, slider parked at the gentle low end by default.
   assert.equal(merged.santaConstantSnow, false);
   assert.equal(merged.santaSnowLevel, 0.12);
-  assert.equal(merged.santaSnowBarY, 0.5);
+  assert.equal("santaSnowBarY" in merged, false, "the retired slider-bar position is dropped");
   assert.equal(ctx.mergeSantaSettings({ santaConstantSnow: true }).santaConstantSnow, true);
   assert.equal(ctx.mergeSantaSettings({ santaConstantSnow: "yes" }).santaConstantSnow, false);
   assert.equal(ctx.mergeSantaSettings({ santaSnowLevel: 7 }).santaSnowLevel, 1);
   assert.equal(ctx.mergeSantaSettings({ santaSnowLevel: -2 }).santaSnowLevel, 0);
   assert.equal(ctx.mergeSantaSettings({ santaSnowLevel: "deep" }).santaSnowLevel, 0.12);
-  assert.equal(ctx.mergeSantaSettings({ santaSnowBarY: 2 }).santaSnowBarY, 1);
+  assert.equal("santaSnowBarY" in ctx.mergeSantaSettings({ santaSnowBarY: 0.8 }), false, "a stale saved bar position never resurrects");
+  assert.equal(ctx.santaSnowBarYFromDrag, undefined, "bar-position drag math is retired");
 
   // Slider mapping: the default level is a sparse slow flurry; the top is
   // about twice a single cloud's drop rate; bad levels fall back to gentle.
@@ -71,14 +72,10 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.ok(Math.abs(ctx.santaSnowRate(0.5).depositScale - 0.15) < 1e-9);
   assert.ok(Math.abs(ctx.santaSnowRate(0.12).depositScale - 0.112) < 1e-9);
 
-  // Drag math: up raises the level, a full track of drag sweeps the range,
-  // and the bar position clamps inside the viewport.
+  // Drag math: up raises the level; a full track of drag sweeps the range.
   assert.equal(ctx.santaSnowLevelFromDrag(0.12, -60, 120), 0.62);
   assert.equal(ctx.santaSnowLevelFromDrag(0.12, 60, 120), 0);
   assert.equal(ctx.santaSnowLevelFromDrag(0.5, -120, 120), 1);
-  assert.equal(ctx.santaSnowBarYFromDrag(400, 800), 0.5);
-  assert.equal(ctx.santaSnowBarYFromDrag(0, 800), 0.08);
-  assert.equal(ctx.santaSnowBarYFromDrag(800, 800), 0.92);
   // Absolute slider position: top of the track is full intensity.
   assert.equal(ctx.santaSnowLevelFromPoint(100, 100, 120), 1);
   assert.equal(ctx.santaSnowLevelFromPoint(220, 100, 120), 0);
@@ -97,30 +94,48 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.doesNotMatch(snowSrc, /prepopulateConstant/, "no full-column pre-population remains");
   assert.doesNotMatch(snowSrc, /makeFlake\(constantEm, rand\(0, W\), rand\(0, H\)\)/, "seeded flakes never span the full viewport height");
 
-  // The slider bar must be findable at rest: a visible track and thumb,
-  // not a 28%-alpha strip with a hidden thumb that reads as "no slider".
+  // The constant-snow control is a snowflake icon at the top-right
+  // corner, clear of the page scrollbar (the right-edge bar fought it).
   const stageSrc = read("content/stage.js");
-  const thumbRule = stageSrc.match(/\.snowbar-thumb \{[^}]+\}/)?.[0] || "";
-  assert.match(thumbRule, /opacity: \.75/, "slider thumb is faintly visible at rest");
-  assert.doesNotMatch(thumbRule, /opacity: 0[; }]/, "slider thumb is never fully hidden at rest");
-  assert.match(stageSrc, /\.snowbar-track \{[^}]*rgba\(125,211,252,\.5\)/, "slider track is visible at rest");
-  assert.match(stageSrc, /\.snowbar\.intro \{ animation: snowbarIntro/, "bar pulses once when it first appears");
+  const settingsSrc = read("settings.js");
+  assert.match(stageSrc, /\.snowctl \{[^}]*top: 12px; right: 22px/, "snowflake sits top-right, offset from the scrollbar");
+  assert.match(stageSrc, /\.snowctl-icon svg \{ width: 24px; height: 24px/, "snowflake icon is ~24px");
+  assert.match(stageSrc, /\.snowctl:hover \.snowctl-icon[^{]*\{[^}]*drop-shadow\(0 0 8px rgba\(56,189,248/, "hover gives the flake an icy glow");
+  assert.match(stageSrc, /\.snowctl:hover \.snowctl-icon svg[^{]*\{ opacity: \.78/, "hover turns the flake translucent");
+  assert.match(stageSrc, /\.snowctl-panel \{[^}]*display: none/, "slider panel hidden until opened");
+  assert.match(stageSrc, /\.snowctl\.open \.snowctl-panel \{ display: flex/, "clicking the flake opens the panel");
+  assert.match(stageSrc, /\.snowctl-track \{[^}]*height: 120px/, "panel slider track is 120px");
+  assert.match(stageSrc, /\.snowctl-thumb \{[^}]*width: 20px; height: 20px/, "panel thumb is a clear grabbable knob");
+  assert.match(stageSrc, /\.snowctl\.ghost \{ opacity: \.16/, "control ghosts over a focused textbox like the decorations");
+  assert.match(stageSrc, /\.snowctl\.ghost \.snowctl-icon[^{]*\{ pointer-events: none/, "ghosted control never blocks the textbox");
 
-  // Hover widens the track to a scrollbar-like 14px with a pill thumb;
-  // the 120px height never changes (John, Dec 9).
-  assert.match(stageSrc, /\.snowbar \{[^}]*height: 120px/, "slider height stays 120px");
-  assert.match(stageSrc, /\.snowbar:hover \.snowbar-track[^{]*\{ width: 14px/, "hover widens the track to scrollbar width");
-  assert.match(stageSrc, /\.snowbar:hover \.snowbar-thumb[^{]*\{[^}]*width: 14px; height: 24px/, "hover thumb is a grabbable pill");
-  assert.match(stageSrc, /\.snowbar-grip \{/, "end grips exist for moving the bar");
-
-  // Press-and-slide adjusts at once at rest size (no hold); the grips
-  // move the bar; double-click still turns constant snow off.
+  // Icon behavior: present only while snow is on; click opens, moving
+  // away collapses after a grace delay, drag/click adjusts live,
+  // double-click turns snow off, keyboard opens and adjusts.
+  assert.match(snowSrc, /const SnowControl =/, "snowflake control replaces the bar");
+  assert.match(snowSrc, /stroke="#38bdf8"/, "snowflake is icy blue");
+  assert.match(snowSrc, /className: "snowctl-icon"/, "snowflake icon button built");
+  assert.match(snowSrc, /addEventListener\("mouseleave", \(\) => \{ if \(open\) scheduleClose\(\); \}, \{ signal \}\)/, "moving away collapses the panel");
+  assert.match(snowSrc, /const CLOSE_MS = 400/, "collapse waits a ~400ms grace so it doesn't flicker");
+  assert.match(snowSrc, /applyLevel\(levelAt\(e\.clientY\)\); \/\/ click on the track jumps to the pointer/, "track click/drag adjusts live");
+  assert.match(snowSrc, /addEventListener\("dblclick"/, "double-click turns snow off");
+  assert.match(snowSrc, /e\.detail === 0/, "keyboard Enter/Space toggles the panel at once");
+  assert.match(snowSrc, /ArrowUp.*0\.05|0\.05.*ArrowUp/s, "arrow keys adjust while open");
+  assert.match(snowSrc, /santaFocusedEditable\(\)/, "control checks for a focused textbox");
+  assert.match(snowSrc, /classList\.toggle\("ghost"/, "control ghosts over a focused textbox");
   assert.doesNotMatch(snowSrc, /HOLD_MS/, "no press-and-hold gate on adjusting");
-  assert.match(snowSrc, /mode: grip \? "move" : "adjust"/, "grips move, the bar adjusts");
-  assert.match(snowSrc, /applyLevel\(levelAt\(e\.clientY\)\); \/\/ jump to the pointer/, "press jumps the level to the pointer");
-  assert.match(snowSrc, /snowbar-grip top/, "top grip built");
-  assert.match(snowSrc, /snowbar-grip bottom/, "bottom grip built");
-  assert.match(snowSrc, /addEventListener\("dblclick", onDoubleClick\)/, "double-click off unchanged");
+
+  // No right-edge bar remnants anywhere, and the bar-position setting
+  // is retired from defaults, merge, and storage writes.
+  for (const [name, src] of [["snow.js", snowSrc], ["stage.js", stageSrc], ["settings.js", settingsSrc]]) {
+    assert.doesNotMatch(src, /\.snowbar|SnowBar\.|snowbar-grip|santaSnowBarYFromDrag/, `no slider-bar remnants in ${name}`);
+  }
+  assert.doesNotMatch(settingsSrc, /santaSnowBarY: 0\.5/, "bar position default retired");
+  assert.match(settingsSrc, /delete merged\.santaSnowBarY/, "stale bar position dropped on merge");
+  assert.doesNotMatch(snowSrc, /save\(\{ santaSnowBarY/, "bar position is never written again");
+  const mainSrc2 = read("content/main.js");
+  assert.match(mainSrc2, /SnowControl\.sync\(on\)/, "main syncs the snowflake control");
+  assert.match(mainSrc2, /\.snowctl"\)/, "transient stop preserves the snowflake control");
 
   // Constant snow mixes small flakes (drawn ~2-4px, slower, more drift)
   // into the same spawn rate for depth, and renders softly translucent

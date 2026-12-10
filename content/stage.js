@@ -305,7 +305,7 @@ const CSS = `
                 padding: 6px; margin: -6px; transition: filter .15s ease; }
   .cane-actor:hover { filter: drop-shadow(0 0 6px rgba(214,40,40,.65)) brightness(1.06); }
   .sign-wrap { display: flex; align-items: flex-end; gap: 0; position: relative; }
-  .review-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .review-col { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
   .review-btns { display: flex; gap: 6px; pointer-events: auto; position: relative; z-index: 1; transform: translateX(-28px); }
   .review-btn { all: initial; font: 600 13px/1 system-ui, -apple-system, sans-serif; padding: 8px 13px;
                 border-radius: 14px; background: #fff; color: #334155; cursor: pointer;
@@ -317,40 +317,52 @@ const CSS = `
   canvas.snow { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 1;
                 transition: opacity .3s ease, filter .3s ease; }
   canvas.snow.back { opacity: .16; filter: blur(1.5px); }
-  /* Constant-snow slider: an icy strip on the right edge, faintly visible
-     at rest so it can be found without hunting (a 4px 28%-alpha strip with
-     a hidden thumb read as "no slider at all"). The height never changes;
-     hover/focus/press widens the track to a scrollbar-like 14px with a
-     pill thumb so it's easy to grab and slide. The dotted end grips drag
-     the bar itself. On first appearance it pulses once. Only the strip
-     takes clicks. */
-  .snowbar { position: fixed; right: 0; width: 20px; height: 120px; transform: translateY(-50%);
-             z-index: 3; pointer-events: auto; cursor: ns-resize; touch-action: none;
-             display: flex; justify-content: center; outline: none; }
-  .snowbar-track { position: relative; width: 5px; height: 100%; border-radius: 7px;
-                   background: rgba(125,211,252,.5);
-                   box-shadow: 0 0 5px rgba(56,189,248,.35), inset 0 0 0 1px rgba(2,132,199,.3);
-                   transition: background .2s ease, width .15s ease; }
-  .snowbar-fill { position: absolute; left: 0; bottom: 0; width: 100%; border-radius: 7px;
-                  background: rgba(56,189,248,.7); transition: background .2s ease; }
-  .snowbar-thumb { position: absolute; left: 50%; width: 12px; height: 16px; border-radius: 8px;
-                   transform: translate(-50%, 50%); background: #e0f2fe; border: 1.5px solid #38bdf8;
-                   box-shadow: 0 1px 4px rgba(2,132,199,.45); opacity: .75; transition: opacity .2s ease, width .15s ease, height .15s ease; }
-  .snowbar-grip { position: absolute; left: 50%; transform: translateX(-50%); width: 14px; height: 12px;
-                  cursor: grab; z-index: 1; border-radius: 4px;
-                  background-image: radial-gradient(rgba(224,242,254,.85) 1.3px, transparent 1.4px);
-                  background-size: 5px 5px; background-position: center; opacity: .55; }
-  .snowbar-grip.top { top: 1px; } .snowbar-grip.bottom { bottom: 1px; }
-  .snowbar:hover .snowbar-track, .snowbar:focus-visible .snowbar-track, .snowbar.active .snowbar-track { width: 14px; background: rgba(125,211,252,.75); }
-  .snowbar:hover .snowbar-fill, .snowbar:focus-visible .snowbar-fill, .snowbar.active .snowbar-fill { background: rgba(56,189,248,.9); }
-  .snowbar:hover .snowbar-thumb, .snowbar:focus-visible .snowbar-thumb, .snowbar.active .snowbar-thumb { opacity: 1; width: 14px; height: 24px; }
-  .snowbar:hover .snowbar-grip, .snowbar.active .snowbar-grip { opacity: 1; }
-  .snowbar.adjusting .snowbar-thumb { width: 16px; height: 26px; }
-  .snowbar.intro { animation: snowbarIntro 2.4s ease-out 1; }
-  .snowbar.intro .snowbar-track { width: 14px; background: rgba(125,211,252,.85); }
-  .snowbar.intro .snowbar-thumb { opacity: 1; width: 14px; height: 24px; }
-  @keyframes snowbarIntro {
-    0%, 55% { filter: brightness(1.6) drop-shadow(0 0 7px rgba(56,189,248,.85)); }
+  /* Constant-snow control: a small icy-blue snowflake at the top-right
+     corner (the old right-edge slider bar fought the page scrollbar).
+     Hover gives the flake a soft icy glow and turns it translucent;
+     clicking drops a slider panel down; moving away collapses it back
+     to the flake. Only the flake and the open panel take clicks. When
+     a focused textbox sits under it, the control ghosts like the other
+     decorations so typing is never covered. */
+  .snowctl { position: fixed; top: 12px; right: 22px; z-index: 3; pointer-events: none;
+             display: flex; flex-direction: column; align-items: flex-end;
+             transition: opacity .25s ease, filter .25s ease; }
+  .snowctl-icon { pointer-events: auto; width: 34px; height: 34px; padding: 4px; border: 0;
+                  border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center;
+                  background: radial-gradient(circle, rgba(224,242,254,.55) 0%, rgba(224,242,254,0) 72%);
+                  transition: background .2s ease, filter .2s ease; }
+  .snowctl-icon svg { width: 24px; height: 24px; opacity: .95;
+                      filter: drop-shadow(0 1px 2px rgba(2,132,199,.4));
+                      transition: opacity .2s ease, filter .2s ease, transform .2s ease; }
+  .snowctl:hover .snowctl-icon, .snowctl-icon:focus-visible, .snowctl.open .snowctl-icon {
+    background: radial-gradient(circle, rgba(224,242,254,.9) 0%, rgba(186,230,253,.5) 55%, rgba(186,230,253,0) 80%);
+    filter: drop-shadow(0 0 8px rgba(56,189,248,.85)); }
+  .snowctl:hover .snowctl-icon svg, .snowctl.open .snowctl-icon svg { opacity: .78; transform: scale(1.08) rotate(15deg); }
+  .snowctl-icon:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
+  .snowctl-panel { pointer-events: auto; margin-top: 6px; width: 46px; padding: 12px 0;
+                   border-radius: 14px; background: rgba(240,249,255,.94);
+                   border: 1px solid rgba(125,211,252,.85);
+                   box-shadow: 0 8px 22px rgba(2,132,199,.28);
+                   display: none; justify-content: center; }
+  .snowctl.open .snowctl-panel { display: flex; animation: snowctlIn .18s ease-out; }
+  @keyframes snowctlIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  .snowctl-track { position: relative; width: 22px; height: 120px; cursor: ns-resize;
+                   touch-action: none; outline: none; }
+  .snowctl-track::before { content: ""; position: absolute; left: 50%; top: 0; transform: translateX(-50%);
+                           width: 6px; height: 100%; border-radius: 3px;
+                           background: rgba(125,211,252,.45);
+                           box-shadow: inset 0 0 0 1px rgba(2,132,199,.25); }
+  .snowctl-fill { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+                  width: 6px; border-radius: 3px; background: rgba(56,189,248,.85); }
+  .snowctl-thumb { position: absolute; left: 50%; width: 20px; height: 20px; border-radius: 50%;
+                   transform: translate(-50%, 50%); background: #e0f2fe; border: 2px solid #38bdf8;
+                   box-shadow: 0 1px 5px rgba(2,132,199,.5); }
+  .snowctl-track:focus-visible .snowctl-thumb { box-shadow: 0 0 0 3px rgba(2,132,199,.45), 0 1px 5px rgba(2,132,199,.5); }
+  .snowctl.ghost { opacity: .16; filter: blur(1px) saturate(.6); }
+  .snowctl.ghost .snowctl-icon, .snowctl.ghost .snowctl-panel { pointer-events: none; }
+  .snowctl.intro .snowctl-icon { animation: snowctlIntro 2.4s ease-out 1; }
+  @keyframes snowctlIntro {
+    0%, 55% { filter: brightness(1.5) drop-shadow(0 0 8px rgba(56,189,248,.9)); }
     100% { filter: none; }
   }
   .ledgehit { position: fixed; pointer-events: auto; cursor: pointer; z-index: 1; }
@@ -558,7 +570,7 @@ const CSS = `
     48%      { opacity: .45; transform: scale(.96); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint, .adv-rays, .snowbar.intro, .rudolph-glow { animation: none !important; }
+    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint, .adv-rays, .snowctl.intro .snowctl-icon, .snowctl.open .snowctl-panel, .rudolph-glow { animation: none !important; }
     .adv-glint { opacity: .8; }
   }
 `;
