@@ -447,7 +447,8 @@ const Snow = (() => {
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      if (p.powder) { p.vy = Math.min(p.vy + 70 * dt, 38); p.vx *= 1 - 1.6 * dt; }
+      if (p.trail) { p.vy = Math.min(p.vy + 46 * dt, 95); p.vx *= 1 - 2.2 * dt; }
+      else if (p.powder) { p.vy = Math.min(p.vy + 70 * dt, 38); p.vx *= 1 - 1.6 * dt; }
       else if (!p.streak) { p.vy += 120 * dt; p.vx *= 1 - 1.2 * dt; }
       if (p.age >= p.life) puffs.splice(i, 1);
     }
@@ -581,6 +582,21 @@ const Snow = (() => {
 
   window.addEventListener("resize", resize);
 
+  // Sleigh runner trail: short-lived powder spawned at the runners each
+  // tick, inheriting the sleigh's vertical velocity so the trail stays
+  // attached through ascent and descent instead of lagging behind on a
+  // stale coordinate (the old long-lived kick puffs drifted away from
+  // the sleigh as it descended).
+  function trail(x, y, dir, vy = 0, n = 4) {
+    for (let k = 0; k < n && puffs.length < 420; k++) {
+      puffs.push({
+        x: x + rand(-6, 6), y: y + rand(-4, 4), r: rand(1.3, 3.1), a: rand(0.55, 0.92), powder: true, trail: true,
+        vx: -dir * rand(36, 105), vy: vy * 0.85 + rand(-8, 12), age: 0, life: rand(0.7, 1.25),
+      });
+    }
+    wake();
+  }
+
   function kick(x, y, dir, n = 3) {
     for (let k = 0; k < n && puffs.length < 420; k++) {
       puffs.push({
@@ -622,7 +638,7 @@ const Snow = (() => {
     canvas.classList.toggle("back", over);
   }
 
-  return { suspend, emit, setConstant, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, drop, gust, evaporate, setHover, redraw, wake };
+  return { suspend, emit, setConstant, setBlower, fadePile, seed, clear, heightAt, hasPile, kick, trail, drop, gust, evaporate, setHover, redraw, wake };
 })();
 
 // ---------------------------------------------------------- constant-snow bar

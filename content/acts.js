@@ -129,6 +129,26 @@ function buildTeamSleigh(actor, variant, width) {
   const rudolph = variant === "rudolph";
   const spacing = rudolph ? 14.5 : 16;
   const rearLeft = rudolph ? 24 : 26;
+  // Reins: drawn as SVG paths anchored at the sleigh-front bells (where
+  // the sprite's own rein segment ends) and at each rear pair's harness
+  // ring, so the lines connect continuously harness -> sleigh front ->
+  // Santa's hand. The baked sprite reins alone missed the harness height
+  // and hung in the air. Coordinates are body units (viewBox 100x40):
+  // bells at (24.6, 30.7); harness ring at deer-sprite (75%, 64%), which
+  // lands at x = rearLeft + 18.75, y = 34.3 (near row) / 27.9 (far row).
+  // A gentle sag keeps the lines attached through the gallop bob.
+  const reins = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  reins.setAttribute("class", "team-reins");
+  reins.setAttribute("viewBox", "0 0 100 40");
+  reins.setAttribute("preserveAspectRatio", "none");
+  const reinPath = (hx, hy, sag) => {
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("d", `M24.6 30.7 Q${(24.6 + hx) / 2} ${sag} ${hx} ${hy}`);
+    reins.appendChild(p);
+  };
+  reinPath(rearLeft + 18.75, 34.3, 33.6); // near rear pair
+  reinPath(rearLeft + 22.25, 27.9, 29.2); // far rear pair
+  body.appendChild(reins);
   const deer = (src, left, bottom, w, z, far) => {
     const rig = createRiggedSprite(src, 100, "rig-deer", "gallop", body);
     rig.style.cssText = `left:${left}%;bottom:${bottom}%;width:${w}%;z-index:${z};${far ? "filter:brightness(.85) saturate(.92);" : ""}`;
@@ -213,23 +233,37 @@ async function actSleigh(signal) {
     : () => (ltr ? 0.08 : 0.92);
   scheduleCanes(actor, caneX, duration, signal, pose.canes || (holiday ? 2 : Math.random() < 0.5 ? 1 : 0), pose.pocket ? pose.pocket[2] : 0.45);
 
+  // Runner anchor: the rear of the runners, where both trails spawn.
+  // Team sleigh runners sit at the body's rear ~3%; the classic sprite's
+  // runners end around 8%. Trails spawn here every tick from the live
+  // rect, so they stay attached at the runners for the whole flight.
+  const runnerX = (r) => {
+    const f = teamFlight ? 0.03 : 0.08;
+    return ltr ? r.left + r.width * f : r.right - r.width * f;
+  };
   const trail = setInterval(() => {
     if (!actor.isConnected || trip.playState !== "running") return;
     const r = actor.getBoundingClientRect();
     if (pose.ground) return; // on foot: no magic sparkle trail
     if (r.bottom > H - 8 - 0.05 * r.height && trip.currentTime < duration * 0.14) return; // still on the ground
-    const bx = ltr ? r.left + r.width * 0.06 : r.right - r.width * 0.06;
     if (Math.random() < (holiday ? 0.72 : 0.35)) {
-      sparkle(bx, r.top + r.height * rand(0.5, 0.82), holiday);
+      sparkle(runnerX(r), r.bottom - r.height * rand(0.02, 0.2), holiday);
     }
   }, 65);
   // Snow flying off the runners the whole way, a big spray on take-off.
+  // The emitter inherits the sleigh's vertical velocity (rect delta per
+  // tick) so the powder follows the descent instead of detaching.
+  let prevBottom = null;
+  let prevTick = 0;
   const powder = setInterval(() => {
     if (!actor.isConnected || trip.playState !== "running") return;
     const r = actor.getBoundingClientRect();
-    const bx = ltr ? r.left + r.width * 0.12 : r.right - r.width * 0.12;
+    const now = performance.now();
+    const vy = prevBottom === null || now === prevTick ? 0 : ((r.bottom - prevBottom) / (now - prevTick)) * 1000;
+    prevBottom = r.bottom;
+    prevTick = now;
     const grounded = pose.ground || trip.currentTime < duration * 0.14 || trip.currentTime > duration * 0.9;
-    Snow.kick(bx, r.bottom - 6, dir, grounded ? 8 : 5);
+    Snow.trail(runnerX(r), r.bottom - 4, dir, vy, grounded ? 7 : 4);
   }, 40);
   try {
     await played(trip, signal);
@@ -541,7 +575,7 @@ async function actJingle(signal) {
 // local day, after the review ask and the delivery, before the Jingle
 // sign); a Try-it preview passes fingersPreview instead and stamps nothing.
 let fingersPreview = 0;
-const FINGER_SPRITE_W = 440, FINGER_SPRITE_H = 422;
+const FINGER_SPRITE_W = 355, FINGER_SPRITE_H = 360;
 function fingerGeometry() {
   const sc = sizeScale();
   const h = Math.round(300 * sc);

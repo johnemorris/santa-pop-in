@@ -142,6 +142,30 @@ test("reindeer gallop: team legs run in sync, classic single deer shares the leg
   assert.match(acts, /createRiggedSprite\(url\(pose\.img\), width, "rig-sleigh", "gallop", actor\)/);
 });
 
+test("team sleigh: reins anchored bells-to-harness, trail emitter rides the runners", () => {
+  const stage = read("content/stage.js");
+  const acts = read("content/acts.js");
+  const snow = read("content/snow.js");
+
+  // Reins are SVG paths anchored at the sleigh-front bells (24.6, 30.7)
+  // and at both rear pairs' harness rings, so they connect continuously
+  // instead of hanging in the air where the sprite rein segment ends.
+  assert.match(acts, /team-reins/, "rein SVG is built with the team sleigh");
+  assert.match(acts, /M24\.6 30\.7 Q/, "rein paths start at the sleigh-front bells");
+  assert.match(acts, /reinPath\(rearLeft \+ 18\.75, 34\.3/, "near rear harness anchor");
+  assert.match(acts, /reinPath\(rearLeft \+ 22\.25, 27\.9/, "far rear harness anchor");
+  assert.match(stage, /\.team-reins \{[^}]*z-index: 2/, "reins layer over far row, under near row");
+
+  // Trail: powder spawns at the runner anchor from the live rect and
+  // inherits the sleigh's vertical velocity, with a short trail life —
+  // the old long-lived kick puffs detached during descent.
+  assert.match(acts, /Snow\.trail\(runnerX\(r\), r\.bottom - 4, dir, vy/, "trail emitter at the runners with inherited vy");
+  assert.ok(!acts.includes("Snow.kick(bx"), "sleigh no longer uses the detaching kick puffs");
+  assert.match(snow, /function trail\(x, y, dir, vy = 0, n = 4\)/, "trail emitter exists");
+  assert.match(snow, /life: rand\(0\.7, 1\.25\)/, "trail puffs are short-lived");
+  assert.match(snow, /vy: vy \* 0\.85/, "trail inherits sleigh vertical velocity");
+});
+
 test("background.js badge states, snooze alarm, and santa-may-show gating", async () => {
   let badgeText = "";
   let badgeColor = "";

@@ -232,6 +232,10 @@ const CSS = `
      without doubling the sleeve. */
   .team-sleigh { position: relative; }
   .team-sleigh .rig { position: absolute; }
+  /* Rein lines from the sleigh-front bells to the rear harness rings:
+     over the far row, under the near row, so they read as attached. */
+  .team-reins { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+  .team-reins path { fill: none; stroke: #9a6224; stroke-width: 0.55; stroke-linecap: round; }
   .rig-teamsleigh .wave-arm {
     clip-path: polygon(43% 6%, 52% 6%, 52% 24%, 48% 34%, 45% 40%, 42% 35%, 42% 18%);
     transform-origin: 44% 36%;
