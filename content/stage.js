@@ -310,35 +310,32 @@ const CSS = `
      the .rig-part rule below (and acts.js omits .waving when calm). */
   .finger-rig .finger-arm { z-index: 3; }
   .finger-rig .finger-arm.waving { animation: fingerWave 1s ease-in-out infinite alternate; }
-  /* Arc seam (John, Dec 10): the arm/base boundary is an arc of the
-     circle centered on the elbow pivot (sprite 400x672, R=55px), so
-     rotating the arm maps the seam onto itself — the arm edge always
-     coincides with the base edge and no background gap can open at
-     either wave extreme. The base clip is the exact complement. */
+  /* Arc seam (John, Dec 10): the arm boundary is an arc of the
+     circle centered on the elbow pivot (sprite 400x672), so rotating
+     the arm maps the seam onto itself. The arm clip encloses the
+     COMPLETE hand (an earlier diagonal boundary cut through the
+     fingertips and doubled fingers); the base layer is a pre-erased
+     sprite variant (SANTA_FINGER_BASE_SPRITES) so no second hand can
+     ever show underneath, and the static band covers the seam
+     annulus through the cuff/sleeve. */
   @keyframes fingerWave {
     from { transform: rotate(-10deg); }
     to   { transform: rotate(10deg); }
   }
   .rig-fingers-r .finger-arm {
-    clip-path: polygon(66.2% 24%, 67.5% 19%, 71% 15%, 75% 11%, 79% 7%, 84% 3%, 88% 0%, 100% 0%, 100% 24%, 93.2% 24.0%, 93.0% 22.5%, 92.2% 21.0%, 91.0% 19.6%, 89.4% 18.4%, 87.4% 17.4%, 85.1% 16.7%, 82.6% 16.3%, 80.0% 16.1%, 77.4% 16.3%, 74.9% 16.7%, 72.6% 17.4%, 70.6% 18.4%, 69.0% 19.6%, 67.8% 21.0%, 67.0% 22.5%, 66.8% 24.0%);
-    transform-origin: 80% 24%;
-  }
-  .rig-fingers-r .finger-base {
-    clip-path: polygon(0% 0%, 88% 0%, 84% 3%, 79% 7%, 75% 11%, 71% 15%, 67.5% 19%, 66.2% 24.0%, 66.5% 22.4%, 67.3% 20.9%, 68.6% 19.5%, 70.3% 18.2%, 72.4% 17.2%, 74.7% 16.4%, 77.3% 16.0%, 80.0% 15.8%, 82.7% 16.0%, 85.3% 16.4%, 87.6% 17.2%, 89.7% 18.2%, 91.4% 19.5%, 92.7% 20.9%, 93.5% 22.4%, 93.8% 24.0%, 100% 24%, 100% 100%, 0% 100%);
+    clip-path: polygon(70.5% 0.0%, 100.0% 0.0%, 100.0% 26.2%, 93.2% 26.2%, 93.1% 25.0%, 92.6% 23.8%, 91.8% 22.6%, 90.7% 21.6%, 89.4% 20.6%, 87.8% 19.8%, 86.0% 19.2%, 84.1% 18.7%, 82.1% 18.4%, 80.0% 18.3%, 77.9% 18.4%, 75.9% 18.7%, 74.0% 19.2%, 72.2% 19.8%, 70.6% 20.6%);
+    transform-origin: 80% 26.2%;
   }
   .rig-fingers-r .finger-band {
-    clip-path: polygon(66.4% 22.6%, 69.1% 17.8%, 73.8% 14.2%, 78.9% 10.7%, 84% 7.2%, 90.1% 3.7%, 94.9% 1.2%, 88% 0%, 84% 3%, 79% 7%, 75% 11%, 71% 15%, 67.5% 19%, 66.2% 24%);
+    clip-path: polygon(70.5% 18.5%, 100.0% 18.5%, 100.0% 26.2%, 91.2% 26.2%, 91.1% 25.1%, 90.7% 24.1%, 90.0% 23.2%, 89.1% 22.3%, 88.0% 21.5%, 86.6% 20.8%, 85.1% 20.2%, 83.5% 19.8%, 81.8% 19.6%, 80.0% 19.5%, 78.2% 19.6%, 76.5% 19.8%, 74.9% 20.2%, 73.4% 20.8%, 72.0% 21.5%);
     z-index: 2;
   }
   .rig-fingers-l .finger-arm {
-    clip-path: polygon(6.8% 26.0%, 7.0% 24.5%, 7.8% 23.0%, 8.9% 21.6%, 10.4% 20.3%, 12.3% 19.4%, 14.5% 18.6%, 17.1% 18.1%, 20.0% 17.9%, 22.9% 18.1%, 25.5% 18.6%, 27.7% 19.4%, 29.6% 20.3%, 31.1% 21.6%, 32.2% 23.0%, 33.0% 24.5%, 33.2% 26.0%, 29% 23%, 25% 19%, 23.5% 14%, 23% 9%, 23% 5%, 0% 5%, 0% 26%);
-    transform-origin: 20% 26%;
-  }
-  .rig-fingers-l .finger-base {
-    clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 26%, 6.2% 26.0%, 6.5% 24.4%, 7.3% 22.9%, 8.6% 21.5%, 10.3% 20.2%, 12.4% 19.2%, 14.7% 18.4%, 17.3% 18.0%, 20.0% 17.8%, 22.7% 18.0%, 25.3% 18.4%, 27.6% 19.2%, 29.7% 20.2%, 31.4% 21.5%, 32.7% 22.9%, 33.5% 24.4%, 33.8% 26.0%, 29% 23%, 25% 19%, 23.5% 14%, 23% 9%, 23% 5%, 0% 5%);
+    clip-path: polygon(0.0% 0.0%, 26.0% 0.0%, 25.9% 21.7%, 23.2% 21.3%, 20.3% 21.1%, 17.5% 21.2%, 14.7% 21.6%, 12.0% 22.2%, 9.5% 23.1%, 7.3% 24.2%, 5.4% 25.5%, 3.9% 26.9%, 2.7% 28.5%, 2.0% 30.1%, 1.8% 31.8%, 0.0% 32.0%);
+    transform-origin: 20% 32%;
   }
   .rig-fingers-l .finger-band {
-    clip-path: polygon(30% 24.5%, 25.5% 21%, 21.5% 16.5%, 19.8% 12%, 19.5% 9%, 23% 9%, 23.5% 14%, 25% 19%, 29% 23%, 33.8% 26%);
+    clip-path: polygon(0.0% 20.5%, 28.0% 20.5%, 29.3% 24.1%, 27.1% 23.3%, 24.8% 22.7%, 22.3% 22.4%, 19.7% 22.3%, 17.2% 22.5%, 14.7% 22.8%, 12.4% 23.5%, 10.2% 24.3%, 8.3% 25.3%, 6.7% 26.4%, 5.4% 27.8%, 4.5% 29.2%, 3.9% 30.6%, 0.0% 32.0%);
     z-index: 2;
   }
 
@@ -433,14 +430,18 @@ const CSS = `
   .snowctl.orn .snowctl-icon svg g { stroke: #0284c7; stroke-width: 2.1; }
   .snowctl.orn .snowctl-icon svg circle { fill: #ffffff; stroke: #0369a1; }
   .snowctl.orn:hover .snowctl-icon svg, .snowctl.orn.open .snowctl-icon svg { opacity: 1; }
-  /* Hover pulse on the tree (John, Dec 10): mousing over the
-     ornamented flake pulses it gently so it reads as the control;
-     at rest it stays solid and still. Pointer cursor on hover. */
+  /* Pulse states (John, Dec 10 — corrected): ON the tree the flake
+     is solid and STEADY — no pulse cycle ever; hover only brightens
+     the glow statically so it reads as the control. OFF the tree
+     (right-edge resting state) it breathes slowly so users notice
+     it. Pointer cursor on the ornament. */
   .snowctl.orn .snowctl-icon { cursor: pointer; }
-  .snowctl.orn:hover .snowctl-icon { animation: snowctlOrnPulse 1s ease-in-out infinite; }
-  @keyframes snowctlOrnPulse {
-    0%, 100% { transform: scale(1); filter: drop-shadow(0 0 6px rgba(2,132,199,.55)); }
-    50% { transform: scale(1.14); filter: drop-shadow(0 0 13px rgba(56,189,248,.95)); }
+  .snowctl.orn:hover .snowctl-icon { filter: drop-shadow(0 0 13px rgba(56,189,248,.95)); }
+  .snowctl:not(.orn):not(.open):not(.dragging):not(.ghost):not(.intro):not(:hover) .snowctl-icon {
+    animation: snowctlBreathe 2.8s ease-in-out infinite; }
+  @keyframes snowctlBreathe {
+    0%, 100% { filter: drop-shadow(0 0 2px rgba(56,189,248,.35)); }
+    50% { filter: drop-shadow(0 0 9px rgba(56,189,248,.8)); }
   }
   .snowctl-icon svg { width: 24px; height: 24px; opacity: .95;
                       filter: drop-shadow(0 1px 2px rgba(2,132,199,.4));
@@ -684,7 +685,7 @@ const CSS = `
     48%      { opacity: .45; transform: scale(.96); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint, .adv-rays, .snowctl.intro .snowctl-icon, .snowctl.open .snowctl-panel, .rudolph-glow { animation: none !important; }
+    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint, .adv-rays, .snowctl.intro .snowctl-icon, .snowctl.open .snowctl-panel, .snowctl .snowctl-icon, .rudolph-glow { animation: none !important; }
     .adv-glint { opacity: .8; }
   }
 `;

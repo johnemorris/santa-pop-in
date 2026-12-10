@@ -1395,7 +1395,7 @@ const Advent = (() => {
   }
 
   async function elfStripper(queue, lane, pacing, signal) {
-    const { speed, minLeg, maxLeg, grabPause, liftMs } = pacing;
+    const { speed, minLeg, grabPause, liftMs } = pacing;
     const borrowed = Ledges.borrowElf();
     const t = treeBox();
     const elfPlan = santaAdventStripEntry();
@@ -1411,7 +1411,10 @@ const Advent = (() => {
     // feet plant instead of skating when a long leg hits the duration cap.
     const beat = (dist, dur) => sprite.face.style.setProperty("--beat",
       `${Ledges.beatFor(Math.abs(dist) / Math.max(1, dur) * 1000, hgt, borrowed.who)}s`);
-    const ms = (d) => Math.max(minLeg, Math.min(maxLeg, (Math.abs(d) / speed) * 1000));
+    // True constant speed (John, Dec 10): duration is strictly
+    // distance/speed — no cap compressing long left-side legs into a
+    // sprint; the small floor only keeps micro-legs from snapping.
+    const ms = (d) => Math.max(minLeg, (Math.abs(d) / speed) * 1000);
     // Legs only stride while the elf is actually moving: `still` freezes
     // the gait (and the body bob) whenever it stands — waiting to enter,
     // the grab pause, the lift — the same discipline the box carrier uses.

@@ -137,12 +137,19 @@ test("finger entrance eases in slowly; single-hand counts wave the raised hand",
   assert.doesNotMatch(stage, /finger-patch|wave-patch/, "no flat backing patches — arc seam plus static sprite band");
   assert.match(acts, /className: "rig-part finger-band"/, "static overlap band under the waving arm");
   assert.match(acts, /className: "rig-part wave-band"/, "sleigh builds carry the overlap band");
-  assert.match(stage, /\.rig-fingers-r \.finger-arm \{\s*clip-path: polygon\(66\.2% 24%, 67\.5% 19%, 71% 15%, 75% 11%, 79% 7%, 84% 3%, 88% 0%, 100% 0%, 100% 24%, 93\.2% 24\.0%.*66\.8% 24\.0%\);\s*transform-origin: 80% 24%;/, "right arm seam is the pivot-centered arc");
-  assert.match(stage, /\.rig-fingers-r \.finger-base \{\s*clip-path: polygon\(0% 0%, 88% 0%, 84% 3%, 79% 7%, 75% 11%, 71% 15%, 67\.5% 19%, 66\.2% 24\.0%, 66\.5% 22\.4%, 67\.3% 20\.9%/, "right base clip is the arc complement");
+  // v8 rig (John, Dec 10): arm clips enclose the COMPLETE hand (the
+  // old diagonal boundary cut through fingertips, doubling fingers);
+  // the base layer is a pre-erased sprite variant, so no base hand
+  // can ever show under the waving arm. Seams are pivot-centered
+  // arcs through the cuff/sleeve.
+  assert.match(stage, /\.rig-fingers-r \.finger-arm \{\s*clip-path: polygon\(70\.5% 0\.0%, 100\.0% 0\.0%, 100\.0% 26\.2%.*70\.6% 20\.6%\);\s*transform-origin: 80% 26\.2%;/, "right arm clip encloses the whole hand, arc seam through the cuff");
   assert.match(stage, /\.rig-fingers-r \.finger-band \{/, "right overlap band present");
-  assert.match(stage, /\.rig-fingers-l \.finger-arm \{\s*clip-path: polygon\(6\.8% 26\.0%, 7\.0% 24\.5%.*33\.2% 26\.0%, 29% 23%, 25% 19%, 23\.5% 14%, 23% 9%, 23% 5%, 0% 5%, 0% 26%\);\s*transform-origin: 20% 26%;/, "left arm seam is the pivot-centered arc");
+  assert.match(stage, /\.rig-fingers-l \.finger-arm \{\s*clip-path: polygon\(0\.0% 0\.0%, 26\.0% 0\.0%.*0\.0% 32\.0%\);\s*transform-origin: 20% 32%;/, "left arm clip encloses the whole hand, arc seam through the cuff");
   assert.match(stage, /\.rig-fingers-l \.finger-band \{/, "left overlap band present");
-  assert.match(stage, /\.rig-fingers-l \.finger-base \{\s*clip-path: polygon\(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 26%, 6\.2% 26\.0%, 6\.5% 24\.4%, 7\.3% 22\.9%/, "left base clip is the arc complement");
+  assert.doesNotMatch(stage, /\.finger-base \{\s*clip-path/, "base layer needs no clip — its sprite is pre-erased");
+  assert.match(acts, /SANTA_FINGER_BASE_SPRITES\[count\]/, "base layer uses the erased-arm sprite variant");
+  const fingerSprites = read("content/finger-sprites.js");
+  assert.match(fingerSprites, /const SANTA_FINGER_BASE_SPRITES = \{/, "erased base variants ship for the waving counts");
   // Sleigh wave-arms use the same arc-seam construction.
   assert.match(stage, /\.rig-teamsleigh \.wave-arm \{\s*clip-path: polygon\(36\.3% 36\.0%/, "team arm seam is the pivot-centered arc");
   assert.match(stage, /\.rig-teamsleigh \.torso \{\s*clip-path: polygon\(0% 0%, 36% 0%, 36% 36%, 36\.1% 32\.7%/, "team torso clip is the arc complement");
@@ -1102,7 +1109,15 @@ test("strip pacing: brisk walk, each ornament a readable beat — full tree in 1
   assert.ok(total >= 12000 && total <= 18000, `full tree strips in ~12–18s (got ${total}ms)`);
   assert.ok(full.grabPause >= 250, "a real grab pause at the tree");
   assert.ok(Math.abs(full.perTrip * 2 + full.grabPause + full.liftMs - full.roundTrip) <= 2, "legs + pause + lift make the round-trip");
-  assert.ok(full.minLeg >= 400 && full.maxLeg <= 1600, "leg durations clamped so long crossings still read");
+  // True constant speed (John, Dec 10): no duration cap may compress
+  // a long left-side leg into a sprint — left and right legs run the
+  // same px/s; only a small floor keeps micro-legs from snapping.
+  assert.ok(full.minLeg <= 150, "micro-leg floor stays small");
+  assert.equal(full.maxLeg, Infinity, "no duration cap — long crossings run at the same speed");
+  const legMs = (d) => Math.max(full.minLeg, (Math.abs(d) / full.speed) * 1000);
+  const rightSpeed = 250 / legMs(250) * 1000;
+  const leftSpeed = 1300 / legMs(1300) * 1000;
+  assert.ok(Math.abs(leftSpeed - rightSpeed) / rightSpeed <= 0.1, `left/right speeds match within 10% (${leftSpeed.toFixed(0)} vs ${rightSpeed.toFixed(0)} px/s)`);
   const sparse = ctx.santaAdventStripPacing(2, 2);
   assert.ok(sparse.roundTrip >= 1700, "a sparse tree still reads, never rushed");
   const one = ctx.santaAdventStripPacing(1, 2);
@@ -1150,9 +1165,14 @@ test("dismantle show: elves pause to grab; Santa's glitter travels to the tree",
   const snow = read("content/snow.js");
   assert.match(snow, /function dismantleStarted\(\) \{\s*if \(!wrap \|\| !orn\) return;\s*snapRightNow\(\);/, "dismantleStarted snaps immediately, no grace timer");
   assert.match(snow, /return \{ sync, treeChanged, dismantleStarted \};/, "dismantleStarted is exported");
-  // Hover pulse on the tree flake (John, Dec 10).
+  // Pulse states (John, Dec 10 — corrected): on the tree = solid
+  // steady, hover brightens statically, NO pulse cycle; off the
+  // tree the resting flake breathes slowly.
   const css = read("content/stage.js");
-  assert.match(css, /\.snowctl\.orn:hover \.snowctl-icon \{ animation: snowctlOrnPulse 1s/, "ornament flake pulses on hover only");
+  assert.doesNotMatch(css, /snowctlOrnPulse/, "the ornament hover pulse is gone");
+  assert.match(css, /\.snowctl\.orn:hover \.snowctl-icon \{ filter: drop-shadow\(0 0 13px/, "ornament hover is a static glow brighten");
+  assert.match(css, /\.snowctl:not\(\.orn\):not\(\.open\):not\(\.dragging\):not\(\.ghost\):not\(\.intro\):not\(:hover\) \.snowctl-icon \{\s*animation: snowctlBreathe 2\.8s ease-in-out infinite; \}/, "resting flake breathes slowly off-tree");
+  assert.match(css, /@keyframes snowctlBreathe/, "breathing keyframes present");
   assert.match(css, /\.snowctl\.orn \.snowctl-icon \{ cursor: pointer; \}/, "ornament flake shows a pointer cursor");
   assert.ok(!/const speed = 520/.test(src), "the old frantic 520px/s rush is gone");
   assert.ok(!/lane % 2/.test(src), "entry sides no longer alternate deterministically by lane");

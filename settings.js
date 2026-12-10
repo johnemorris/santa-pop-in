@@ -435,20 +435,20 @@ function santaAdventStripOrder(hung, rand = Math.random) {
 
 // Elf strip pacing: brisk and readable, never frantic. The elves walk
 // a touch faster than normal — 300px/s, just over the 220 quick run —
-// with each leg's duration taken from its real distance (clamped so a
-// long left-side crossing still reads; true-duration legs at 300px/s
-// move slower on screen than the old capped legs did). Each ornament
-// is a distinct beat — run in, a grab pause at the tree while the elf
-// reaches up, the lift, then the carry off — about 2s per round-trip
-// on a typical right-side hop, so a full tree strips in ~12–18s and a
-// sparse one still reads.
+// at TRUE constant speed: every leg's duration is strictly its real
+// distance over speed, both directions (John, Dec 10: left-side trips
+// ran 3-4x faster because the old 1150ms duration cap compressed the
+// long left crossing). Only a small floor keeps micro-legs from
+// snapping. Each ornament is a distinct beat — run in, a grab pause
+// at the tree while the elf reaches up, the lift, then the carry off
+// — about 2s per round-trip on a typical right-side hop.
 function santaAdventStripPacing(queueLength, crew) {
   const trips = Math.max(1, Math.ceil(Math.max(1, queueLength) / Math.max(1, crew)));
   const speed = 300;
   const grabPause = 260;
   const liftMs = 200;
-  const minLeg = 480;
-  const maxLeg = 1150;
+  const minLeg = 120;
+  const maxLeg = Infinity;
   const nominalLeg = Math.round((220 / speed) * 1000); // a typical hop from the right edge to the tree
   const roundTrip = nominalLeg * 2 + grabPause + liftMs;
   return { speed, minLeg, maxLeg, perTrip: nominalLeg, grabPause, liftMs, roundTrip, trips };
