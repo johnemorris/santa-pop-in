@@ -34,6 +34,8 @@ chrome.runtime.onInstalled.addListener((details) => {
   refreshBadge();
   tidyAdvent();
   stampInstall(details?.reason);
+  refreshUninstallUrl();
+  // No install welcome tab in 1.7.0: the jem6 welcome page ships in a later release.
   // Start the clock for the one-time review ask (never restarted once set).
   const days = SANTA_REVIEW_DAYS[details?.reason];
   if (!days) return;
@@ -47,7 +49,21 @@ chrome.runtime.onInstalled.addListener((details) => {
     ignoreFailure(chrome.storage.local.set({ santaJingle: { after: Date.now() + SANTA_JINGLE_DAYS * 864e5, done: false } }));
   });
 });
-chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); stampInstall("startup"); });
+chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); stampInstall("startup"); refreshUninstallUrl(); });
+
+// Keep Chrome's uninstall questionnaire URL current (its age bucket ages with the install).
+// Anonymous parameters only; a failure here must never disturb anything else.
+function refreshUninstallUrl() {
+  try {
+    chrome.storage.local.get({ [SANTA_INSTALLED_KEY]: 0 }, (d) => {
+      if (chrome.runtime.lastError) return;
+      const version = chrome.runtime.getManifest?.().version || "";
+      const language = chrome.i18n?.getUILanguage?.() || "en";
+      const installedAt = Number(d?.[SANTA_INSTALLED_KEY]) || Date.now();
+      ignoreFailure(chrome.runtime.setUninstallURL?.(santaUninstallUrl(version, installedAt, language, Date.now())));
+    });
+  } catch { /* uninstall URL is best-effort */ }
+}
 
 // When Santa was installed (kept for reference: a new install still gets every missed advent
 // present back to Dec 1). Set once. A fresh install stamps now; an older install (updated, or already
