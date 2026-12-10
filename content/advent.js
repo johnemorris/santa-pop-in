@@ -366,7 +366,7 @@ const ADVENT_PILE_SPOTS = [{ c: 1 }, ...Array.from({ length: ADVENT_PILE_MAX - 1
 const ADVENT_PILE_LIP = 3.5;
 const adventSpotHash = (d, salt = 0) => { let x = (d * 2654435761 + salt * 40503) >>> 0; x ^= x >> 13; x = (x * 1274126177) >>> 0; return ((x ^ (x >> 16)) >>> 0) / 4294967296; };
 
-function adventPileLayout(days, today, span = 200, prior = {}, unit = 1) {
+function adventPileLayout(days, today, span = 200, prior = {}, unit = 1, compact = false) {
   const all = [...new Set(days)].filter(d => Number.isInteger(d) && d >= 1 && d <= ADVENT_PILE_MAX).sort((a, b) => a - b);
   // Account for the real pixel minimum when choosing spacing, including in
   // short windows. Room for every shape is reserved even when the pile is sparse.
@@ -399,7 +399,8 @@ function adventPileLayout(days, today, span = 200, prior = {}, unit = 1) {
     // taller neighbors, leaving their wrapping and lids peeking out.
     const jitter = (adventSpotHash(i + 1, 1) * 2 - 1) * 1.5;
     const cx = Math.max(4 + halfW(L, i), Math.min(span - 4 - halfW(L, i), cell.cx + jitter));
-    return { day, cx, y: 0, s: s * 1.44,
+    // Tight piles use the base gift scale to leave more of each box exposed.
+    return { day, cx, y: 0, s: compact ? s : s * 1.44,
       z: day === today ? 200000 : 100000 - Math.round(L.h * s) * 100 - Math.round(L.w * s),
       tilt: L.tilt, home: i - 1, bow: L.bow, carries: false, rider: false, look: L };
   });
@@ -740,10 +741,12 @@ const Advent = (() => {
     // the snow bank.
     // Keep the original footprint for the early gifts; later deliveries can
     // use more of the ground instead of enlarging or stacking the packages.
-    const footprint = 200 + Math.max(0, (santaAdventDay(now()) || 24) - 8) * 12.5;
-    const span = Math.min(footprint, (vw - 8) / u);
+    const day = santaAdventDay(now()) || ADVENT_PILE_MAX;
+    const footprint = 200 + Math.max(0, day - 8) * 12.5;
+    const compact = vw <= 420 && day >= 20;
+    const span = compact ? (vw - 8) / u : Math.min(footprint, (vw - 8) / u);
     const pileLeft = Math.max(4, Math.min(left + (200 - span) * u / 2, vw - 4 - span * u));
-    return { left, width, height: th, ki, k: u, u, vw, vh, span, pileLeft, top: vh + 6 - th };
+    return { left, width, height: th, ki, k: u, u, vw, vh, span, pileLeft, compact, top: vh + 6 - th };
   }
   function layoutTree() {
     if (!treeWrap) return;
@@ -1032,7 +1035,7 @@ const Advent = (() => {
     const t = treeBox();
     const prior = deliverySpot ? { ...pileSpots, [deliverySpot.day]: deliverySpot.spot } : pileSpots;
     const reservedDays = hold && !days.includes(hold) ? [...days, hold] : days;
-    const { items, spots } = adventPileLayout(reservedDays, santaAdventDay(now()), t.span, prior, t.u);
+    const { items, spots } = adventPileLayout(reservedDays, santaAdventDay(now()), t.span, prior, t.u, t.compact);
     if (!spotsEqual(spots, pileSpots)) { pileSpots = spots; persistPileSpots(spots); }
     const ground = 2;
     for (const it of items) {
@@ -1099,7 +1102,7 @@ const Advent = (() => {
     const t = treeBox();
     const days = [...new Set([...pileDays(), day])];
     const prior = pileSpots;
-    const layout = adventPileLayout(days, day, t.span, prior, t.u);
+    const layout = adventPileLayout(days, day, t.span, prior, t.u, t.compact);
     const it = layout.items.find(i => i.day === day);
     const cxu = it ? it.cx : t.span / 2;
     return { cx: Math.min(t.vw - 40, t.pileLeft + cxu * t.u), it, t, spot: layout.spots[day] };
