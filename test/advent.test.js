@@ -72,17 +72,34 @@ test("finger countdown count follows the local date: Dec 15 shows 10, Dec 24 sho
   assert.equal(ctx.mergeSantaSettings({ santaActs: { peek: false } }).santaActs.peek, false, "peek off gates the countdown off");
 });
 
-test("finger step-out geometry: bottom-left, tilted about the planted foot, zone covers the tilt", () => {
+test("finger lean-in geometry: mid-left at eye level, tilted about the planted foot, zone follows the body", () => {
   const acts = read("content/acts.js");
   assert.match(acts, /const FINGER_SPRITE_W = 400, FINGER_SPRITE_H = 672;/, "v4 sprite canvas");
   assert.match(acts, /const FINGER_TILT_DEG = 14;/, "tilt within John's 10-20 degrees");
   assert.match(acts, /const FINGER_FOOT_X = 0\.624, FINGER_FOOT_Y = 0\.97;/, "planted-foot pivot measured from the artwork");
-  assert.match(acts, /const footY = window\.innerHeight - 2;/, "planted foot lands on the bottom edge");
+  // Eye-line placement (John, Dec 9): the countdown settles at the
+  // peek Santa's exact eye line — actPeek's actor sits at bottom:15%
+  // with a 200px-wide 400x747 sprite — not the bottom corner.
+  assert.match(acts, /bottom:15%/, "peek act settles at bottom:15% (the anchor)");
+  assert.match(acts, /const PEEK_EYE_FRAC = 0\.266, FINGER_EYE_FRAC = 0\.23;/, "face centers measured from both sprites");
+  assert.match(acts, /return Math\.round\(window\.innerHeight \* 0\.85\) - peekH \+ Math\.round\(peekH \* PEEK_EYE_FRAC\);/, "peek eye line from its settle geometry");
+  assert.match(acts, /const top = eyeY - Math\.round\(h \* FINGER_EYE_FRAC\);/, "countdown top places its eyes on the peek eye line");
+  assert.doesNotMatch(acts, /const footY = window\.innerHeight - 2;/, "no bottom-edge placement remains");
+  // Numeric: finger settle eye height equals peek settle eye height.
+  const ctx = vm.createContext({ window: { innerHeight: 900, innerWidth: 1280 }, sizeScale: () => 1, url: (p) => p, rand: (a) => a });
+  vm.runInContext(read("settings.js"), ctx);
+  vm.runInContext(acts, ctx);
+  const g = vm.runInContext("fingerGeometry()", ctx);
+  const peekEye = vm.runInContext("peekEyeY()", ctx);
+  assert.ok(Math.abs(g.eyeY - peekEye) <= 4, `finger eye line ${g.eyeY} matches peek eye line ${peekEye}`);
+  assert.ok(g.centerY / 900 > 0.35 && g.centerY / 900 < 0.75, "countdown center sits mid-screen, at the peek Santa's height");
+  assert.ok(g.left + g.w * 0.624 >= 60 && g.left + g.w * 0.624 <= 84, "planted foot at the left edge line");
+  assert.match(acts, /const footX = Math\.round\(72 \* sc\);/, "planted-foot pivot ~72px in: hands on-screen after the lean, trailing boot at the edge");
   assert.match(acts, /transform-origin:\$\{FINGER_FOOT_X \* 100\}% \$\{FINGER_FOOT_Y \* 100\}%;/, "tilt pivots on the planted foot");
   assert.match(acts, /const lean = `rotate\(\$\{FINGER_TILT_DEG\}deg\)`;/, "settle pose is the tilt");
-  assert.match(acts, /const away = "translate\(-70px, 130px\) rotate\(2deg\)";/, "steps out from below the bottom-left corner");
+  assert.match(acts, /const away = "translate\(-190px, 12px\) rotate\(2deg\)";/, "leans in from the left edge at mid height");
   assert.match(acts, /right: footX \+ Math\.round\(h \* 0\.45\)/, "textbox zone spans the tilted body");
-  assert.match(acts, /bottom: window\.innerHeight,/, "textbox zone reaches the bottom edge");
+  assert.match(acts, /bottom: footY \+ 12,/, "textbox zone ends at the boots, mid-screen");
   const sprites = read("content/finger-sprites.js");
   for (let c = 1; c <= 10; c++) {
     assert.match(sprites, new RegExp(`^  ${c}: "data:image/webp;base64,`, "m"), `count ${c} sprite embedded`);

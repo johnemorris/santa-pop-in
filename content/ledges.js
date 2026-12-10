@@ -36,6 +36,14 @@ const Ledges = (() => {
   const free = new Set([0, 1, 2]); // elves not out right now
   let nextStart = 0; // elves pop out 1-2 s apart
   let pumpT = null;
+  // Stage occupancy (John, Dec 9): sweeping elves are a smaller-Santa
+  // event, so a sweep session claims the stage and waits out a side
+  // Santa. Stage lives in main.js; guarded for partial-load harnesses.
+  let sweepToken = null, sweepWaiting = false;
+  function releaseSweepStage() {
+    if (sweepToken && typeof Stage !== "undefined") Stage.release(sweepToken);
+    sweepToken = null;
+  }
   let gen = 0;
   let lifetime = new AbortController();
   let scrollQueued = false;
@@ -474,6 +482,13 @@ const Ledges = (() => {
   function pump() {
     if (pumpT) return;
     queue = queue.filter((l) => !l.sweeping && snowy(l) && l.el.isConnected);
+    if (!queue.length && !sweeps) { releaseSweepStage(); return; }
+    if (!sweepToken && typeof Stage !== "undefined") {
+      if (sweepWaiting) return;
+      sweepWaiting = true;
+      Stage.request("small", 5, (tok) => { sweepWaiting = false; sweepToken = tok; pump(); }, () => { sweepWaiting = false; });
+      return;
+    }
     if (!queue.length || !free.size) return;
     const wait = Math.max(0, nextStart - performance.now());
     if (wait > 0) {
@@ -893,6 +908,8 @@ const Ledges = (() => {
     lifetime = new AbortController();
     sweeps = 0;
     queue = [];
+    sweepWaiting = false;
+    releaseSweepStage();
     clearTimeout(pumpT);
     pumpT = null;
     if (motionRaf) cancelAnimationFrame(motionRaf);

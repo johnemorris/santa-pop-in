@@ -69,6 +69,13 @@ function santaSnowLevelFromDrag(startLevel, dyPx, trackH) {
   if (!(trackH > 0)) return santaSnowClamp01(startLevel, SANTA_DEFAULTS.santaSnowLevel);
   return santaSnowClamp01(santaSnowClamp01(startLevel, SANTA_DEFAULTS.santaSnowLevel) - dyPx / trackH, SANTA_DEFAULTS.santaSnowLevel);
 }
+// Absolute slider position: the level under a pointer at yPx on a track
+// spanning topPx..topPx+trackH (top = full intensity). Pressing the bar
+// jumps to the pointer and sliding follows it, scrollbar-style.
+function santaSnowLevelFromPoint(yPx, topPx, trackH) {
+  if (!(trackH > 0)) return SANTA_DEFAULTS.santaSnowLevel;
+  return santaSnowClamp01(1 - (yPx - topPx) / trackH, SANTA_DEFAULTS.santaSnowLevel);
+}
 // Textbox protection: no Santa feature may cover a focused text field.
 // Editable = text-like inputs, textareas, contenteditable, role=textbox.
 const SANTA_TEXT_INPUT_TYPES = new Set(["", "text", "search", "email", "url", "tel", "password", "number", "date", "datetime-local", "month", "week", "time"]);

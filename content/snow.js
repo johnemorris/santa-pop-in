@@ -689,25 +689,31 @@ const Snow = (() => {
 // A narrow icy strip on the right edge of the viewport, shown only while
 // constant snow is on. The bar stays faintly visible at rest so it can be
 // found without hunting (it pulses once when it first appears); hover
-// brightens and widens it. Press-and-hold then drag adjusts intensity
-// live; a plain drag slides the bar up or down the edge; double-click
+// widens it to a scrollbar-like ~14px with a pill thumb so it's easy to
+// grab. Pressing the bar adjusts at once — the level jumps to the
+// pointer and sliding follows it, at rest size too; the grip caps at
+// either end drag the bar itself up or down the edge. Double-click
 // turns constant snow (and the bar) off. Only the strip itself takes
 // pointer events, so the page underneath stays clickable.
 const SnowBar = (() => {
   const TRACK_H = 120; // compact segment; matches .snowbar height in stage.js
-  const HOLD_MS = 350;
   let bar = null, thumb = null, fill = null;
-  let drag = null, holdTimer = null;
+  let drag = null;
 
   const save = (values) => { try { globalThis.chrome?.storage?.sync?.set(values); } catch {} };
 
   function paint() {
     if (!bar) return;
     const level = santaSnowClamp01(settings.santaSnowLevel, SANTA_DEFAULTS.santaSnowLevel);
-    thumb.style.bottom = `calc(${(level * 100).toFixed(1)}% - 7px)`;
+    thumb.style.bottom = `${(level * 100).toFixed(1)}%`;
     fill.style.height = `${(level * 100).toFixed(1)}%`;
     bar.style.top = `${(santaSnowClamp01(settings.santaSnowBarY, SANTA_DEFAULTS.santaSnowBarY) * 100).toFixed(2)}%`;
     bar.setAttribute("aria-valuenow", String(Math.round(level * 100)));
+  }
+
+  function levelAt(clientY) {
+    const r = bar.getBoundingClientRect();
+    return santaSnowLevelFromPoint(clientY, r.top, r.height || TRACK_H);
   }
 
   function applyLevel(level) {
@@ -722,13 +728,15 @@ const SnowBar = (() => {
   function build() {
     bar = el("div", {
       className: "snowbar",
-      title: "Constant snow — hold and drag to adjust, drag to move, double-click to turn off",
+      title: "Constant snow — drag to adjust, drag the end grips to move the bar, double-click to turn off",
       role: "slider", "aria-label": "Constant snow intensity",
       "aria-valuemin": "0", "aria-valuemax": "100", tabindex: "0",
     });
+    el("div", { className: "snowbar-grip top", title: "Drag to move the slider" }, bar);
     const track = el("div", { className: "snowbar-track" }, bar);
     fill = el("div", { className: "snowbar-fill" }, track);
     thumb = el("div", { className: "snowbar-thumb" }, track);
+    el("div", { className: "snowbar-grip bottom", title: "Drag to move the slider" }, bar);
     bar.addEventListener("pointerdown", onDown);
     bar.addEventListener("pointermove", onMove);
     bar.addEventListener("pointerup", onUp);
@@ -745,28 +753,26 @@ const SnowBar = (() => {
   function onDown(e) {
     e.preventDefault();
     bar.setPointerCapture?.(e.pointerId);
+    // The end grips move the bar; anywhere else adjusts at once — press
+    // and slide works at the slim resting size, no hold needed.
+    const grip = e.target?.classList?.contains("snowbar-grip");
     drag = {
-      id: e.pointerId, startY: e.clientY, startLevel: settings.santaSnowLevel,
-      startBarY: settings.santaSnowBarY, at: performance.now(),
-      mode: e.target === thumb ? "adjust" : null, moved: false,
+      id: e.pointerId, startY: e.clientY,
+      mode: grip ? "move" : "adjust", moved: false,
     };
-    if (!drag.mode) holdTimer = setTimeout(() => { if (drag) { drag.mode = "adjust"; bar.classList.add("adjusting"); } }, HOLD_MS);
     bar.classList.add("active");
+    if (drag.mode === "adjust") {
+      bar.classList.add("adjusting");
+      applyLevel(levelAt(e.clientY)); // jump to the pointer, scrollbar-style
+    }
   }
 
   function onMove(e) {
     if (!drag || e.pointerId !== drag.id) return;
-    const dy = e.clientY - drag.startY;
-    if (!drag.mode && Math.abs(dy) > 6) {
-      // Moved before the hold armed: this drag repositions the bar.
-      clearTimeout(holdTimer); holdTimer = null;
-      drag.mode = "move";
-    }
+    if (Math.abs(e.clientY - drag.startY) > 2) drag.moved = true;
     if (drag.mode === "adjust") {
-      drag.moved = true;
-      applyLevel(santaSnowLevelFromDrag(drag.startLevel, dy, TRACK_H));
-    } else if (drag.mode === "move") {
-      drag.moved = true;
+      applyLevel(levelAt(e.clientY));
+    } else {
       settings.santaSnowBarY = santaSnowBarYFromDrag(e.clientY, window.innerHeight);
       paint();
     }
@@ -774,9 +780,8 @@ const SnowBar = (() => {
 
   function onUp(e) {
     if (!drag || e.pointerId !== drag.id) return;
-    clearTimeout(holdTimer); holdTimer = null;
     bar.classList.remove("active", "adjusting");
-    if (drag.mode === "adjust" && drag.moved) save({ santaSnowLevel: settings.santaSnowLevel });
+    if (drag.mode === "adjust") save({ santaSnowLevel: settings.santaSnowLevel });
     if (drag.mode === "move" && drag.moved) save({ santaSnowBarY: settings.santaSnowBarY });
     drag = null;
   }

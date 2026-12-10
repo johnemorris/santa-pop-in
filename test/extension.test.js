@@ -79,6 +79,12 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.equal(ctx.santaSnowBarYFromDrag(400, 800), 0.5);
   assert.equal(ctx.santaSnowBarYFromDrag(0, 800), 0.08);
   assert.equal(ctx.santaSnowBarYFromDrag(800, 800), 0.92);
+  // Absolute slider position: top of the track is full intensity.
+  assert.equal(ctx.santaSnowLevelFromPoint(100, 100, 120), 1);
+  assert.equal(ctx.santaSnowLevelFromPoint(220, 100, 120), 0);
+  assert.equal(ctx.santaSnowLevelFromPoint(160, 100, 120), 0.5);
+  assert.equal(ctx.santaSnowLevelFromPoint(40, 100, 120), 1, "above the track clamps to full");
+  assert.equal(ctx.santaSnowLevelFromPoint(300, 100, 120), 0, "below the track clamps to zero");
 
   // Constant snow starts falling from above: a fresh emitter seeds only
   // a tiny top band so the first flakes show within a second, and the
@@ -99,6 +105,22 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.doesNotMatch(thumbRule, /opacity: 0[; }]/, "slider thumb is never fully hidden at rest");
   assert.match(stageSrc, /\.snowbar-track \{[^}]*rgba\(125,211,252,\.5\)/, "slider track is visible at rest");
   assert.match(stageSrc, /\.snowbar\.intro \{ animation: snowbarIntro/, "bar pulses once when it first appears");
+
+  // Hover widens the track to a scrollbar-like 14px with a pill thumb;
+  // the 120px height never changes (John, Dec 9).
+  assert.match(stageSrc, /\.snowbar \{[^}]*height: 120px/, "slider height stays 120px");
+  assert.match(stageSrc, /\.snowbar:hover \.snowbar-track[^{]*\{ width: 14px/, "hover widens the track to scrollbar width");
+  assert.match(stageSrc, /\.snowbar:hover \.snowbar-thumb[^{]*\{[^}]*width: 14px; height: 24px/, "hover thumb is a grabbable pill");
+  assert.match(stageSrc, /\.snowbar-grip \{/, "end grips exist for moving the bar");
+
+  // Press-and-slide adjusts at once at rest size (no hold); the grips
+  // move the bar; double-click still turns constant snow off.
+  assert.doesNotMatch(snowSrc, /HOLD_MS/, "no press-and-hold gate on adjusting");
+  assert.match(snowSrc, /mode: grip \? "move" : "adjust"/, "grips move, the bar adjusts");
+  assert.match(snowSrc, /applyLevel\(levelAt\(e\.clientY\)\); \/\/ jump to the pointer/, "press jumps the level to the pointer");
+  assert.match(snowSrc, /snowbar-grip top/, "top grip built");
+  assert.match(snowSrc, /snowbar-grip bottom/, "bottom grip built");
+  assert.match(snowSrc, /addEventListener\("dblclick", onDoubleClick\)/, "double-click off unchanged");
 
   // Constant snow mixes small flakes (drawn ~2-4px, slower, more drift)
   // into the same spawn rate for depth, and renders softly translucent

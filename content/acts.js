@@ -598,43 +598,60 @@ async function actJingle(signal) {
   actor.remove();
 }
 
-// Finger countdown (Dec 15–24): Santa steps out at the bottom-left
-// corner — the Advent tree owns the right — left foot planted flat on
-// the bottom edge, right leg stepped out to the side, body tilted
-// ~14 degrees about the planted foot so he leans into the page, and
-// holds up the days left on his fingers. No words; the count is the
-// message. The worker claims the day (once per local day, after the
-// review ask and the delivery, before the Jingle sign); a Try-it
-// preview passes fingersPreview instead and stamps nothing.
+// Finger countdown (Dec 15–24): Santa leans in from the LEFT edge at
+// mid-screen height — eye level, like he's popping in to see you (John,
+// Dec 9: a large Santa at the bottom corner read oddly minutes after
+// the small one). Boots planted against the left edge, body tilted
+// ~14 degrees about the planted foot so he leans into the page, the
+// stepped-out leg trailing at the edge, hands up holding the days
+// left on his fingers. No words; the count is the message. The worker
+// claims the day (once per local day, after the review ask and the
+// delivery, before the Jingle sign); a Try-it preview passes
+// fingersPreview instead and stamps nothing.
 let fingersPreview = 0;
 const FINGER_SPRITE_W = 400, FINGER_SPRITE_H = 672;
 const FINGER_TILT_DEG = 14;
 // The planted (left) foot's center in sprite fractions, measured from
-// the artwork: the tilt pivots here so the foot stays flat on the
-// bottom edge while the body leans.
+// the artwork: the tilt pivots here. The raised hands touch the
+// sprite's left edge, so the pivot sits ~72px in from the screen edge:
+// after the 14-degree lean every finger stays on-screen while the
+// trailing boot rests at the edge line.
 const FINGER_FOOT_X = 0.624, FINGER_FOOT_Y = 0.97;
+// Vertical anchor (John, Dec 9): the countdown Santa pops in at the
+// SAME eye line as the lean-in peek Santa. actPeek settles with its
+// actor at bottom:15% and a 200px-wide sprite (peek-santa.webp is
+// 400x747); the face centers below were measured from both sprites'
+// artwork. The 14-degree lean about the planted foot moves the eyes
+// by ~2px, inside the match tolerance.
+const PEEK_EYE_FRAC = 0.266, FINGER_EYE_FRAC = 0.23;
+function peekEyeY(sc = sizeScale()) {
+  const peekH = Math.round(200 * sc * 747 / 400);
+  return Math.round(window.innerHeight * 0.85) - peekH + Math.round(peekH * PEEK_EYE_FRAC);
+}
 function fingerGeometry() {
   const sc = sizeScale();
   const h = Math.round(390 * sc);
   const w = Math.round(h * FINGER_SPRITE_W / FINGER_SPRITE_H);
-  const footX = Math.round(105 * sc);
-  const footY = window.innerHeight - 2;
+  const footX = Math.round(72 * sc);
+  const eyeY = peekEyeY(sc);
+  const top = eyeY - Math.round(h * FINGER_EYE_FRAC);
+  const footY = top + Math.round(h * FINGER_FOOT_Y);
   return {
     w, h,
     left: footX - Math.round(w * FINGER_FOOT_X),
-    top: footY - Math.round(h * FINGER_FOOT_Y),
-    footX,
+    top,
+    footX, footY, eyeY, centerY: top + Math.round(h / 2),
   };
 }
-// The screen area Santa's tilted step-out occupies, for the textbox
+// The screen area Santa's tilted lean-in occupies, for the textbox
 // guard: nothing Santa does may cover a text field someone is typing in.
 function fingerZoneRect() {
-  const { h, top, footX } = fingerGeometry();
+  const { h, top, footX, footY } = fingerGeometry();
   return {
     left: 0,
     right: footX + Math.round(h * 0.45),
     top: top + Math.round(h * 0.05),
-    bottom: window.innerHeight,
+    bottom: footY + 12,
   };
 }
 function fingerZoneBlocked() {
@@ -658,13 +675,12 @@ async function actFingers(signal) {
     src, alt: "",
     style: `width:${w}px;height:${h}px;`,
   }, actor);
-  // He steps out from below the bottom-left corner into the tilted
-  // pose: the planted left foot lands flat on the bottom edge, the
-  // stepped-out right boot stays at the left edge, and the 14-degree
-  // tilt about the planted foot leans him into the page with every
-  // finger on-screen and countable.
+  // He leans in from the left edge at mid height into the tilted pose:
+  // boots planted against the edge line, the 14-degree tilt about the
+  // planted foot leaning him into the page with every finger on-screen
+  // and countable. He leaves back out the same edge.
   const lean = `rotate(${FINGER_TILT_DEG}deg)`;
-  const away = "translate(-70px, 130px) rotate(2deg)";
+  const away = "translate(-190px, 12px) rotate(2deg)";
   Sound.sign();
   const enter = actor.animate(
     [{ transform: away }, { transform: lean }],
@@ -1134,10 +1150,11 @@ async function actCloud(signal) {
     sleep(1600, signal).then(() => { if (!signal.aborted) Ledges.sweepAll(); });
   }
 
-  // Santa always comes next to clear whatever fell.
+  // Santa always comes next to clear whatever fell. The blower is a
+  // smaller-Santa event: it waits for the stage (a side Santa may be out).
   if (!signal.aborted && settings.santaActs.blower) {
     await sleep(1500, signal);
-    if (!signal.aborted && Snow.hasPile()) await actBlower(signal, null);
+    if (!signal.aborted && Snow.hasPile()) await stageBlower(signal, null);
   }
 }
 
@@ -1200,6 +1217,18 @@ const ACTS = {
   fingers: actFingers,
 };
 
+// The leaf blower is a smaller-Santa event: it claims the stage like any
+// other act, waiting out a side Santa (or another event) instead of
+// sharing the screen. Stage lives in main.js; the typeof guard keeps
+// partial-load harnesses working.
+async function stageBlower(signal, fromX) {
+  const token = typeof Stage === "undefined" ? {} : await Stage.wait("small", 5, signal);
+  if (!token || signal.aborted) return;
+  try { await actBlower(signal, fromX); } catch {} finally {
+    if (typeof Stage !== "undefined") Stage.release(token);
+  }
+}
+
 // Clicking the snow pile: Santa comes to clear it (or it just melts away).
 function onPileClick(x) {
   if (!canAnimateHere()) return;
@@ -1207,7 +1236,7 @@ function onPileClick(x) {
   if (settings.santaActs.blower) {
     blowerCtl?.abort();
     blowerCtl = new AbortController();
-    actBlower(blowerCtl.signal, x).catch(() => {});
+    stageBlower(blowerCtl.signal, x).catch(() => {});
   } else {
     Snow.fadePile();
   }

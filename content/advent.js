@@ -1675,6 +1675,14 @@ const Advent = (() => {
   async function carryAway(p, signal, quick = false) {
     if (signal.aborted || !p.node.isConnected) return;
     if (!settings.santaActs?.elves || reduced() || typeof Ledges === "undefined") return fadeBox(p, signal);
+    // The carrying elf is a smaller-Santa event: he waits for the stage
+    // rather than crossing in front of a side Santa. The lid pop and the
+    // ornament reveal are the user's own action and already happened.
+    const stageTok = typeof Stage === "undefined" ? {} : await Stage.wait("small", 5, signal);
+    if (!stageTok || signal.aborted || !p.node.isConnected) {
+      if (stageTok && typeof Stage !== "undefined") Stage.release(stageTok);
+      return;
+    }
     const svg = p.node.firstElementChild;
     const r = svg.getBoundingClientRect();
     const k = r.width / p.art.width;
@@ -1736,6 +1744,7 @@ const Advent = (() => {
     } finally {
       box.remove();
       Ledges.returnElf(borrowed);
+      if (typeof Stage !== "undefined") Stage.release(stageTok);
     }
   }
 
@@ -2054,6 +2063,14 @@ const Advent = (() => {
   async function elfDragSign(sg, away) {
     const signal = sg.motion.signal;
     if (signal.aborted || !sg.node.isConnected) return;
+    // The sign elf is a smaller-Santa event: he waits for the stage
+    // rather than dragging the board across a side Santa. The placed
+    // sign itself is set dressing and claims nothing.
+    const stageTok = typeof Stage === "undefined" ? {} : await Stage.wait("small", 5, signal);
+    if (!stageTok || signal.aborted || !sg.node.isConnected) {
+      if (stageTok && typeof Stage !== "undefined") Stage.release(stageTok);
+      return;
+    }
     const b = sg.box, t = b.t;
     const borrowed = Ledges.borrowElf();
     const hgt = Math.round(Math.max(58, Math.min(150, t.height * 0.32)) * borrowed.who.size);
@@ -2123,6 +2140,7 @@ const Advent = (() => {
     } catch {} finally {
       box.remove();
       Ledges.returnElf(borrowed);
+      if (typeof Stage !== "undefined") Stage.release(stageTok);
     }
   }
   const signByElf = () => Boolean(settings.santaActs?.elves) && !reduced() && typeof Ledges !== "undefined";

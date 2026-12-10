@@ -19,6 +19,83 @@ const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 let reviewNext = false, adventNext = null, jingleNext = false, fingersNext = 0;
 const advent = () => (typeof Advent === "undefined" ? null : Advent);
 
+// Stage occupancy (John, Dec 9): the large side Santa (peek lean-in, finger
+// countdown) must never share the screen with a smaller-Santa event, and a
+// smaller event must never start while the side Santa is out. Whoever is
+// due second WAITS — deferred, not skipped — and runs when the stage
+// clears. Decorations and the snow cloud are ambient and never claim the
+// stage. One occupant at a time; waiters run in precedence order (review,
+// delivery, fingers, Jingle, peek, then the rest), FIFO within a rank.
+// Out-of-band actor events (leaf blower, elf sweep, gift-box carry, the
+// magic-sign elf) claim the stage through Stage.wait/request so the rule
+// holds for them too. Defined here (main.js loads last); other files
+// reach it at call time behind a typeof guard.
+const Stage = (() => {
+  let owner = null; // { kind: "side" | "small", token }
+  const queue = []; // { kind, rank, start(token), onCancel }
+  const claim = (kind) => {
+    if (owner) return null;
+    const token = {};
+    owner = { kind, token };
+    return token;
+  };
+  const pump = () => {
+    if (owner || !queue.length) return;
+    queue.sort((a, b) => a.rank - b.rank);
+    const item = queue.shift();
+    item.start(claim(item.kind));
+  };
+  const release = (token) => {
+    if (!owner || owner.token !== token) return;
+    owner = null;
+    pump();
+  };
+  const enqueue = (kind, rank, start, onCancel) => { queue.push({ kind, rank, start, onCancel }); };
+  const request = (kind, rank, start, onCancel) => {
+    const token = claim(kind);
+    if (token) { start(token); return true; }
+    enqueue(kind, rank, start, onCancel);
+    return false;
+  };
+  // Promise form for out-of-band events: resolves with the stage token
+  // when the stage is theirs, or null if their signal aborts (or the
+  // stage is cleared) while waiting.
+  const wait = (kind, rank, signal) => new Promise((resolve) => {
+    if (signal?.aborted) return resolve(null);
+    let settled = false;
+    const done = (v) => { if (!settled) { settled = true; signal?.removeEventListener("abort", onAbort); resolve(v); } };
+    const onAbort = () => { cancel(item); done(null); };
+    const item = { kind, rank, start: (t) => done(t), onCancel: () => done(null) };
+    const cancel = (it) => { const i = queue.indexOf(it); if (i >= 0) queue.splice(i, 1); };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const token = claim(kind);
+    if (token) done(token);
+    else queue.push(item);
+  });
+  const clear = () => {
+    owner = null;
+    for (const item of queue.splice(0)) item.onCancel?.();
+  };
+  return {
+    busy: () => owner !== null,
+    kind: () => owner?.kind || null,
+    claim, release, enqueue, request, wait, clear,
+    queued: () => queue.length,
+  };
+})();
+// Acts that render the large side Santa. Everything else with an actor is
+// a smaller-Santa event; the cloud is ambient and claims nothing.
+const SIDE_ACTS = new Set(["peek", "fingers"]);
+const actRank = (name) =>
+  name === "review" ? 0 : name === "advent" ? 1 : name === "fingers" ? 2 : name === "jingle" ? 3 : SIDE_ACTS.has(name) ? 4 : 5;
+let currentKind = null, currentToken = null, cloudCtl = null;
+let fireFromStage = false, fireQueued = false;
+const queuedActs = new Set(); // act names waiting for the stage (claims held)
+function releaseQueuedClaims(name) {
+  if (name === "fingers") releaseFingers();
+  if (name === "advent" && adventNext) { releaseDelivery(adventNext); adventNext = null; advent()?.setNext(null); }
+}
+
 function pickAct() {
   const on = Object.keys(ACT_WEIGHTS).filter((k) => settings.santaActs[k]);
   if (!on.length) return null;
@@ -74,11 +151,24 @@ function releaseFingers() {
   fingersNext = 0;
   _safeSend({ type: "santa-fingers-release" });
 }
+function deferFire() {
+  // An out-of-band event (blower, elf sweep, gift carry) holds the stage:
+  // wait for it to finish, then fire fresh. Nothing is claimed from the
+  // worker yet, so a deferred finger countdown still stamps only on show.
+  if (fireQueued) return;
+  fireQueued = true;
+  Stage.enqueue("small", 1, (token) => {
+    fireQueued = false;
+    fireFromStage = true;
+    fire().catch(() => {}).finally(() => { fireFromStage = false; Stage.release(token); });
+  }, () => { fireQueued = false; });
+}
 async function fire() {
   timerId = null;
   if (!_runtimeAlive()) return invalidateExtension();
   const epoch = scheduleEpoch;
   if (!canAnimateHere() || reducedMotion?.matches || current) return;
+  if (!fireFromStage && Stage.busy()) return deferFire();
   const wantAdvent = Boolean(advent()?.wantsPresent());
   const act = pickAct() || (wantAdvent ? "advent" : settings.santaActs.peek && santaFingerCount(new Date()) ? "fingers" : null);
   if (act && wantAdvent) advent()?.holdToday();
@@ -149,23 +239,72 @@ function resume() {
   }
   syncConstantSnow();
 }
-async function run(name) {
-  if (!Object.hasOwn(ACTS, name) || !canAnimateHere()) return;
+function startAct(name, token) {
+  queuedActs.delete(name);
+  if (!canAnimateHere()) {
+    // The appearance was lost while waiting for the stage: hand the
+    // worker claims back so the delivery/count still happen later.
+    releaseQueuedClaims(name);
+    Stage.release(token);
+    if (canAnimateHere()) schedule();
+    return;
+  }
   scheduleEpoch++;
   clearTimeout(timerId); timerId = null;
   current?.abort();
-  const ctl = new AbortController(); current = ctl;
-  try { await ACTS[name](ctl.signal); } catch {} finally {
-    if (current === ctl) {
-      current = null;
-      if (canAnimateHere()) schedule();
+  const ctl = new AbortController();
+  current = ctl; currentKind = SIDE_ACTS.has(name) ? "side" : "small"; currentToken = token;
+  (async () => {
+    try { await ACTS[name](ctl.signal); } catch {} finally {
+      if (current === ctl) {
+        current = null; currentKind = null;
+        const t = currentToken; currentToken = null;
+        Stage.release(t); // a waiter (side act, delivery, Try-it) goes next
+        if (!current && canAnimateHere()) schedule();
+      }
     }
+  })();
+}
+// The snow cloud is ambient (John's list): it drifts on its own
+// controller and never claims the stage, so appearances proceed while it
+// crosses. Its tail events (elf sweep, leaf blower) claim the stage
+// themselves when they come due.
+function runCloud() {
+  cloudCtl?.abort();
+  const ctl = new AbortController();
+  cloudCtl = ctl;
+  (async () => {
+    try { await ACTS.cloud(ctl.signal); } catch {} finally { if (cloudCtl === ctl) cloudCtl = null; }
+  })();
+  if (!current && canAnimateHere()) schedule();
+}
+function run(name) {
+  if (!Object.hasOwn(ACTS, name) || !canAnimateHere()) return;
+  if (name === "cloud") return runCloud();
+  const kind = SIDE_ACTS.has(name) ? "side" : "small";
+  if (current && currentKind === "small" && kind === "small") {
+    // Small-over-small keeps the old Try-it feel: the running act gives
+    // way. Releasing the stage first lets any higher-precedence waiter
+    // (a deferred countdown, a delivery) go before this one.
+    const ctl = current, t = currentToken;
+    current = null; currentKind = null; currentToken = null;
+    ctl.abort();
+    queuedActs.add(name);
+    Stage.enqueue(kind, actRank(name), (tok) => startAct(name, tok), () => { queuedActs.delete(name); releaseQueuedClaims(name); });
+    Stage.release(t);
+    return;
   }
+  // Side acts never preempt and are never preempted: they wait for the
+  // stage to clear, and smaller events wait for them in turn.
+  queuedActs.add(name);
+  Stage.request(kind, actRank(name), (tok) => startAct(name, tok), () => { queuedActs.delete(name); releaseQueuedClaims(name); });
 }
 function stopTransient() {
   scheduleEpoch++;
   pauseTimer();
-  current?.abort(); current = null;
+  current?.abort(); current = null; currentKind = null; currentToken = null;
+  cloudCtl?.abort(); cloudCtl = null;
+  Stage.clear(); // deferred acts hand their worker claims back via onCancel
   blowerCtl?.abort(); blowerCtl = null;
   for (const rec of [...activeCanes]) rec.cleanup();
   Sound.stop(); Snow.suspend();

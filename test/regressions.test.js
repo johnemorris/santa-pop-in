@@ -796,3 +796,122 @@ test("cloud drag suppresses only completed-drag clicks and never swallows clicks
   c2.flush();
   assert.equal(c2.isStopped(), true, "subsequent click after completed drag dismisses cloud");
 });
+
+// ---------------------------------------------------------- stage exclusivity
+// John, Dec 9: the large side Santa (peek, finger countdown) never shares
+// the screen with a smaller-Santa event; whoever is due second waits.
+function stageHarness() {
+  const sent = [];
+  let approval = null;
+  const gates = {};
+  const mkAct = (name) => (signal) => new Promise((res) => {
+    gates[name].started++;
+    gates[name].release = res;
+    signal?.addEventListener?.("abort", () => res(), { once: true });
+  });
+  for (const n of ["walk", "peek", "fingers", "advent", "sleigh"]) gates[n] = { started: 0, release: null };
+  const ctx = vm.createContext({
+    setTimeout, clearTimeout, performance, AbortController, Object, Promise,
+    window: { addEventListener() {}, matchMedia: () => ({ matches: false }) },
+    document: { visibilityState: "visible", fullscreenElement: null, hasFocus: () => true, addEventListener() {} },
+    FREQ_MINUTES: { 3: [3, 6] }, ACT_WEIGHTS: { walk: 1 }, rand: (a) => a,
+    isActiveHere() { return ctx.enabled; }, isSitePaused: () => false, enabled: true,
+    Decor: { render() {}, clear() {}, activity() {} }, Sound: { stop() {} },
+    Snow: { clear() {}, suspend() {}, setConstant() {}, evaporate() {} }, SnowBar: { sync() {} }, activeCanes: [],
+    ACTS: { walk: mkAct("walk"), peek: mkAct("peek"), fingers: mkAct("fingers"), advent: mkAct("advent"), sleigh: mkAct("sleigh"), cloud: async () => {} },
+    chrome: {
+      runtime: { id: "test-extension", sendMessage(m, cb) { sent.push(m); if (m.type === "santa-may-show") approval = cb; else cb({ ok: true, active: true, revision: 1, due: Date.now() + 180000 }); }, onMessage: { addListener() {} } },
+      storage: { sync: { get(_d, cb) { cb({}); } }, onChanged: { addListener() {} } },
+    },
+  });
+  vm.runInContext(read("settings.js"), ctx);
+  vm.runInContext("let ownsActivity=true; function canAnimateHere(){return ownsActivity && isActiveHere() && document.visibilityState === 'visible' && !document.fullscreenElement;} let settings=mergeSantaSettings(); let blowerCtl=null; let host=null,root=null,layer=null; let sleighTeamPreview=null; let fingersPreview=0;", ctx);
+  vm.runInContext(read("content/main.js"), ctx);
+  return { ctx, gates, sent, approve: (r) => approval(r), Stage: vm.runInContext("Stage", ctx) };
+}
+const stageTick = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); };
+
+test("stage: a side act waits for a running smaller event, then runs", async () => {
+  const h = stageHarness();
+  h.ctx.run("walk");
+  await stageTick();
+  assert.equal(h.gates.walk.started, 1);
+  h.ctx.run("fingers");
+  await stageTick();
+  assert.equal(h.gates.fingers.started, 0, "countdown Santa waits while the stroll is out");
+  h.gates.walk.release();
+  await stageTick();
+  assert.equal(h.gates.fingers.started, 1, "countdown runs once the stage clears");
+});
+
+test("stage: a smaller event waits for a running side act", async () => {
+  const h = stageHarness();
+  h.ctx.run("peek");
+  await stageTick();
+  assert.equal(h.gates.peek.started, 1);
+  h.ctx.run("walk");
+  h.ctx.run("advent");
+  await stageTick();
+  assert.equal(h.gates.walk.started, 0, "stroll waits for the lean-in");
+  assert.equal(h.gates.advent.started, 0, "delivery waits for the lean-in");
+  h.gates.peek.release();
+  await stageTick();
+  assert.equal(h.gates.advent.started, 1, "delivery goes first when the side act finishes");
+  assert.equal(h.gates.walk.started, 0);
+  h.gates.advent.release();
+  await stageTick();
+  assert.equal(h.gates.walk.started, 1);
+});
+
+test("stage: small-over-small preempts, but a waiting countdown keeps precedence", async () => {
+  const h = stageHarness();
+  h.ctx.run("walk");
+  await stageTick();
+  h.ctx.run("fingers"); // waits behind the stroll
+  h.ctx.run("sleigh"); // Try-it: preempts the stroll
+  await stageTick();
+  assert.equal(h.gates.fingers.started, 1, "the waiting countdown takes the freed stage first");
+  assert.equal(h.gates.sleigh.started, 0, "the preempting Try-it queues behind it");
+  h.gates.fingers.release();
+  await stageTick();
+  assert.equal(h.gates.sleigh.started, 1);
+});
+
+test("stage: a deferred finger countdown claims its day only when the stage is clear", async () => {
+  const h = stageHarness();
+  const tok = h.Stage.claim("small"); // an out-of-band event (blower) holds the stage
+  assert.ok(tok);
+  const pending = h.ctx.fire();
+  await stageTick();
+  assert.equal(h.sent.some((m) => m.type === "santa-may-show"), false, "no worker claim (no stamp) while the stage is busy");
+  h.Stage.release(tok);
+  await stageTick();
+  assert.equal(h.sent.some((m) => m.type === "santa-may-show"), true, "the appearance fires once the stage clears");
+  h.approve({ ok: true, fingers: 5 });
+  await pending;
+  await stageTick();
+  assert.equal(h.gates.fingers.started, 1, "the countdown shows right after its claim");
+});
+
+test("stage: a queued countdown hands its stamp back when the appearance is lost", async () => {
+  const h = stageHarness();
+  h.ctx.run("walk");
+  await stageTick();
+  vm.runInContext("fingersNext = 5", h.ctx); // claimed, waiting for the stage
+  h.ctx.run("fingers");
+  await stageTick();
+  assert.equal(h.gates.fingers.started, 0);
+  h.ctx.stopTransient();
+  await stageTick();
+  assert.equal(h.sent.some((m) => m.type === "santa-fingers-release"), true, "the day's stamp is released, not consumed");
+  assert.equal(h.gates.fingers.started, 0, "the countdown never showed");
+  assert.equal(h.Stage.busy(), false, "the stage is free after suspend");
+});
+
+test("stage: out-of-band actor events claim the stage (blower, sweep, gift carry, sign elf)", () => {
+  assert.match(read("content/acts.js"), /Stage\.wait\("small", 5, signal\)/, "leaf blower waits for the stage");
+  assert.match(read("content/ledges.js"), /Stage\.request\("small", 5/, "elf sweep session claims the stage");
+  assert.match(read("content/advent.js"), /Stage\.wait\("small", 5, signal\)/, "gift carry and sign elf wait for the stage");
+  assert.match(read("content/main.js"), /const SIDE_ACTS = new Set\(\["peek", "fingers"\]\)/, "side acts are peek and the countdown");
+  assert.match(read("content/main.js"), /if \(name === "cloud"\) return runCloud\(\);/, "the ambient cloud never claims the stage");
+});
