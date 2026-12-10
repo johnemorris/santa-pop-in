@@ -1010,6 +1010,29 @@ test("strip order: every hung ornament once, the star last", () => {
   assert.deepEqual([...ctx.santaAdventStripOrder({ 24: 23 }, () => 0.5)], [24], "star alone still strips");
 });
 
+test("strip pacing: each ornament is a readable beat — 1.5–2.1s round-trips, full tree in 12–18s", () => {
+  const ctx = settingsCtx();
+  const full = ctx.santaAdventStripPacing(23, 3);
+  assert.ok(full.roundTrip >= 1500 && full.roundTrip <= 2100, "full tree: round-trip in the readable band");
+  const total = full.trips * full.roundTrip;
+  assert.ok(total >= 12000 && total <= 18000, `full tree strips in ~12–18s (got ${total}ms)`);
+  assert.ok(full.grabPause >= 250, "a real grab pause at the tree");
+  assert.ok(Math.abs(full.perTrip * 2 + full.grabPause + full.liftMs - full.roundTrip) <= 2, "legs + pause + lift make the round-trip");
+  const sparse = ctx.santaAdventStripPacing(2, 2);
+  assert.ok(sparse.roundTrip >= 1500, "a sparse tree still reads, never rushed");
+  const one = ctx.santaAdventStripPacing(1, 2);
+  assert.ok(one.roundTrip >= 1500 && one.trips === 1, "one ornament still gets its full beat");
+});
+
+test("dismantle show: elves pause to grab; Santa's glitter travels to the tree", () => {
+  const src = read("content/advent.js");
+  assert.match(src, /santaAdventStripPacing\(queue\.length, crew\)/, "the strip takes its pacing from the helper");
+  assert.match(src, /await sleep\(grabPause, signal\)/, "the elf pauses at the tree before the ornament lifts");
+  assert.match(src, /async function glitterStreak\(signal, x0, y0, x1, y1\)/, "the glitter streak travels hand to tree");
+  assert.match(src, /await glitterStreak\(signal, handX, handY, tx, ty\)/, "the streak lands before the tree fades");
+  assert.ok(!/const speed = 520/.test(src), "the old frantic 520px/s rush is gone");
+});
+
 test("manual dismantle claim: a standing tree in December hands out the show; closed or out of season does not", () => {
   const ctx = settingsCtx();
   let r = ctx.santaAdventClaim(null, at(12, 20, 9));

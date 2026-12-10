@@ -1307,8 +1307,9 @@ const Advent = (() => {
   }
 
   // Jan 1 (or the first visit Jan 2–7, or the popup's Dismantle control):
-  // the elves rush out and strip the tree, Santa snaps his fingers, and the
-  // tree sparkles away. The season closes only when the show completes (the
+  // the elves strip the tree at a readable pace, Santa sends a streak of
+  // glitter magic across to it, and the tree sparkles away. The season
+  // closes only when the show completes (the
   // worker stamps `closed` on our commit message); a cut-short show releases
   // the reservation and re-runs cleanly next visit because state is
   // untouched until commit. A Try-it preview (job.preview) plays the same
@@ -1343,22 +1344,22 @@ const Advent = (() => {
     }
   }
 
-  // 2–3 elves, comedic pace: each runs in, grabs its next ornament off the
-  // tree, carries it overhead off-screen, and comes back for more until the
-  // tree is bare (the star is left for Santa's snap). Pace scales so a full
-  // tree takes ~6–8s and a sparse one still reads.
+  // 2–3 elves at a deliberate, readable pace: each runs in, pauses at the
+  // tree to grab its next ornament, carries it overhead off-screen, and
+  // comes back for more until the tree is bare (the star is left for
+  // Santa's glitter). Every ornament is a distinct beat — roughly
+  // 1.5–2.1s per round-trip, a full tree in ~12–18s.
   async function elfStrip(order, signal) {
     const queue = order.filter((d) => d !== SANTA_ADVENT_STAR_DAY);
     const crew = Math.min(3, Math.max(2, Math.ceil(queue.length / 6)));
-    // perTrip caps EACH leg (run-in and exit), so budget half the strip
-    // time per leg: a full tree strips in ~7–9s, a sparse one still reads.
-    const perTrip = Math.max(300, Math.min(900, 7000 / Math.max(1, queue.length) * crew / 2));
+    const pacing = santaAdventStripPacing(queue.length, crew);
     const workers = [];
-    for (let i = 0; i < crew; i++) workers.push(elfStripper(queue, i, perTrip, signal));
+    for (let i = 0; i < crew; i++) workers.push(elfStripper(queue, i, pacing, signal));
     await Promise.all(workers);
   }
 
-  async function elfStripper(queue, lane, perTrip, signal) {
+  async function elfStripper(queue, lane, pacing, signal) {
+    const { perTrip, grabPause, liftMs } = pacing;
     const borrowed = Ledges.borrowElf();
     const t = treeBox();
     const hgt = Math.round(Math.max(58, Math.min(150, t.height * 0.32)) * borrowed.who.size);
@@ -1369,9 +1370,12 @@ const Advent = (() => {
     box.style.left = "0px";
     box.style.top = `${Math.round(groundY - hgt + 2)}px`;
     box.style.zIndex = "40";
-    const speed = 520; // a proper rush — twice the 260 stroll, well past the 220 quick-carry
-    sprite.face.style.setProperty("--beat", `${Ledges.beatFor(speed, hgt, borrowed.who)}s`);
-    const ms = (d) => Math.max(240, (Math.abs(d) / speed) * 1000);
+    const speed = 250; // a purposeful scurry, near the 260 stroll — readable, not a blur
+    // The stride beat follows each leg's effective ground speed, so the
+    // feet plant instead of skating when a long leg hits the duration cap.
+    const beat = (dist, dur) => sprite.face.style.setProperty("--beat",
+      `${Ledges.beatFor(Math.abs(dist) / Math.max(1, dur) * 1000, hgt, borrowed.who)}s`);
+    const ms = (d) => Math.max(420, (Math.abs(d) / speed) * 1000);
     let fromLeft = lane % 2 === 0;
     try {
       while (queue.length && !signal.aborted) {
@@ -1384,38 +1388,45 @@ const Advent = (() => {
         const stand = Math.max(4, Math.min(W - wid - 4, pt.x - wid * 0.5));
         face.style.transform = fromLeft ? "" : "scaleX(-1)";
         box.classList.add("arm-swing");
+        const inDur = Math.min(perTrip, ms(stand - from));
+        beat(stand - from, inDur);
         await played(box.animate(
           [{ transform: `translateX(${from}px)` }, { transform: `translateX(${stand}px)` }],
-          { duration: Math.min(perTrip, ms(stand - from)), easing: "linear", fill: "forwards" }), signal);
+          { duration: inDur, easing: "ease-out", fill: "forwards" }), signal);
         if (signal.aborted) return;
-        // Grab: the ornament leaves the tree svg and rides in the elf's hands.
+        // Grab pause: the elf stops under the ornament and reaches up — a
+        // distinct beat while the ornament is still on the tree — then it
+        // lifts into the elf's hands.
+        box.classList.remove("arm-swing");
+        box.classList.add("carrying");
+        sprite.nearArm.style.transform = "rotate(-70deg)";
+        sprite.farArm.style.transform = "rotate(-110deg)";
+        await sleep(grabPause, signal);
+        if (signal.aborted) return;
         stripped.add(day);
         paintTree();
         const f = ornNode(day, pt.unit * 0.9, "stripping");
         f.orn.style.zIndex = "41";
         layer.appendChild(f.orn);
         const grabX = pt.x - f.hx, grabY = pt.y - f.hy;
-        box.classList.remove("arm-swing");
-        box.classList.add("carrying");
-        sprite.nearArm.style.transform = "rotate(-70deg)";
-        sprite.farArm.style.transform = "rotate(-110deg)";
         const carryY = groundY - hgt * 0.98 - f.hy;
         await played(f.orn.animate(
           [{ transform: `translate(${grabX}px,${grabY}px)` }, { transform: `translate(${stand + wid * 0.5 - f.hx}px,${carryY}px) rotate(-4deg)` }],
-          { duration: 180, easing: "ease-out", fill: "forwards" }), signal);
+          { duration: liftMs, easing: "ease-out", fill: "forwards" }), signal);
         if (signal.aborted) { f.orn.remove(); return; }
         // Off-screen with it, alternating exits for comic traffic.
         const exitLeft = !fromLeft;
         const to = exitLeft ? -wid - 30 : W + wid + 30;
         face.style.transform = exitLeft ? "scaleX(-1)" : "";
         const dur = Math.min(perTrip, ms(to - stand));
+        beat(to - stand, dur);
         const run = box.animate(
           [{ transform: `translateX(${stand}px)` }, { transform: `translateX(${to}px)` }],
-          { duration: dur, easing: "linear", fill: "forwards" });
+          { duration: dur, easing: "ease-in", fill: "forwards" });
         f.orn.animate(
           [{ transform: `translate(${stand + wid * 0.5 - f.hx}px,${carryY}px) rotate(-4deg)` },
            { transform: `translate(${to + wid * 0.5 - f.hx}px,${carryY}px) rotate(-4deg)` }],
-          { duration: dur, easing: "linear", fill: "forwards" });
+          { duration: dur, easing: "ease-in", fill: "forwards" });
         await played(run, signal);
         f.orn.remove();
         fromLeft = !fromLeft;
@@ -1430,7 +1441,7 @@ const Advent = (() => {
   async function fadeOrnaments(order, signal) {
     for (const day of order) {
       if (signal.aborted) return;
-      if (day === SANTA_ADVENT_STAR_DAY) continue; // the snap takes the star
+      if (day === SANTA_ADVENT_STAR_DAY) continue; // Santa's glitter takes the star
       stripped.add(day);
       paintTree();
       const pt = treePoint(santaAdventPos(state(), day) || [0.5, 0.5]);
@@ -1439,10 +1450,64 @@ const Advent = (() => {
     }
   }
 
-  // Santa strolls in beside the bare tree, snaps his fingers, and the tree
-  // (star last, with one final glow) fades away in rising sparkles. Unopened
-  // presents sparkle away with it — they've had their season. Then a wave
-  // goodbye and out.
+  // One mote of gold glitter: a little star or dot that twinkles, drifts
+  // a touch, and fades — big enough to read as glitter in motion.
+  function glitterMote(x, y) {
+    if (!treeWrap?.isConnected || !activeHere() || !canAnimateHere()) return;
+    const star = Math.random() < 0.55;
+    const size = star ? rand(10, 16) : rand(5, 9);
+    const color = ["#ffd23f", "#fff3b0", "#ffe873", "#ffffff"][Math.floor(Math.random() * 4)];
+    const p = el("div", {
+      className: `glitter ${star ? "star" : "dot"}`,
+      style: `left:${x}px;top:${y}px;width:${size}px;height:${size}px;background:${color};box-shadow:0 0 ${star ? 9 : 6}px ${color};z-index:43;`,
+    });
+    p.animate(
+      [
+        { transform: "translate(-50%,-50%) scale(.3) rotate(0deg)", opacity: 1 },
+        { transform: `translate(calc(-50% + ${rand(-6, 10)}px), calc(-50% + ${rand(2, 12)}px)) scale(1.15) rotate(${rand(-160, 160)}deg)`, opacity: 1, offset: 0.4 },
+        { transform: `translate(calc(-50% + ${rand(-4, 14)}px), calc(-50% + ${rand(10, 26)}px)) scale(.15) rotate(${rand(-260, 260)}deg)`, opacity: 0 },
+      ],
+      { duration: rand(620, 980), easing: "ease-out", fill: "forwards" }
+    ).onfinish = () => p.remove();
+  }
+
+  // A stream of glitter magic traveling from Santa's hand to the tree:
+  // motes emitted along a gently arcing path, gathering speed, each
+  // twinkling out behind the head so the streak reads as magic moving
+  // through the air — not a burst that simply appears at the tree.
+  async function glitterStreak(signal, x0, y0, x1, y1) {
+    if (reduced()) return;
+    const dur = 820;
+    const cx = (x0 + x1) / 2, cy = Math.min(y0, y1) - Math.max(34, Math.abs(x1 - x0) * 0.14);
+    const at = (e) => {
+      const u = 1 - e;
+      return [u * u * x0 + 2 * u * e * cx + e * e * x1, u * u * y0 + 2 * u * e * cy + e * e * y1];
+    };
+    const t0 = performance.now();
+    await new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      setTimeout(finish, dur + 500); // a hidden tab stalls rAF; never hang the show
+      const step = () => {
+        if (done || signal.aborted) return finish();
+        const t = Math.min(1, (performance.now() - t0) / dur);
+        const e = Math.pow(t, 1.45); // thrown magic: slow off the hand, gathering speed
+        for (let i = 0; i < 3; i++) {
+          const [x, y] = at(Math.max(0, e - i * 0.05));
+          glitterMote(x + rand(-8, 8), y + rand(-6, 6));
+        }
+        if (Math.random() < 0.5) { const [x, y] = at(e); glint(x, y, true); }
+        if (t >= 1) return finish();
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  // Santa strolls in beside the bare tree, sends a streak of glitter
+  // magic across to it, and the tree (star last, with one final glow)
+  // fades away in rising sparkles. Unopened presents sparkle away with
+  // it — they've had their season. Then a wave goodbye and out.
   async function santaSnap(signal) {
     const sc = sizeScale();
     const W = window.innerWidth;
@@ -1452,7 +1517,8 @@ const Advent = (() => {
     const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
     const from = -width - 10;
     const exitX = W + 10;
-    const stopX = Math.max(8, Math.min(W - width * 0.55, treeBox().left - width * 0.6));
+    // Stand clear of the tree, so the glitter has room to visibly travel.
+    const stopX = Math.max(8, Math.min(W - width * 0.55, treeBox().left - width * 1.3));
     const stopBells = Sound.walk(signal);
     const ms = (d) => (Math.abs(d) / 110) * 1000;
     try {
@@ -1464,22 +1530,33 @@ const Advent = (() => {
       spawnSpeechBubble(body, "Happy New Year!");
       await sleep(700, signal);
       if (signal.aborted) return;
-      // The snap: a quick raised-hand hop with a sparkle burst at his hand.
+      // The cast: Santa leans toward the tree, hand raised, glitter
+      // gathering at his fingers — then the streak streams across.
       const rigH = Math.round(width * 305 / 260);
       const handX = stopX + width * 0.82, handY = window.innerHeight - rigH * 0.72;
       body.animate(
-        [{ transform: "none" }, { transform: "translateY(-8px) rotate(-3deg)", offset: 0.4 }, { transform: "none" }],
-        { duration: 420, easing: "ease-out" });
-      for (let i = 0; i < 10; i++) later(() => { if (!signal.aborted) glint(handX + rand(-14, 14), handY + rand(-10, 10), i % 2 === 0); }, i * 45);
-      await sleep(320, signal);
+        [{ transform: "none" }, { transform: "translateX(9px) rotate(4deg)", offset: 0.45 }, { transform: "none" }],
+        { duration: 540, easing: "ease-out" });
+      for (let i = 0; i < 7; i++) later(() => { if (!signal.aborted) glint(handX + rand(-11, 11), handY + rand(-8, 8), true); }, i * 40);
+      await sleep(280, signal);
       if (signal.aborted) return;
-      // The tree sparkles away: rising glints, a 1.5s fade, the star glowing
-      // last; unopened presents twinkle out with it.
+      // The tree sparkles away: the glitter streak blooms where it lands,
+      // rising glints follow, a 1.5s fade, the star glowing last; unopened
+      // presents twinkle out with it.
       const r = treeWrap?.getBoundingClientRect();
       if (r?.height) {
-        for (let i = 0; i < 26; i++) later(() => {
+        const tx = r.left + r.width * 0.5, ty = r.top + r.height * 0.3;
+        await glitterStreak(signal, handX, handY, tx, ty);
+        if (signal.aborted) return;
+        for (let i = 0; i < 20; i++) later(() => {
+          if (signal.aborted) return;
+          const bx = tx + rand(-0.3, 0.3) * r.width, by = ty + rand(-0.22, 0.38) * r.height;
+          glitterMote(bx, by);
+          glint(bx, by, i % 3 !== 0);
+        }, i * 28);
+        for (let i = 0; i < 22; i++) later(() => {
           if (!signal.aborted) glint(r.left + rand(0.15, 0.85) * r.width, r.top + rand(0.05, 0.95) * r.height, i % 3 !== 0);
-        }, i * 55);
+        }, 160 + i * 55);
         const star = treeSvg?.querySelector(".adv-star");
         if (star) {
           star.style.filter = "brightness(1.9) drop-shadow(0 0 14px #fbbf24)";

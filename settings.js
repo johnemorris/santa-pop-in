@@ -365,6 +365,21 @@ function santaAdventStripOrder(hung, rand = Math.random) {
   return days;
 }
 
+// Elf strip pacing: deliberate and readable, never frantic. Each ornament
+// is a distinct beat — run in, a grab pause at the tree while the elf
+// reaches up, the lift, then the carry off — about 1.5–2.1s per
+// round-trip, so a full tree strips in ~12–18s and a sparse one still
+// reads. perTrip caps each leg (run-in and exit); the round-trip budget
+// is what's left after the grab pause and the lift.
+function santaAdventStripPacing(queueLength, crew) {
+  const trips = Math.max(1, Math.ceil(Math.max(1, queueLength) / Math.max(1, crew)));
+  const roundTrip = Math.round(Math.max(1500, Math.min(2100, 15000 / trips)));
+  const grabPause = 320;
+  const liftMs = 260;
+  const perTrip = Math.round((roundTrip - grabPause - liftMs) / 2);
+  return { perTrip, grabPause, liftMs, roundTrip, trips };
+}
+
 // Is there a tree standing to dismantle by hand (the popup's Dismantle
 // control)? Broader than the January show's tree-up test: a bare tree with
 // presents waiting under it counts too.
