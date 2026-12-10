@@ -80,6 +80,39 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.equal(ctx.santaSnowBarYFromDrag(0, 800), 0.08);
   assert.equal(ctx.santaSnowBarYFromDrag(800, 800), 0.92);
 
+  // Constant snow must read as snow the moment it is enabled: a fresh
+  // emitter seeds flakes across the whole fall column instead of leaving
+  // the screen bare while the first flakes drift down from the top edge.
+  const snowSrc = read("content/snow.js");
+  assert.match(snowSrc, /function prepopulateConstant\(/, "constant snow pre-populates the fall column on enable");
+  assert.match(snowSrc, /if \(fresh\) prepopulateConstant\(/, "pre-population runs when the constant emitter starts");
+  assert.match(snowSrc, /makeFlake\(constantEm, rand\(0, W\), rand\(0, H\)\)/, "seeded flakes span the full viewport height");
+
+  // The slider bar must be findable at rest: a visible track and thumb,
+  // not a 28%-alpha strip with a hidden thumb that reads as "no slider".
+  const stageSrc = read("content/stage.js");
+  const thumbRule = stageSrc.match(/\.snowbar-thumb \{[^}]+\}/)?.[0] || "";
+  assert.match(thumbRule, /opacity: \.75/, "slider thumb is faintly visible at rest");
+  assert.doesNotMatch(thumbRule, /opacity: 0[; }]/, "slider thumb is never fully hidden at rest");
+  assert.match(stageSrc, /\.snowbar-track \{[^}]*rgba\(125,211,252,\.5\)/, "slider track is visible at rest");
+  assert.match(stageSrc, /\.snowbar\.intro \{ animation: snowbarIntro/, "bar pulses once when it first appears");
+
+  // Constant snow mixes small flakes (drawn ~2-4px, slower, more drift)
+  // into the same spawn rate for depth, and renders half-translucent so
+  // it stays soft over page text; cloud snow keeps its fuller opacity.
+  assert.match(snowSrc, /const small = Boolean\(em\.constant\) && Math\.random\(\) < 0\.4/, "constant snow mixes in small flakes");
+  assert.match(snowSrc, /r: small \? rand\(0\.45, 0\.85\)/, "small flakes draw at roughly 2-4px");
+  assert.match(snowSrc, /a: em\.constant \? rand\(0\.4, 0\.6\) : rand\(0\.8, 1\)/, "constant flakes are half-translucent; cloud flakes unchanged");
+  assert.match(snowSrc, /constantEm\.constant = true/, "the constant emitter is flagged for the small/translucent mix");
+
+  // Constant snow is decoupled from the appearance system: its sync must
+  // not wait on the appearance clock, mayShow, or the ownership grant.
+  const mainSrc = read("content/main.js");
+  const syncBody = mainSrc.match(/function syncConstantSnow\(\) \{[\s\S]*?\n\}/)?.[0] || "";
+  assert.ok(syncBody.length > 0, "syncConstantSnow exists");
+  assert.doesNotMatch(syncBody, /canAnimateHere|mayShow|appearanceDue/, "constant snow does not wait on appearances or ownership");
+  assert.match(mainSrc, /load\(\(\) => \{[^}]*syncConstantSnow\(\)/, "constant snow syncs on page load");
+
   // Textbox protection helpers: editable detection and rect overlap.
   assert.equal(ctx.santaIsEditableEl({ tagName: "INPUT", type: "text" }), true);
   assert.equal(ctx.santaIsEditableEl({ tagName: "INPUT", type: "search" }), true);

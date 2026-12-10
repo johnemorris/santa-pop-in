@@ -324,6 +324,29 @@ const Snow = (() => {
     ctx.globalAlpha = 1;
   }
 
+  // One falling flake from an emitter. Constant snow mixes in small
+  // flakes (drawn ~2-4px, slower with more drift) alongside the regular
+  // sizes so the fall has depth, and renders half-translucent so it stays
+  // soft over page text. Cloud snow keeps its fuller opacity and sizes.
+  // The small flakes are part of the emitter's spawn mix — the rate (and
+  // the accumulation mapping) is unchanged.
+  function makeFlake(em, x, y) {
+    const kind = pickFlakeKind(em.heavy);
+    const small = Boolean(em.constant) && Math.random() < 0.4;
+    return {
+      x, y, sy: y,
+      r: small ? rand(0.45, 0.85) : kind === 4 ? rand(1.6, 3.2) : rand(1.3, 3),
+      a: em.constant ? rand(0.4, 0.6) : rand(0.8, 1),
+      // Blizzard flakes fall faster: the storm drives them down, and a
+      // shorter fall keeps the three-cloud steady state under the cap.
+      vy: (kind === 4 ? rand(48, 78) : rand(30, 55)) * (em.heavy ? 1.6 : 1) * (em.vyScale || 1) * (small ? rand(0.55, 0.75) : 1),
+      phase: Math.random() * 6.28, sway: small ? rand(22, 38) : rand(14, 30),
+      drift: small ? rand(-22, 22) : rand(-14, 14), flutter: small ? rand(1.5, 2.4) : rand(1.1, 1.9), fan: rand(-1, 1), vx: 0,
+      rot: Math.random() * Math.PI, spin: kind === 4 ? rand(-0.4, 0.4) : rand(-1.2, 1.2), kind, depositScale: em.depositScale || 1,
+      small,
+    };
+  }
+
   function tick(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
@@ -347,15 +370,7 @@ const Snow = (() => {
             if (!gone.evap && !gone.swept && gone.x >= 0 && gone.x <= W) deposit(gone.x, gone.r * 1.1 * weight(gone.x) * (gone.depositScale || 1));
             flakes.splice(low, 1);
           }
-          const kind = pickFlakeKind(em.heavy);
-          flakes.push({
-            x: rand(s.x0, s.x1), y: s.y, sy: s.y, r: kind === 4 ? rand(1.6, 3.2) : rand(1.3, 3), a: rand(0.8, 1),
-            // Blizzard flakes fall faster: the storm drives them down, and a
-            // shorter fall keeps the three-cloud steady state under the cap.
-            vy: (kind === 4 ? rand(48, 78) : rand(30, 55)) * (em.heavy ? 1.6 : 1) * (em.vyScale || 1), phase: Math.random() * 6.28, sway: rand(14, 30),
-            drift: rand(-14, 14), flutter: rand(1.1, 1.9), fan: rand(-1, 1), vx: 0,
-            rot: Math.random() * Math.PI, spin: kind === 4 ? rand(-0.4, 0.4) : rand(-1.2, 1.2), kind, depositScale: em.depositScale || 1,
-          });
+          flakes.push(makeFlake(em, rand(s.x0, s.x1), s.y));
         }
         n -= 1;
       }
@@ -489,12 +504,31 @@ const Snow = (() => {
       if (constantEm) { constantEm.stop(); constantEm = null; }
       return;
     }
-    if (!constantEm || !emitters.includes(constantEm)) {
+    const fresh = !constantEm || !emitters.includes(constantEm);
+    if (fresh) {
       constantEm = emit(() => ({ x0: 0, x1: W, y: -12 }), rate);
+      constantEm.constant = true; // small-flake mix + half-translucent rendering
     }
     constantEm.rate = rate;
     constantEm.vyScale = vyScale;
     constantEm.depositScale = depositScale;
+    if (fresh) prepopulateConstant(rate, vyScale, depositScale);
+  }
+
+  // Turning constant snow on must read as snow right away. Spawning only at
+  // the top edge leaves the screen bare for ~30s while the first flakes
+  // drift down, which reads as "enabled but nothing happened". Seed the
+  // fall column at its steady-state density (rate x fall time) so flakes
+  // are falling everywhere the moment the toggle flips.
+  function prepopulateConstant(rate, vyScale, depositScale) {
+    if (!W || !H) return;
+    // Blended fall speed: regular flakes plus the slower small-flake share.
+    const avgVy = 36 * (vyScale || 1);
+    const n = Math.min(280, Math.round(rate * (H / avgVy)));
+    for (let i = 0; i < n; i++) {
+      flakes.push(makeFlake(constantEm, rand(0, W), rand(0, H)));
+    }
+    if (n) wake();
   }
 
   function setBlower(fn) {
@@ -643,10 +677,12 @@ const Snow = (() => {
 
 // ---------------------------------------------------------- constant-snow bar
 // A narrow icy strip on the right edge of the viewport, shown only while
-// constant snow is on. Hover reveals the slider; press-and-hold then drag
-// adjusts intensity live; a plain drag slides the bar up or down the edge;
-// double-click turns constant snow (and the bar) off. Only the strip itself
-// takes pointer events, so the page underneath stays clickable.
+// constant snow is on. The bar stays faintly visible at rest so it can be
+// found without hunting (it pulses once when it first appears); hover
+// brightens and widens it. Press-and-hold then drag adjusts intensity
+// live; a plain drag slides the bar up or down the edge; double-click
+// turns constant snow (and the bar) off. Only the strip itself takes
+// pointer events, so the page underneath stays clickable.
 const SnowBar = (() => {
   const TRACK_H = 120; // compact segment; matches .snowbar height in stage.js
   const HOLD_MS = 350;
@@ -667,6 +703,8 @@ const SnowBar = (() => {
   function applyLevel(level) {
     settings.santaSnowLevel = level;
     const { rate, vyScale, depositScale } = santaSnowRate(level);
+    // Constant snow is decoupled from the appearance/ownership system:
+    // the bar only exists while it is on, so the new rate applies at once.
     Snow.setConstant(rate, vyScale, depositScale);
     paint();
   }
@@ -687,6 +725,10 @@ const SnowBar = (() => {
     bar.addEventListener("pointercancel", onUp);
     bar.addEventListener("dblclick", onDoubleClick);
     bar.addEventListener("keydown", onKey);
+    // A brief bright pulse when the bar first appears, so the eye catches
+    // where the new control lives; it settles to the faint rest state.
+    bar.classList.add("intro");
+    bar.addEventListener("animationend", () => bar.classList.remove("intro"), { once: true });
     paint();
   }
 

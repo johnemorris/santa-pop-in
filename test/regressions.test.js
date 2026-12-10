@@ -62,7 +62,7 @@ function scheduler() {
     document: { visibilityState: "visible", fullscreenElement: null, hasFocus: () => true, addEventListener() {} },
     FREQ_MINUTES: { 3: [3, 6] }, ACT_WEIGHTS: { walk: 1 }, rand: (a) => a,
     isActiveHere() { return ctx.enabled; }, isSitePaused: () => false, enabled: true,
-    Decor: { render() {}, clear() {}, activity() {} }, Sound: { stop() {} }, Snow: { clear() {}, suspend() {} }, activeCanes: [],
+    Decor: { render() {}, clear() {}, activity() {} }, Sound: { stop() {} }, Snow: { clear() {}, suspend() {}, setConstant() {}, evaporate() {} }, SnowBar: { sync() {} }, activeCanes: [],
     ACTS: { walk: async () => { starts++; } },
     chrome: {
       runtime: { id: "test-extension", sendMessage(m, cb) { if (m.type === "santa-may-show") approval = cb; else cb({ok:true,active:true,revision:1,due:Date.now()+180000}); }, onMessage: { addListener() {} } },
@@ -567,7 +567,7 @@ test("invalidated extension context cleans up safely without breaking disable/re
       addEventListener: addTo(docListeners),
     },
     Sound: { stop() {} },
-    Snow: { clear() { snowClears++; }, suspend() {}, setConstant() {} },
+    Snow: { clear() { snowClears++; }, suspend() {}, setConstant() {}, evaporate() {} },
     SnowBar: { sync() {} },
     Decor: { render() { decorRenders++; }, clear() {}, activity() {} },
     host: { remove() { hostRemoved = true; } }, root: null, layer: null,
@@ -612,6 +612,84 @@ test("invalidated extension context cleans up safely without breaking disable/re
   assert.equal(winListeners.get("focus")?.size || 0, 0, "focus listener detached after permanent invalidation");
   assert.equal(docListeners.get("visibilitychange")?.size || 0, 0, "visibility listener detached after permanent invalidation");
   assert.ok(snowClears >= 2);
+});
+
+test("constant snow toggle shows the bar and starts flakes at once; off removes both", () => {
+  const winListeners = new Map(), docListeners = new Map();
+  const addTo = (map) => (ev, fn, opts) => {
+    if (!map.has(ev)) map.set(ev, new Set());
+    const set = map.get(ev);
+    const rec = { fn };
+    set.add(rec);
+    opts?.signal?.addEventListener("abort", () => set.delete(rec), { once: true });
+  };
+  const emit = (map, ev) => { for (const { fn } of [...(map.get(ev) || [])]) fn(); };
+  let syncData = { santaEnabled: true, santaConstantSnow: true }, storageChanged;
+  let activeReply = false, rev = 0;
+  const barSyncs = [], constantRates = [];
+  let evaporations = 0;
+  const ctx = vm.createContext({
+    AbortController, setTimeout, clearTimeout,
+    performance: { now: () => 0 },
+    window: {
+      location: { hostname: "example.com" },
+      addEventListener: addTo(winListeners),
+    },
+    document: {
+      visibilityState: "visible",
+      fullscreenElement: null,
+      addEventListener: addTo(docListeners),
+    },
+    Sound: { stop() {} },
+    Snow: { clear() {}, suspend() {}, setConstant(rate) { constantRates.push(rate); }, evaporate() { evaporations++; } },
+    SnowBar: { sync(on) { barSyncs.push(on); } },
+    Decor: { render() {}, clear() {}, activity() {} },
+    host: { remove() {} }, root: null, layer: null,
+    ACTS: {}, activeCanes: new Set(), blowerCtl: null,
+    chrome: {
+      runtime: {
+        id: "ext-id",
+        getURL: (p) => `chrome-extension://ext-id/${p}`,
+        sendMessage: (_m, cb) => cb({ ok: true, active: activeReply, revision: ++rev, due: Date.now() + 60000 }),
+        onMessage: { addListener() {} },
+      },
+      storage: {
+        sync: { get: (_d, cb) => cb(syncData) },
+        onChanged: { addListener(fn) { storageChanged = fn; } },
+      },
+    },
+  });
+  vm.runInContext(read("settings.js") + "\n" + read("content/core.js") + "\n" + read("content/main.js"), ctx);
+  // Page load with the toggle already on, and no ownership grant yet:
+  // constant snow is decoupled from the appearance system, so the bar and
+  // flakes start at load — no appearance clock, cloud act, or mayShow.
+  assert.equal(barSyncs.at(-1), true, "bar shows on page load when constant snow is on");
+  assert.equal(constantRates.at(-1), 4, "flakes start on page load at the gentle default rate");
+
+  // Toggle OFF: bar and snow go away immediately.
+  syncData = { santaEnabled: true, santaConstantSnow: false };
+  storageChanged({ santaConstantSnow: { newValue: false } }, "sync");
+  assert.equal(barSyncs.at(-1), false, "disabling removes the bar");
+  assert.equal(constantRates.at(-1), 0, "disabling stops the snow");
+  assert.ok(evaporations > 0, "disabling evaporates falling flakes at once");
+
+  // Toggle ON (the popup's storage write): bar appears and flakes start on
+  // the current page with no reload or appearance wait.
+  syncData = { santaEnabled: true, santaConstantSnow: true };
+  storageChanged({ santaConstantSnow: { newValue: true } }, "sync");
+  assert.equal(barSyncs.at(-1), true, "enabling shows the slider bar immediately");
+  assert.equal(constantRates.at(-1), 4, "enabling starts flakes at the gentle default rate");
+
+  // Ownership changes (another window takes/releases the animation) never
+  // gate constant snow: it is a persistent visual like the decorations.
+  activeReply = true;
+  emit(winListeners, "focus");
+  assert.equal(barSyncs.at(-1), true, "bar stays after the ownership grant");
+  assert.equal(constantRates.at(-1), 4, "snow keeps falling after the ownership grant");
+  activeReply = false;
+  emit(winListeners, "focus");
+  assert.equal(barSyncs.at(-1), true, "bar stays after ownership loss");
+  assert.equal(constantRates.at(-1), 4, "snow keeps falling after ownership loss");
 });
 
 test("cloud drag suppresses only completed-drag clicks and never swallows clicks after pointercancel", () => {

@@ -109,6 +109,7 @@ function applyActivity(state) {
     // the animation owner: keep them following the user from tab to tab.
     Decor.render();
     if (changed || current || timerId) stopTransient();
+    syncConstantSnow(); // after stopTransient's suspend: constant snow is a persistent visual, not an appearance
     layer?.classList.add("suspended");
     return;
   }
@@ -117,18 +118,23 @@ function applyActivity(state) {
   remaining = Math.max(0, state.due - Date.now());
   resume();
 }
-// Constant snow is a persistent visual like the decorations: it runs only
-// where Santa may animate (foreground tab, not paused/snoozed/fullscreen)
-// and never under reduced motion. stopTransient()/stopAll() suspend the
-// snow system, so every resume re-syncs the emitter.
+// Constant snow is a persistent visual like the decorations, fully
+// decoupled from the appearance system: it starts the moment the toggle
+// turns on and on page load when already on — no waiting for the
+// appearance clock, a cloud act, mayShow, or the worker's ownership
+// grant. It runs wherever the page is visible and Santa is active here
+// (not paused/snoozed/fullscreen) and never under reduced motion.
+// stopTransient()/stopAll() suspend the snow system, so every resume
+// and every ownership change re-syncs the emitter.
 function syncConstantSnow() {
-  if (settings.santaConstantSnow && canAnimateHere() && !reducedMotion?.matches) {
+  const on = settings.santaConstantSnow && isActiveHere() && document.visibilityState === "visible" && !document.fullscreenElement && !reducedMotion?.matches;
+  SnowBar.sync(on);
+  if (on) {
     const { rate, vyScale, depositScale } = santaSnowRate(settings.santaSnowLevel);
     Snow.setConstant(rate, vyScale, depositScale);
-    SnowBar.sync(true);
   } else {
     Snow.setConstant(0);
-    SnowBar.sync(false);
+    Snow.evaporate(); // toggling off removes the falling snow at once, not after a slow landing
   }
 }
 function resume() {
@@ -218,7 +224,7 @@ function load(cb) {
     });
   } catch { invalidateExtension(); }
 }
-load(() => { armSnoozeWake(); Decor.render(); requestLifecycle(); });
+load(() => { armSnoozeWake(); Decor.render(); syncConstantSnow(); requestLifecycle(); });
 try {
   globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
     if (!_runtimeAlive()) return invalidateExtension();
