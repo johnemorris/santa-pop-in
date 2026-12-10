@@ -365,19 +365,40 @@ function santaAdventStripOrder(hung, rand = Math.random) {
   return days;
 }
 
-// Elf strip pacing: deliberate and readable, never frantic. Each ornament
+// Elf strip pacing: brisk and readable, never frantic. The elves walk
+// a touch faster than normal — 300px/s, just over the 220 quick run —
+// with each leg's duration taken from its real distance (clamped so a
+// long left-side crossing still reads; true-duration legs at 300px/s
+// move slower on screen than the old capped legs did). Each ornament
 // is a distinct beat — run in, a grab pause at the tree while the elf
-// reaches up, the lift, then the carry off — about 1.5–2.1s per
-// round-trip, so a full tree strips in ~12–18s and a sparse one still
-// reads. perTrip caps each leg (run-in and exit); the round-trip budget
-// is what's left after the grab pause and the lift.
+// reaches up, the lift, then the carry off — about 2s per round-trip
+// on a typical right-side hop, so a full tree strips in ~12–18s and a
+// sparse one still reads.
 function santaAdventStripPacing(queueLength, crew) {
   const trips = Math.max(1, Math.ceil(Math.max(1, queueLength) / Math.max(1, crew)));
-  const roundTrip = Math.round(Math.max(1500, Math.min(2100, 15000 / trips)));
-  const grabPause = 320;
-  const liftMs = 260;
-  const perTrip = Math.round((roundTrip - grabPause - liftMs) / 2);
-  return { perTrip, grabPause, liftMs, roundTrip, trips };
+  const speed = 300;
+  const grabPause = 260;
+  const liftMs = 200;
+  const minLeg = 480;
+  const maxLeg = 1150;
+  const nominalLeg = Math.round((220 / speed) * 1000); // a typical hop from the right edge to the tree
+  const roundTrip = nominalLeg * 2 + grabPause + liftMs;
+  return { speed, minLeg, maxLeg, perTrip: nominalLeg, grabPause, liftMs, roundTrip, trips };
+}
+
+// One elf trip's traffic plan. Entries come mostly from the right (the
+// tree stands there) with a few from the left, starts are staggered, and
+// each elf keeps its own depth lane and a jittered stopping point — so
+// the crew never converges on the same spot in lockstep.
+function santaAdventStripEntry(rand = Math.random) {
+  return {
+    fromRight: rand() < 0.75,
+    exitRight: rand() < 0.8,
+    staggerMs: Math.round(rand() * 900),
+    laneY: Math.round(-16 + rand() * 22), // -16..+6: depth lane at the tree
+    standJitter: Math.round(-26 + rand() * 52),
+    sizeJitter: 0.94 + rand() * 0.12,
+  };
 }
 
 // Is there a tree standing to dismantle by hand (the popup's Dismantle

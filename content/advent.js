@@ -1344,11 +1344,14 @@ const Advent = (() => {
     }
   }
 
-  // 2–3 elves at a deliberate, readable pace: each runs in, pauses at the
+  // 2–3 elves at a brisk, readable pace: each runs in, pauses at the
   // tree to grab its next ornament, carries it overhead off-screen, and
   // comes back for more until the tree is bare (the star is left for
-  // Santa's glitter). Every ornament is a distinct beat — roughly
-  // 1.5–2.1s per round-trip, a full tree in ~12–18s.
+  // Santa's glitter). Traffic is randomized per trip — mostly in from
+  // the right, a few from the left, staggered starts, each elf in its
+  // own depth lane with a jittered stopping point — so the crew never
+  // converges on the same spot in lockstep. Every ornament is a
+  // distinct beat, a full tree in ~12–18s.
   async function elfStrip(order, signal) {
     const queue = order.filter((d) => d !== SANTA_ADVENT_STAR_DAY);
     const crew = Math.min(3, Math.max(2, Math.ceil(queue.length / 6)));
@@ -1359,36 +1362,50 @@ const Advent = (() => {
   }
 
   async function elfStripper(queue, lane, pacing, signal) {
-    const { perTrip, grabPause, liftMs } = pacing;
+    const { speed, minLeg, maxLeg, grabPause, liftMs } = pacing;
     const borrowed = Ledges.borrowElf();
     const t = treeBox();
-    const hgt = Math.round(Math.max(58, Math.min(150, t.height * 0.32)) * borrowed.who.size);
+    const elfPlan = santaAdventStripEntry();
+    const hgt = Math.round(Math.max(58, Math.min(150, t.height * 0.32)) * borrowed.who.size * elfPlan.sizeJitter);
     const sprite = Ledges.carrierSprite(borrowed.who, hgt);
     const { box, face, wid } = sprite;
     const W = window.innerWidth;
     const groundY = window.innerHeight;
     box.style.left = "0px";
-    box.style.top = `${Math.round(groundY - hgt + 2)}px`;
-    box.style.zIndex = "40";
-    const speed = 250; // a purposeful scurry, near the 260 stroll — readable, not a blur
+    box.style.top = `${Math.round(groundY - hgt + 2 + elfPlan.laneY)}px`;
+    box.style.zIndex = elfPlan.laneY < -4 ? "39" : "40"; // back lane passes behind the front one
     // The stride beat follows each leg's effective ground speed, so the
     // feet plant instead of skating when a long leg hits the duration cap.
     const beat = (dist, dur) => sprite.face.style.setProperty("--beat",
       `${Ledges.beatFor(Math.abs(dist) / Math.max(1, dur) * 1000, hgt, borrowed.who)}s`);
-    const ms = (d) => Math.max(420, (Math.abs(d) / speed) * 1000);
-    let fromLeft = lane % 2 === 0;
+    const ms = (d) => Math.max(minLeg, Math.min(maxLeg, (Math.abs(d) / speed) * 1000));
+    // Legs only stride while the elf is actually moving: `still` freezes
+    // the gait (and the body bob) whenever it stands — waiting to enter,
+    // the grab pause, the lift — the same discipline the box carrier uses.
+    const standStill = () => { box.classList.remove("arm-swing"); box.classList.add("still"); };
+    const getMoving = () => {
+      box.classList.remove("still");
+      if (!box.classList.contains("carrying")) box.classList.add("arm-swing");
+    };
+    // Park off-screen, legs still, until this elf's staggered start.
+    box.style.transform = `translateX(${elfPlan.fromRight ? W + 12 : -wid - 12}px)`;
+    standStill();
     try {
+      await sleep(elfPlan.staggerMs + lane * 250, signal);
       while (queue.length && !signal.aborted) {
         const day = queue.shift();
         const pos = santaAdventPos(state(), day);
         const pt = pos && treePoint(pos);
         if (!pt) continue;
-        // Run in from this lane's side to under the ornament.
-        const from = fromLeft ? -wid - 12 : W + 12;
-        const stand = Math.max(4, Math.min(W - wid - 4, pt.x - wid * 0.5));
-        face.style.transform = fromLeft ? "" : "scaleX(-1)";
-        box.classList.add("arm-swing");
-        const inDur = Math.min(perTrip, ms(stand - from));
+        const trip = santaAdventStripEntry();
+        // Run in from this trip's side to under the ornament, stopping at
+        // a jittered point in this elf's lane.
+        const from = trip.fromRight ? W + 12 : -wid - 12;
+        const stand = Math.max(4, Math.min(W - wid - 4, pt.x - wid * 0.5 + trip.standJitter));
+        face.style.transform = trip.fromRight ? "scaleX(-1)" : "";
+        box.style.transform = `translateX(${from}px)`;
+        getMoving();
+        const inDur = ms(stand - from);
         beat(stand - from, inDur);
         await played(box.animate(
           [{ transform: `translateX(${from}px)` }, { transform: `translateX(${stand}px)` }],
@@ -1396,8 +1413,8 @@ const Advent = (() => {
         if (signal.aborted) return;
         // Grab pause: the elf stops under the ornament and reaches up — a
         // distinct beat while the ornament is still on the tree — then it
-        // lifts into the elf's hands.
-        box.classList.remove("arm-swing");
+        // lifts into the elf's hands. Legs stand still through both.
+        standStill();
         box.classList.add("carrying");
         sprite.nearArm.style.transform = "rotate(-70deg)";
         sprite.farArm.style.transform = "rotate(-110deg)";
@@ -1414,11 +1431,12 @@ const Advent = (() => {
           [{ transform: `translate(${grabX}px,${grabY}px)` }, { transform: `translate(${stand + wid * 0.5 - f.hx}px,${carryY}px) rotate(-4deg)` }],
           { duration: liftMs, easing: "ease-out", fill: "forwards" }), signal);
         if (signal.aborted) { f.orn.remove(); return; }
-        // Off-screen with it, alternating exits for comic traffic.
-        const exitLeft = !fromLeft;
-        const to = exitLeft ? -wid - 30 : W + wid + 30;
-        face.style.transform = exitLeft ? "scaleX(-1)" : "";
-        const dur = Math.min(perTrip, ms(to - stand));
+        // Off-screen with it, out this trip's exit side — just past the
+        // edge, no wasted travel beyond it.
+        const to = trip.exitRight ? W + 16 : -wid - 16;
+        face.style.transform = trip.exitRight ? "" : "scaleX(-1)";
+        getMoving();
+        const dur = ms(to - stand);
         beat(to - stand, dur);
         const run = box.animate(
           [{ transform: `translateX(${stand}px)` }, { transform: `translateX(${to}px)` }],
@@ -1429,7 +1447,11 @@ const Advent = (() => {
           { duration: dur, easing: "ease-in", fill: "forwards" });
         await played(run, signal);
         f.orn.remove();
-        fromLeft = !fromLeft;
+        box.classList.remove("carrying");
+        // A breath off-screen before the next trip, so the crew's rhythm
+        // drifts instead of marching in pairs.
+        standStill();
+        await sleep(Math.round(Math.random() * 200), signal);
       }
     } finally {
       box.remove();

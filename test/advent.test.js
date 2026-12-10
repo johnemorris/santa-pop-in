@@ -1010,27 +1010,66 @@ test("strip order: every hung ornament once, the star last", () => {
   assert.deepEqual([...ctx.santaAdventStripOrder({ 24: 23 }, () => 0.5)], [24], "star alone still strips");
 });
 
-test("strip pacing: each ornament is a readable beat — 1.5–2.1s round-trips, full tree in 12–18s", () => {
+test("strip pacing: brisk walk, each ornament a readable beat — full tree in 12–18s", () => {
   const ctx = settingsCtx();
   const full = ctx.santaAdventStripPacing(23, 3);
-  assert.ok(full.roundTrip >= 1500 && full.roundTrip <= 2100, "full tree: round-trip in the readable band");
+  assert.ok(full.speed >= 150 && full.speed <= 300, "a touch faster than normal walking, never the old rush");
+  assert.ok(full.roundTrip >= 1700 && full.roundTrip <= 2400, "full tree: round-trip in the readable band");
   const total = full.trips * full.roundTrip;
   assert.ok(total >= 12000 && total <= 18000, `full tree strips in ~12–18s (got ${total}ms)`);
   assert.ok(full.grabPause >= 250, "a real grab pause at the tree");
   assert.ok(Math.abs(full.perTrip * 2 + full.grabPause + full.liftMs - full.roundTrip) <= 2, "legs + pause + lift make the round-trip");
+  assert.ok(full.minLeg >= 400 && full.maxLeg <= 1600, "leg durations clamped so long crossings still read");
   const sparse = ctx.santaAdventStripPacing(2, 2);
-  assert.ok(sparse.roundTrip >= 1500, "a sparse tree still reads, never rushed");
+  assert.ok(sparse.roundTrip >= 1700, "a sparse tree still reads, never rushed");
   const one = ctx.santaAdventStripPacing(1, 2);
-  assert.ok(one.roundTrip >= 1500 && one.trips === 1, "one ornament still gets its full beat");
+  assert.ok(one.roundTrip >= 1700 && one.trips === 1, "one ornament still gets its full beat");
+});
+
+test("strip traffic: mostly in from the right, staggered, lanes and stops varied", () => {
+  const ctx = settingsCtx();
+  let seed = 42;
+  const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  let right = 0, exitsRight = 0;
+  const staggers = new Set(), lanes = new Set(), jitters = new Set();
+  for (let i = 0; i < 400; i++) {
+    const e = ctx.santaAdventStripEntry(rand);
+    if (e.fromRight) right++;
+    if (e.exitRight) exitsRight++;
+    assert.ok(e.staggerMs >= 0 && e.staggerMs <= 900, "stagger within bounds");
+    assert.ok(e.laneY >= -16 && e.laneY <= 6, "lane within bounds");
+    assert.ok(Math.abs(e.standJitter) <= 26, "stop jitter within bounds");
+    assert.ok(e.sizeJitter >= 0.94 && e.sizeJitter <= 1.06, "size jitter within bounds");
+    staggers.add(e.staggerMs); lanes.add(e.laneY); jitters.add(e.standJitter);
+  }
+  assert.ok(right / 400 >= 0.6 && right / 400 <= 0.9, `entries mostly from the right (got ${right}/400)`);
+  assert.ok(exitsRight / 400 >= 0.65, "exits mostly to the right");
+  assert.ok(staggers.size > 50 && lanes.size > 10 && jitters.size > 20, "starts, lanes and stops genuinely vary");
 });
 
 test("dismantle show: elves pause to grab; Santa's glitter travels to the tree", () => {
   const src = read("content/advent.js");
   assert.match(src, /santaAdventStripPacing\(queue\.length, crew\)/, "the strip takes its pacing from the helper");
+  assert.match(src, /santaAdventStripEntry\(\)/, "each trip rolls its own traffic plan");
   assert.match(src, /await sleep\(grabPause, signal\)/, "the elf pauses at the tree before the ornament lifts");
   assert.match(src, /async function glitterStreak\(signal, x0, y0, x1, y1\)/, "the glitter streak travels hand to tree");
   assert.match(src, /await glitterStreak\(signal, handX, handY, tx, ty\)/, "the streak lands before the tree fades");
   assert.ok(!/const speed = 520/.test(src), "the old frantic 520px/s rush is gone");
+  assert.ok(!/lane % 2/.test(src), "entry sides no longer alternate deterministically by lane");
+});
+
+test("strip gait: legs stride only while moving — still through the grab and the wait", () => {
+  const src = read("content/advent.js");
+  const stripper = src.slice(src.indexOf("async function elfStripper"), src.indexOf("async function fadeOrnaments"));
+  assert.match(stripper, /standStill\(\);\s*\n\s*box\.classList\.add\("carrying"\)/, "the grab pause stands the elf still");
+  assert.match(stripper, /classList\.add\("still"\)/, "the still class freezes the gait");
+  assert.match(stripper, /classList\.remove\("still"\)/, "moving legs resume only for a leg");
+  const stillAt = stripper.indexOf("standStill();\n        box.classList.add");
+  const liftAt = stripper.indexOf("f.orn.animate");
+  const moveAt = stripper.indexOf("getMoving();", liftAt);
+  assert.ok(stillAt > -1 && liftAt > stillAt && moveAt > liftAt, "still spans grab pause and lift; strides resume for the exit");
+  const css = read("content/stage.js");
+  assert.match(css, /\.elfbox\.advent-carrier\.still \.elf\.trick img\.leg \{ animation: none !important; \}/, "the still class stops the leg stride");
 });
 
 test("manual dismantle claim: a standing tree in December hands out the show; closed or out of season does not", () => {
