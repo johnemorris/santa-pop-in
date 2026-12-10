@@ -102,11 +102,11 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
 
   // Constant snow mixes small flakes (drawn ~2-4px, slower, more drift)
   // into the same spawn rate for depth, and renders softly translucent
-  // (alpha ~0.3-0.45) so it stays gentle over page text; cloud snow
+  // (alpha ~0.15-0.40 (60-85% transparent, skewed transparent)) so it stays gentle over page text; cloud snow
   // keeps its fuller opacity.
   assert.match(snowSrc, /const small = Boolean\(em\.constant\) && Math\.random\(\) < 0\.4/, "constant snow mixes in small flakes");
   assert.match(snowSrc, /r: small \? rand\(0\.45, 0\.85\)/, "small flakes draw at roughly 2-4px");
-  assert.match(snowSrc, /a: em\.constant \? rand\(0\.3, 0\.45\) : rand\(0\.8, 1\)/, "constant flakes are softly translucent; cloud flakes unchanged");
+  assert.match(snowSrc, /a: em\.constant \? 0\.15 \+ 0\.25 \* Math\.pow\(Math\.random\(\), 1\.7\) : rand\(0\.8, 1\)/, "constant flakes are softly translucent; cloud flakes unchanged");
   assert.match(snowSrc, /constantEm\.constant = true/, "the constant emitter is flagged for the small/translucent mix");
 
   // Settled snow is fully opaque: the ground pile gradient uses solid
@@ -199,14 +199,31 @@ test("team sleigh: reins anchored bells-to-harness, trail emitter rides the runn
   assert.match(acts, /reinPath\(rearLeft \+ 22\.25, 27\.9/, "far rear harness anchor");
   assert.match(stage, /\.team-reins \{[^}]*z-index: 2/, "reins layer over far row, under near row");
 
-  // Trail: powder spawns at the runner anchor from the live rect and
-  // inherits the sleigh's vertical velocity, with a short trail life —
-  // the old long-lived kick puffs detached during descent.
-  assert.match(acts, /Snow\.trail\(runnerX\(r\), r\.bottom - 4, dir, vy/, "trail emitter at the runners with inherited vy");
+  // Trail: powder spawns at the analytic runner anchor (flight
+  // keyframes + tilt rotation, never the live rect — the rect's
+  // bounding-box bottom sinks below the runners as descent tilt
+  // grows), inherits the sleigh's full velocity vector, and spawns
+  // distance-scaled so the stream stays continuous at descent speed.
+  assert.match(acts, /const flightAt = \(\) => \{/, "analytic flight anchor exists");
+  assert.match(acts, /Snow\.trail\(a\.x, a\.y - 2, a\.vx, a\.vy/, "trail spawns at the analytic runner anchor with full velocity");
+  assert.match(acts, /distAcc \/ 12/, "spawn count scales with travel distance");
+  assert.ok(!acts.includes("runnerX(r)"), "sleigh trails no longer anchor on the live rect");
   assert.ok(!acts.includes("Snow.kick(bx"), "sleigh no longer uses the detaching kick puffs");
-  assert.match(snow, /function trail\(x, y, dir, vy = 0, n = 4\)/, "trail emitter exists");
-  assert.match(snow, /life: rand\(0\.7, 1\.25\)/, "trail puffs are short-lived");
-  assert.match(snow, /vy: vy \* 0\.85/, "trail inherits sleigh vertical velocity");
+  assert.match(snow, /function trail\(x, y, vx = 0, vy = 0, n = 4, dir = 1\)/, "trail emitter takes the full velocity vector");
+  assert.match(snow, /vx: vx - dir \* rand\(15, 55\)/, "trail inherits sleigh horizontal velocity plus backward spray");
+  assert.match(snow, /holdVy: vy/, "young puffs hold the spawn vy");
+  assert.match(snow, /life: rand\(0\.55, 0\.9\)/, "trail puffs are short-lived");
+});
+
+test("rudolph nose glow: pulsing halo layered on the lead deer rig", () => {
+  const stage = read("content/stage.js");
+  const acts = read("content/acts.js");
+
+  assert.match(acts, /className: "rudolph-glow"/, "glow element is added to Rudolph's rig");
+  assert.match(stage, /\.rudolph-glow \{[^}]*left: 92%; top: 40%/, "glow centered on the sprite nose");
+  assert.match(stage, /\.rudolph-glow \{[^}]*radial-gradient/, "glow is a soft radial halo");
+  assert.match(stage, /animation: rudolphPulse 1\.2s/, "glow pulses on a 1.2s cycle");
+  assert.match(stage, /\.rudolph-glow \{[^}]*z-index: 5/, "glow layers above the deer sprite");
 });
 
 test("background.js badge states, snooze alarm, and santa-may-show gating", async () => {
@@ -926,7 +943,9 @@ test("popup.html accordion groups: controls land in their groups, tree controls 
   assert.ok(html.indexOf('id="pauseSiteBtn"') < order[0], "pause/snooze stay above the accordions");
   assert.ok(html.indexOf('id="jingleLink"') > order[4], "Jingle Jinx footer link stays at the bottom");
   assert.equal((html.match(/aria-expanded=/g) || []).length, 5, "every group head carries aria-expanded");
-  assert.ok(html.includes('data-group="acts"') && /class="group open" data-group="acts"/.test(html), "Santa acts starts open");
+  assert.ok(!/class="group open"/.test(html), "no group starts open — all groups collapsed by default");
+  assert.equal((html.match(/aria-expanded="false"/g) || []).length, 5, "every group head starts collapsed");
+  assert.match(read("popup.js"), /const groupState = \{\};/, "popup default state opens no group");
 });
 
 test("popup.js accordion groups: toggle, aria state, and remembered open/closed state", async () => {
@@ -1021,6 +1040,38 @@ test("popup.js accordion groups: toggle, aria state, and remembered open/closed 
   assert.equal(localStore.santaPopupGroups.snow, true, "other groups' state preserved");
   groups.snow.head.dispatch("click");
   assert.equal(localStore.santaPopupGroups.snow, false, "closed state persisted");
+
+  // Fresh install (no saved state): every group starts collapsed.
+  const freshGroups = { acts: makeGroup("acts"), snow: makeGroup("snow") };
+  const freshCtx = {
+    document: {
+      querySelector: (s) => elements.get(s),
+      querySelectorAll: (s) => (s === "[data-group]" ? [freshGroups.acts.group, freshGroups.snow.group] : []),
+    },
+    window: { close: () => {} },
+    URL,
+    chrome: {
+      tabs: {
+        query: async () => [{ id: 1, url: "https://example.com/page" }],
+        sendMessage: (_id, _msg, cb) => cb({ ok: true }),
+      },
+      storage: {
+        sync: { get: (defaults, cb) => cb({ ...defaults }), set: () => {} },
+        local: { get: (defaults, cb) => cb({ ...defaults }), set: () => {} },
+        onChanged: { addListener: () => {} },
+      },
+      runtime: {},
+    },
+  };
+  vm.createContext(freshCtx);
+  vm.runInContext(read("settings.js"), freshCtx);
+  vm.runInContext(read("popup.js"), freshCtx);
+  await new Promise((r) => setTimeout(r, 10));
+  for (const fresh of [freshGroups.acts, freshGroups.snow]) {
+    assert.equal(fresh.group.classList.contains("open"), false, "fresh install: group starts collapsed");
+    assert.equal(fresh.head.attrs["aria-expanded"], "false");
+    assert.equal(fresh.groupBody.inert, true, "fresh install: closed group body leaves the tab order");
+  }
 
   // Tree controls carry the warmer labels, including the armed confirm.
   const popupSrc = read("popup.js");

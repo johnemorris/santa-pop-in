@@ -20,9 +20,10 @@ const decorBoxes = [...document.querySelectorAll("[data-decor]")];
 
 // Accordion groups: collapsible sections that remember how the user left
 // them. The open/closed state is a per-device UI preference, so it lives
-// in local storage rather than sync settings. Santa acts starts open.
+// in local storage rather than sync settings. All groups start collapsed
+// for new users; saved state wins for returning users.
 const groupEls = [...document.querySelectorAll("[data-group]")];
-const groupState = { acts: true };
+const groupState = {};
 function applyGroup(groupEl) {
   const open = Boolean(groupState[groupEl.dataset.group]);
   groupEl.classList.toggle("open", open);

@@ -503,7 +503,7 @@ test("constant snow fills gradually from the top with soft flakes and opaque pil
   assert.ok(early.length>0, "first flakes appear within a second of enabling");
   assert.ok(early.every(f=>f.y<140), "early flakes stay in the top band — no instant full column");
   assert.equal(midCount(), 0, "mid-screen is still bare at half a second");
-  assert.ok(early.every(f=>f.a>=0.3 && f.a<=0.45), "constant flakes render at alpha 0.3-0.45");
+  assert.ok(early.every(f=>f.a>=0.15 && f.a<=0.40), "constant flakes render at alpha 0.15-0.40");
 
   advance(220); // ~4s total: the front is descending but has not reached mid-screen
   assert.equal(midCount(), 0, "mid-screen still bare at four seconds — the column is filling, not filled");

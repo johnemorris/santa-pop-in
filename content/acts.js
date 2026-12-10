@@ -161,7 +161,13 @@ function buildTeamSleigh(actor, variant, width) {
     const left = rearLeft + (3 - pair) * spacing;
     deer(SANTA_TEAM_DEER, left + 3.5, 19, 23, 1, true);
   }
-  if (rudolph) deer(SANTA_TEAM_RUDOLPH, 75, 8, 25, 2, false);
+  if (rudolph) {
+    const rud = deer(SANTA_TEAM_RUDOLPH, 75, 8, 25, 2, false);
+    // Rudolph's nose actually glows: a pulsing red halo over the nose
+    // (sprite nose measured at ~92% x, ~40% y), riding the rig so it
+    // tracks the gallop bob. CSS: .rudolph-glow in stage.js.
+    el("div", { className: "rudolph-glow" }, rud);
+  }
   for (let pair = 3; pair >= 0; pair--) {
     const left = rearLeft + (3 - pair) * spacing;
     deer(SANTA_TEAM_DEER, left, 3, 25, 3, false);
@@ -205,7 +211,8 @@ async function actSleigh(signal) {
     frames.push({ transform: `translate(${x}px,${y}px) rotate(${tilt}deg)${flip}`, offset: t });
   }
 
-  const actor = el("div", { className: "actor", style: `bottom:${6 + Snow.heightAt(W / 2) * 0.5}px;` });
+  const bottomOff = 6 + Snow.heightAt(W / 2) * 0.5;
+  const actor = el("div", { className: "actor", style: `bottom:${bottomOff}px;` });
   const body = teamFlight
     ? buildTeamSleigh(actor, team, width)
     : pose.rig
@@ -234,37 +241,59 @@ async function actSleigh(signal) {
   scheduleCanes(actor, caneX, duration, signal, pose.canes || (holiday ? 2 : Math.random() < 0.5 ? 1 : 0), pose.pocket ? pose.pocket[2] : 0.45);
 
   // Runner anchor: the rear of the runners, where both trails spawn.
-  // Team sleigh runners sit at the body's rear ~3%; the classic sprite's
-  // runners end around 8%. Trails spawn here every tick from the live
-  // rect, so they stay attached at the runners for the whole flight.
-  const runnerX = (r) => {
+  // Computed analytically from the flight keyframes — position, arc,
+  // and tilt rotation of the runner point — never from the live rect.
+  // The rect's bounding-box bottom sinks below the real runners as the
+  // descent tilt grows (and drops off-canvas near touchdown), which
+  // spawned the powder increasingly far below the sleigh the closer it
+  // got to the ground. Team runners sit at the body's rear ~3%; the
+  // classic sprite's runners end around 8%.
+  const flightAt = () => {
+    const t = Math.min(1, Math.max(0, (trip.currentTime || 0) / duration));
+    const s = Math.min(1, Math.max(0, (t - 0.12) / 0.8));
+    const arc = t < 0.12 ? 0 : Math.sin(Math.PI * s);
+    const yOff = -lift * Math.pow(Math.max(0, arc), 1.4);
+    const slope = Math.cos(Math.PI * s);
+    const tilt = (pose.ground || t < 0.12 || t > 0.92 ? 0 : -dir * 7 * slope) * Math.PI / 180;
+    const x = from + (to - from) * t;
+    const h = actor.offsetHeight || width * 0.4;
     const f = teamFlight ? 0.03 : 0.08;
-    return ltr ? r.left + r.width * f : r.right - r.width * f;
+    const px = (ltr ? f : 1 - f) * width;
+    const py = h;
+    const cx = width / 2;
+    const cy = h / 2;
+    const rx = cx + (px - cx) * Math.cos(tilt) - (py - cy) * Math.sin(tilt);
+    const ry = cy + (px - cx) * Math.sin(tilt) + (py - cy) * Math.cos(tilt);
+    const vy = t < 0.12 || t > 0.92 || arc <= 0
+      ? 0
+      : -lift * 1.4 * Math.pow(arc, 0.4) * slope * Math.PI / (0.8 * duration / 1000);
+    return { x: x + rx, y: H - bottomOff - h + yOff + ry, vx: (to - from) / (duration / 1000), vy, t, h };
   };
   const trail = setInterval(() => {
-    if (!actor.isConnected || trip.playState !== "running") return;
-    const r = actor.getBoundingClientRect();
-    if (pose.ground) return; // on foot: no magic sparkle trail
-    if (r.bottom > H - 8 - 0.05 * r.height && trip.currentTime < duration * 0.14) return; // still on the ground
+    if (!actor.isConnected || trip.playState !== "running" || pose.ground) return;
+    const a = flightAt();
+    if (a.t < 0.14) return; // still on the ground
     if (Math.random() < (holiday ? 0.72 : 0.35)) {
-      sparkle(runnerX(r), r.bottom - r.height * rand(0.02, 0.2), holiday);
+      sparkle(a.x, a.y - a.h * rand(0.02, 0.2), holiday);
     }
   }, 65);
-  // Snow flying off the runners the whole way, a big spray on take-off.
-  // The emitter inherits the sleigh's vertical velocity (rect delta per
-  // tick) so the powder follows the descent instead of detaching.
-  let prevBottom = null;
-  let prevTick = 0;
+  // Snow flying off the runners the whole way, a big spray on take-off
+  // and landing. Spawn is distance-scaled (two puffs per ~12px of
+  // travel) so the trail stays continuous at descent speed, and each
+  // puff inherits the sleigh's full velocity vector.
+  let lastA = null;
+  let distAcc = 0;
   const powder = setInterval(() => {
     if (!actor.isConnected || trip.playState !== "running") return;
-    const r = actor.getBoundingClientRect();
-    const now = performance.now();
-    const vy = prevBottom === null || now === prevTick ? 0 : ((r.bottom - prevBottom) / (now - prevTick)) * 1000;
-    prevBottom = r.bottom;
-    prevTick = now;
-    const grounded = pose.ground || trip.currentTime < duration * 0.14 || trip.currentTime > duration * 0.9;
-    Snow.trail(runnerX(r), r.bottom - 4, dir, vy, grounded ? 7 : 4);
-  }, 40);
+    const a = flightAt();
+    if (lastA) distAcc += Math.hypot(a.x - lastA.x, a.y - lastA.y);
+    lastA = a;
+    const grounded = pose.ground || a.t < 0.14 || a.t > 0.9;
+    let n = Math.floor(distAcc / 12) * 2;
+    distAcc -= Math.floor(distAcc / 12) * 12;
+    if (grounded) n += 3;
+    if (n > 0) Snow.trail(a.x, a.y - 2, a.vx, a.vy, Math.min(n, 10), dir);
+  }, 30);
   try {
     await played(trip, signal);
   } finally {
@@ -569,24 +598,44 @@ async function actJingle(signal) {
   actor.remove();
 }
 
-// Finger countdown (Dec 15–24): Santa leans in from the left edge — the
-// Advent tree owns the right — and holds up the days left on his fingers.
-// No words; the count is the message. The worker claims the day (once per
-// local day, after the review ask and the delivery, before the Jingle
-// sign); a Try-it preview passes fingersPreview instead and stamps nothing.
+// Finger countdown (Dec 15–24): Santa steps out at the bottom-left
+// corner — the Advent tree owns the right — left foot planted flat on
+// the bottom edge, right leg stepped out to the side, body tilted
+// ~14 degrees about the planted foot so he leans into the page, and
+// holds up the days left on his fingers. No words; the count is the
+// message. The worker claims the day (once per local day, after the
+// review ask and the delivery, before the Jingle sign); a Try-it
+// preview passes fingersPreview instead and stamps nothing.
 let fingersPreview = 0;
-const FINGER_SPRITE_W = 460, FINGER_SPRITE_H = 655;
+const FINGER_SPRITE_W = 400, FINGER_SPRITE_H = 672;
+const FINGER_TILT_DEG = 14;
+// The planted (left) foot's center in sprite fractions, measured from
+// the artwork: the tilt pivots here so the foot stays flat on the
+// bottom edge while the body leans.
+const FINGER_FOOT_X = 0.624, FINGER_FOOT_Y = 0.97;
 function fingerGeometry() {
   const sc = sizeScale();
-  const h = Math.round(370 * sc);
+  const h = Math.round(390 * sc);
   const w = Math.round(h * FINGER_SPRITE_W / FINGER_SPRITE_H);
-  return { w, h, top: Math.round(window.innerHeight * 0.14) };
+  const footX = Math.round(105 * sc);
+  const footY = window.innerHeight - 2;
+  return {
+    w, h,
+    left: footX - Math.round(w * FINGER_FOOT_X),
+    top: footY - Math.round(h * FINGER_FOOT_Y),
+    footX,
+  };
 }
-// The screen area Santa's lean-in occupies, for the textbox guard: nothing
-// Santa does may cover a text field someone is typing in.
+// The screen area Santa's tilted step-out occupies, for the textbox
+// guard: nothing Santa does may cover a text field someone is typing in.
 function fingerZoneRect() {
-  const { w, h, top } = fingerGeometry();
-  return { left: 0, right: Math.round(w * 0.96), top, bottom: top + h };
+  const { h, top, footX } = fingerGeometry();
+  return {
+    left: 0,
+    right: footX + Math.round(h * 0.45),
+    top: top + Math.round(h * 0.05),
+    bottom: window.innerHeight,
+  };
 }
 function fingerZoneBlocked() {
   const ed = santaFocusedEditable();
@@ -599,25 +648,26 @@ async function actFingers(signal) {
   const src = typeof SANTA_FINGER_SPRITES !== "undefined" ? SANTA_FINGER_SPRITES[count] : null;
   if (!src) return;
   const calm = Boolean(reducedMotion?.matches);
-  const { w, h, top } = fingerGeometry();
+  const { w, h, left, top } = fingerGeometry();
   const actor = el("div", {
     className: "actor fingers click",
-    style: `left:0;top:${top}px;z-index:44;transition:opacity .25s ease;`,
+    style: `left:${left}px;top:${top}px;z-index:44;transition:opacity .25s ease;transform-origin:${FINGER_FOOT_X * 100}% ${FINGER_FOOT_Y * 100}%;`,
   });
   actor.title = "Click Santa!";
   const body = el("img", {
     src, alt: "",
-    style: `width:${w}px;height:${h}px;transform-origin:12% 94%;`,
+    style: `width:${w}px;height:${h}px;`,
   }, actor);
-  const hidden = -w - 12;
-  // His boots sit at the sprite's left edge: settle with just the boot
-  // tips at the screen edge so the lean pivots on planted feet while
-  // every finger stays on-screen and countable.
-  const shown = -Math.round(w * 0.005);
-  const lean = `translateX(${shown}px) rotate(-3deg)`;
+  // He steps out from below the bottom-left corner into the tilted
+  // pose: the planted left foot lands flat on the bottom edge, the
+  // stepped-out right boot stays at the left edge, and the 14-degree
+  // tilt about the planted foot leans him into the page with every
+  // finger on-screen and countable.
+  const lean = `rotate(${FINGER_TILT_DEG}deg)`;
+  const away = "translate(-70px, 130px) rotate(2deg)";
   Sound.sign();
   const enter = actor.animate(
-    [{ transform: `translateX(${hidden}px) rotate(0deg)` }, { transform: lean }],
+    [{ transform: away }, { transform: lean }],
     { duration: calm ? 1 : 900, easing: "cubic-bezier(.22,1.28,.36,1)", fill: "forwards" }
   );
   await played(enter, signal).catch(() => {});
@@ -662,7 +712,7 @@ async function actFingers(signal) {
   if (!signal.aborted) {
     actor.style.opacity = "1";
     const leave = actor.animate(
-      [{ transform: lean }, { transform: `translateX(${hidden}px) rotate(0deg)` }],
+      [{ transform: lean }, { transform: away }],
       { duration: calm ? 1 : 700, easing: "cubic-bezier(.55,0,.75,.2)", fill: "forwards" }
     );
     await played(leave, signal).catch(() => {});

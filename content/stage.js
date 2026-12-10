@@ -212,6 +212,20 @@ const CSS = `
   .rig-deer.gallop { animation: teamBob 0.46s ease-in-out infinite; }
   .rig-deer.gallop .leg-back  { animation: teamGallopHind 0.46s ease-in-out infinite; }
   .rig-deer.gallop .leg-front { animation: teamGallopFront 0.46s ease-in-out infinite; }
+  /* Rudolph's glowing nose: a soft red halo with a hot core, centered
+     on the sprite nose (~92% x, ~40% y), gently pulsing. Screen blend
+     spills the light onto the muzzle; the rig's bob carries it. */
+  .rudolph-glow {
+    position: absolute; left: 92%; top: 40%; width: 54%; aspect-ratio: 1;
+    transform: translate(-50%, -50%); border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,120,90,.95) 0%, rgba(255,60,40,.75) 16%, rgba(255,35,25,.38) 38%, rgba(255,30,20,.14) 58%, rgba(255,30,20,0) 74%);
+    mix-blend-mode: screen; pointer-events: none; z-index: 5;
+    animation: rudolphPulse 1.2s ease-in-out infinite;
+  }
+  @keyframes rudolphPulse {
+    0%, 100% { opacity: .72; scale: .9; }
+    50% { opacity: 1; scale: 1.1; }
+  }
   @keyframes teamGallopFront {
     0%, 100% { transform: rotate(0deg); }
     50%      { transform: translate(-2%, -3%) rotate(34deg); }
@@ -536,7 +550,7 @@ const CSS = `
     48%      { opacity: .45; transform: scale(.96); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint, .adv-rays, .snowbar.intro { animation: none !important; }
+    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint, .adv-rays, .snowbar.intro, .rudolph-glow { animation: none !important; }
     .adv-glint { opacity: .8; }
   }
 `;

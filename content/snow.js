@@ -329,7 +329,7 @@ const Snow = (() => {
   // One falling flake from an emitter. Constant snow mixes in small
   // flakes (drawn ~2-4px, slower with more drift) alongside the regular
   // sizes so the fall has depth, and renders softly translucent
-  // (alpha ~0.3-0.45) so it stays gentle over page text. Cloud snow
+  // (alpha ~0.15-0.40 (60-85% transparent, skewed transparent)) so it stays gentle over page text. Cloud snow
   // keeps its fuller opacity and sizes. The small flakes are part of
   // the emitter's spawn mix — the rate (and the accumulation mapping)
   // is unchanged. Settled snow is separate: piles always draw opaque.
@@ -339,7 +339,7 @@ const Snow = (() => {
     return {
       x, y, sy: y,
       r: small ? rand(0.45, 0.85) : kind === 4 ? rand(1.6, 3.2) : rand(1.3, 3),
-      a: em.constant ? rand(0.3, 0.45) : rand(0.8, 1),
+      a: em.constant ? 0.15 + 0.25 * Math.pow(Math.random(), 1.7) : rand(0.8, 1), // 60-85% transparent, skewed toward more transparent
       // Blizzard flakes fall faster: the storm drives them down, and a
       // shorter fall keeps the three-cloud steady state under the cap.
       vy: (kind === 4 ? rand(48, 78) : rand(30, 55)) * (em.heavy ? 1.6 : 1) * (em.vyScale || 1) * (small ? rand(0.55, 0.75) : 1),
@@ -465,7 +465,14 @@ const Snow = (() => {
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      if (p.trail) { p.vy = Math.min(p.vy + 46 * dt, 95); p.vx *= 1 - 2.2 * dt; }
+      if (p.trail) {
+        // Young puffs hold the sleigh's spawn velocity so they never
+        // fall slower than the descent while the trail head is forming;
+        // then they relax to a gentle terminal fall and drift to rest.
+        if (p.age < 0.35) p.vy += (p.holdVy - p.vy) * Math.min(1, dt * 10);
+        else p.vy += (34 - p.vy) * Math.min(1, dt * 1.8);
+        p.vx *= Math.max(0, 1 - 1.5 * dt);
+      }
       else if (p.powder) { p.vy = Math.min(p.vy + 70 * dt, 38); p.vx *= 1 - 1.6 * dt; }
       else if (!p.streak) { p.vy += 120 * dt; p.vx *= 1 - 1.2 * dt; }
       if (p.age >= p.life) puffs.splice(i, 1);
@@ -617,16 +624,18 @@ const Snow = (() => {
 
   window.addEventListener("resize", resize);
 
-  // Sleigh runner trail: short-lived powder spawned at the runners each
-  // tick, inheriting the sleigh's vertical velocity so the trail stays
-  // attached through ascent and descent instead of lagging behind on a
-  // stale coordinate (the old long-lived kick puffs drifted away from
-  // the sleigh as it descended).
-  function trail(x, y, dir, vy = 0, n = 4) {
+  // Sleigh runner trail: short-lived powder spawned at the runners'
+  // current position, inheriting the sleigh's FULL velocity vector
+  // (vx and vy) plus a small backward spray, so the trail head stays
+  // glued to the runners through ascent, descent, and level-off. The
+  // caller scales n with travel distance so the stream never gaps at
+  // descent speed. Young puffs hold their spawn vy (see tick) so they
+  // never fall slower than the sleigh is descending.
+  function trail(x, y, vx = 0, vy = 0, n = 4, dir = 1) {
     for (let k = 0; k < n && puffs.length < 420; k++) {
       puffs.push({
-        x: x + rand(-6, 6), y: y + rand(-4, 4), r: rand(1.3, 3.1), a: rand(0.55, 0.92), powder: true, trail: true,
-        vx: -dir * rand(36, 105), vy: vy * 0.85 + rand(-8, 12), age: 0, life: rand(0.7, 1.25),
+        x: x + rand(-4, 4), y: y + rand(-3, 3), r: rand(1.3, 3.1), a: rand(0.55, 0.92), powder: true, trail: true,
+        vx: vx - dir * rand(15, 55) + rand(-6, 6), vy: vy + rand(-6, 10), holdVy: vy, age: 0, life: rand(0.55, 0.9),
       });
     }
     wake();

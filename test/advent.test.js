@@ -72,6 +72,23 @@ test("finger countdown count follows the local date: Dec 15 shows 10, Dec 24 sho
   assert.equal(ctx.mergeSantaSettings({ santaActs: { peek: false } }).santaActs.peek, false, "peek off gates the countdown off");
 });
 
+test("finger step-out geometry: bottom-left, tilted about the planted foot, zone covers the tilt", () => {
+  const acts = read("content/acts.js");
+  assert.match(acts, /const FINGER_SPRITE_W = 400, FINGER_SPRITE_H = 672;/, "v4 sprite canvas");
+  assert.match(acts, /const FINGER_TILT_DEG = 14;/, "tilt within John's 10-20 degrees");
+  assert.match(acts, /const FINGER_FOOT_X = 0\.624, FINGER_FOOT_Y = 0\.97;/, "planted-foot pivot measured from the artwork");
+  assert.match(acts, /const footY = window\.innerHeight - 2;/, "planted foot lands on the bottom edge");
+  assert.match(acts, /transform-origin:\$\{FINGER_FOOT_X \* 100\}% \$\{FINGER_FOOT_Y \* 100\}%;/, "tilt pivots on the planted foot");
+  assert.match(acts, /const lean = `rotate\(\$\{FINGER_TILT_DEG\}deg\)`;/, "settle pose is the tilt");
+  assert.match(acts, /const away = "translate\(-70px, 130px\) rotate\(2deg\)";/, "steps out from below the bottom-left corner");
+  assert.match(acts, /right: footX \+ Math\.round\(h \* 0\.45\)/, "textbox zone spans the tilted body");
+  assert.match(acts, /bottom: window\.innerHeight,/, "textbox zone reaches the bottom edge");
+  const sprites = read("content/finger-sprites.js");
+  for (let c = 1; c <= 10; c++) {
+    assert.match(sprites, new RegExp(`^  ${c}: "data:image/webp;base64,`, "m"), `count ${c} sprite embedded`);
+  }
+});
+
 test("finger preview count: requested count clamps to 1..10, otherwise today's count or 10", () => {
   const ctx = settingsCtx();
   assert.equal(ctx.santaFingerPreviewCount(3, new Date(at(12, 9))), 3, "explicit count wins, even before the window");
