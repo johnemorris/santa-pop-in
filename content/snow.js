@@ -891,6 +891,9 @@ const SnowControl = (() => {
         clearTimeout(clickTimer); clickTimer = null;
         if (open) setOpen(false);
         wrap.classList.add("dragging");
+        // Hold the tree's hover/textbox fade off for the whole drag:
+        // dragging the flake TO the tree must not ghost the tree.
+        (typeof Advent !== "undefined" ? Advent : null)?.dragHold?.(true);
       }
       move.cx = e.clientX - move.offX;
       move.cy = e.clientY - move.offY;
@@ -908,6 +911,7 @@ const SnowControl = (() => {
       move = null;
       wrap.classList.remove("dragging", "near");
       if (!m.moved) return;
+      (typeof Advent !== "undefined" ? Advent : null)?.dragHold?.(false);
       suppressClick = true;
       lastDragEnd = performance.now();
       if (m.near) {
@@ -1008,6 +1012,7 @@ const SnowControl = (() => {
       // tree may have been taken down on another tab).
       if (orn && !treeRect()) treeChanged();
     } else if (wrap) {
+      if (move?.moved) (typeof Advent !== "undefined" ? Advent : null)?.dragHold?.(false);
       clearTimeout(closeTimer); clearTimeout(clickTimer); clearTimeout(snapTimer);
       if (ghostRaf) cancelAnimationFrame(ghostRaf);
       ctl?.abort();

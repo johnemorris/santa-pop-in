@@ -113,17 +113,31 @@ test("finger entrance eases in slowly; single-hand counts wave the raised hand",
   assert.match(acts, /\{ duration: calm \? 1 : 1800, easing: "cubic-bezier\(\.25,\.6,\.3,1\)", fill: "forwards" \}/, "entrance is a slow ease-out");
   assert.match(acts, /\{ transform: "translate\(6px, 0\) rotate\(15\.2deg\)", offset: 0\.82 \}/, "soft settle just past the lean before resting");
   assert.doesNotMatch(acts, /duration: calm \? 1 : 900, easing: "cubic-bezier\(\.22,1\.28/, "the old aggressive pop-in is gone");
-  // Wave (John, Dec 10): counts 5 and under wave the single raised
-  // hand side to side; counts 6-10 (two hands) stay steady.
-  assert.match(acts, /const wavePivot = count === 5 \? "28% 30%" : "72% 30%";/, "wave pivots on the counting hand's shoulder (count 5 counts on the left)");
-  assert.match(acts, /if \(count <= 5\) \{\s*wave = waveWrap\.animate\(/, "wave runs only for single-hand counts");
-  assert.match(acts, /\{ transform: "rotate\(-6deg\)" \},\s*\{ transform: "rotate\(6deg\)", offset: 0\.5 \},\s*\{ transform: "rotate\(-6deg\)" \}/, "gentle +-6 degree side-to-side wave, fingers stay readable");
-  assert.match(acts, /\{ duration: 850, easing: "ease-in-out", iterations: Infinity \}/, "wave pace ~1.2 Hz");
-  assert.match(acts, /wave\?\.cancel\(\);/, "wave stops before the exit");
-  // Reduced motion: wave and bob both live inside the !calm branch.
-  const calmBranch = acts.slice(acts.indexOf("let bob = null, wave = null;"), acts.indexOf("let bouncing = false;"));
-  assert.match(calmBranch, /if \(!calm\) \{/, "wave and bob are reduced-motion gated");
-  assert.ok(calmBranch.indexOf("if (count <= 5)") > calmBranch.indexOf("if (!calm)"), "wave creation sits inside the reduced-motion gate");
+  // Wave (John, Dec 10): counts 5 and under wave ONLY the hand
+  // holding the digits — the body stays perfectly still. The raised
+  // arm is a clipped rig layer; the base clip cuts it out.
+  assert.match(acts, /const waveSide = count === 5 \? "l" : count <= 5 \? "r" : null;/, "count 5 waves the sprite-left hand; counts 4-1 the sprite-right; 6-10 no wave");
+  assert.match(acts, /className: `finger-rig rig-fingers-\$\{waveSide\}`/, "single-hand counts build the arm rig");
+  assert.match(acts, /className: "rig-part finger-base"/, "base layer present under the arm");
+  assert.match(acts, /className: `rig-part finger-arm\$\{calm \? "" : " waving"\}`/, "arm layer waves only when not reduced-motion");
+  assert.doesNotMatch(acts, /waveWrap/, "the old whole-sprite wave wrapper is gone");
+  assert.doesNotMatch(acts, /let bob = null/, "no body bob during the hold");
+  const hold = acts.slice(acts.indexOf("const waveSide"), acts.indexOf("let heldMs = 0"));
+  assert.doesNotMatch(hold, /body\.animate\(\s*\[.*rotate/, "no rotation animation on the body during the hold");
+  assert.doesNotMatch(hold, /translateY\(-5px\)/, "no idle body bob keyframes remain");
+  // Click bounce is a vertical hop only — no rotation, no squash sway.
+  assert.match(acts, /\{ transform: "translateY\(-14px\)", offset: 0\.35 \}/, "click bounce is a small vertical hop");
+  const bounce = acts.slice(acts.indexOf("actor.addEventListener(\"click\""), acts.indexOf("let heldMs = 0"));
+  assert.doesNotMatch(bounce, /rotate\(|scale\(/, "bounce never rotates or squashes the body");
+  // Rig geometry in stage.js: arm clips + complementary base cutouts.
+  const stage = read("content/stage.js");
+  assert.match(stage, /\.rig-fingers-r \.finger-arm \{\s*clip-path: polygon\(72% 0%, 100% 0%, 100% 22%, 88% 25%, 78% 25%, 72% 21%, 71% 12%, 72% 4%\);\s*transform-origin: 80% 24%;/, "right arm clip + elbow pivot");
+  assert.match(stage, /\.rig-fingers-r \.finger-base \{\s*clip-path: polygon\(0% 0%, 72% 0%, 72% 4%, 71% 12%, 72% 21%, 78% 25%, 88% 25%, 100% 22%, 100% 100%, 0% 100%\);/, "right base clip cuts the arm out along the same seam");
+  assert.match(stage, /\.rig-fingers-l \.finger-arm \{\s*clip-path: polygon\(0% 8%, 26% 8%, 26% 16%, 25% 21%, 20% 25%, 10% 25%, 0% 22%\);\s*transform-origin: 20% 26%;/, "left arm clip + elbow pivot");
+  assert.match(stage, /\.rig-fingers-l \.finger-base \{\s*clip-path: polygon\(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 22%, 10% 25%, 20% 25%, 25% 21%, 26% 16%, 26% 8%, 0% 8%\);/, "left base clip cuts the arm out along the same seam");
+  assert.match(stage, /@keyframes fingerWave \{\s*from \{ transform: rotate\(-10deg\); \}\s*to\s+\{ transform: rotate\(10deg\); \}/, "casual +-10 degree hand wave, fingers stay readable");
+  assert.match(stage, /\.finger-rig \.finger-arm\.waving \{ animation: fingerWave 1s ease-in-out infinite alternate; \}/, "wave pace ~1 Hz, smooth ease-in-out");
+  assert.match(stage, /\.finger-rig \.finger-arm \{ z-index: 3; \}/, "arm layer renders in front of the base");
 });
 
 test("finger preview count: requested count clamps to 1..10, otherwise today's count or 10", () => {

@@ -328,9 +328,11 @@ function dropCane(x, y) {
     justDraggedAt = Date.now();
     record.dragging = false;
     cane.classList.remove("dragging-cane");
-    (typeof Advent !== "undefined" ? Advent : null)?.caneDrag?.(false);
     const r = cane.getBoundingClientRect();
     const hung = typeof Advent !== "undefined" && Advent.caneDrop?.(r.left + r.width / 2, r.top + 4);
+    // Release the tree's fade hold only after the drop lands, so the
+    // tree stays fully visible through the hang and its glint.
+    (typeof Advent !== "undefined" ? Advent : null)?.caneDrag?.(false);
     if (hung) { record.cleanup(); return; }
     fallToGround();
   };

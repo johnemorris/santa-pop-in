@@ -529,6 +529,7 @@ test("snowflake control: icon opens the slider, drag adjusts, leave collapses, d
   let rafSeq = 0; const rafs = new Map();
   const flushRaf = () => { const fns = [...rafs.values()]; rafs.clear(); for (const fn of fns) fn(0); };
   const saved = [];
+  const dragHolds = [];
   const docListeners = new Map(), winListeners = new Map();
   const addTo = (map) => (ev, fn, opts) => {
     if (!map.has(ev)) map.set(ev, new Set());
@@ -588,7 +589,7 @@ test("snowflake control: icon opens the slider, drag adjusts, leave collapses, d
     Ledges: { frame() {}, catchFlake: () => false, draw() {}, busy: () => false, clear() {} },
     blowCanes() {}, layer: null,
     settings: { santaConstantSnow: true, santaSnowLevel: 0.12, santaSnowFlakeY: 12, santaSnowFlakeOrn: null, santaActs: { blower: false } },
-    Advent: { treeRect: () => treeRectStub },
+    Advent: { treeRect: () => treeRectStub, dragHold: (v) => dragHolds.push(Boolean(v)) },
     chrome: { storage: { sync: { set: (v) => saved.push(v) } } },
   });
   vm.runInContext(read("settings.js") + "\n" + read("content/snow.js"), ctx);
@@ -657,7 +658,9 @@ test("snowflake control: icon opens the slider, drag adjusts, leave collapses, d
   icon.dispatch("pointerdown", { pointerId: 6, pointerType: "mouse", button: 0, clientX: 1241, clientY: 29 });
   icon.dispatch("pointermove", { pointerId: 6, clientX: 1241, clientY: 329 });
   assert.equal(wrap.classList.contains("dragging"), true, "past the threshold the press is a drag");
+  assert.deepEqual(dragHolds, [true], "drag start holds the tree fade off (tree stays visible mid-drag)");
   icon.dispatch("pointerup", { pointerId: 6, clientX: 1241, clientY: 329 });
+  assert.deepEqual(dragHolds, [true, false], "drag end releases the fade hold");
   assert.equal(ctx.settings.santaSnowFlakeY, 312, "drop remembers the new Y");
   assert.equal(saved.at(-1).santaSnowFlakeY, 312, "Y persists to storage");
   assert.equal(saved.at(-1).santaSnowFlakeOrn, null, "free drop clears any ornament spot");

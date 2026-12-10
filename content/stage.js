@@ -282,6 +282,36 @@ const CSS = `
     50%      { transform: rotate(13deg); }
   }
 
+  /* Finger countdown hand wave (John, Dec 10): at counts 5 and under
+     Santa waves ONLY the hand holding the digits — his body stays
+     perfectly still in the lean. The arm layer clips the raised arm
+     (measured from the v4 sprites: right hand x 73-95%, left hand
+     x 0-24%, both merging into the torso at y~23%) and swings it
+     about the elbow; the base clip cuts the arm out along the same
+     seam so the sleeve never doubles. The seam crosses red sleeve,
+     so the swing leaves no visible gap. Reduced-motion stills it via
+     the .rig-part rule below (and acts.js omits .waving when calm). */
+  .finger-rig .finger-arm { z-index: 3; }
+  .finger-rig .finger-arm.waving { animation: fingerWave 1s ease-in-out infinite alternate; }
+  @keyframes fingerWave {
+    from { transform: rotate(-10deg); }
+    to   { transform: rotate(10deg); }
+  }
+  .rig-fingers-r .finger-arm {
+    clip-path: polygon(72% 0%, 100% 0%, 100% 22%, 88% 25%, 78% 25%, 72% 21%, 71% 12%, 72% 4%);
+    transform-origin: 80% 24%;
+  }
+  .rig-fingers-r .finger-base {
+    clip-path: polygon(0% 0%, 72% 0%, 72% 4%, 71% 12%, 72% 21%, 78% 25%, 88% 25%, 100% 22%, 100% 100%, 0% 100%);
+  }
+  .rig-fingers-l .finger-arm {
+    clip-path: polygon(0% 8%, 26% 8%, 26% 16%, 25% 21%, 20% 25%, 10% 25%, 0% 22%);
+    transform-origin: 20% 26%;
+  }
+  .rig-fingers-l .finger-base {
+    clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 22%, 10% 25%, 20% 25%, 25% 21%, 26% 16%, 26% 8%, 0% 8%);
+  }
+
   /* Santa walk cycle: back leg starts behind -> lifts & passes center -> lands in front -> pushes back */
   @keyframes walkBackToFront {
     0%, 100% { transform: translate(0%, 0%) rotate(4deg); }
@@ -346,8 +376,11 @@ const CSS = `
      bottom); moving away collapses it back to the flake. Only the
      flake and the open panel take clicks. When a focused textbox sits
      under it, the control ghosts like the other decorations so typing
-     is never covered. Position (left/top) is set by SnowControl. */
-  .snowctl { position: fixed; left: 0; top: 0; width: 46px; z-index: 3; pointer-events: none;
+     is never covered. Position (left/top) is set by SnowControl.
+     z-index 42 is the ornament layer (.advent-orn): above the tree
+     (30) and presents (31), so a flake dragged onto the tree hangs
+     IN FRONT of the foliage like the other ornaments. */
+  .snowctl { position: fixed; left: 0; top: 0; width: 46px; z-index: 42; pointer-events: none;
              display: flex; flex-direction: column; align-items: flex-end;
              transition: opacity .25s ease, filter .25s ease; }
   .snowctl.up { flex-direction: column-reverse; }

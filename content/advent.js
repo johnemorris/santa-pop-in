@@ -2617,6 +2617,10 @@ const Advent = (() => {
     settingsChanged, forget, revealOrnamentAndJoke, isShowing: () => pile.size > 0,
     pileDays, overCone, isDragging: () => dragging, openAll, hasSign: () => Boolean(sign),
     caneDrop, caneDrag: (v) => setDragging(Boolean(v)),
+    // External drags (snowflake control, loose canes) hold the tree's
+    // hover/textbox fade off for the whole drag: dragging something TO
+    // the tree must never make the tree, gifts or ornaments translucent.
+    dragHold: (v) => setDragging(Boolean(v)),
   };
 })();
 

@@ -685,20 +685,32 @@ async function actFingers(signal) {
     style: `left:${left}px;top:${top}px;z-index:44;transition:opacity .25s ease;transform-origin:${FINGER_FOOT_X * 100}% ${FINGER_FOOT_Y * 100}%;`,
   });
   actor.title = "Click Santa!";
-  // Wave wrapper (John, Dec 10): at counts 5 and under the raised hand
-  // is a single hand, and Santa waves it side to side during the hold.
-  // The wave rotates the sprite a few degrees about that hand's
-  // shoulder pivot (count 5's open hand is on the sprite's left;
-  // counts 4-1 count on the right), so the hand travels most and the
-  // fingers stay readable. Counts 6-10 hold both hands steady.
-  const wavePivot = count === 5 ? "28% 30%" : "72% 30%";
-  const waveWrap = el("div", {
-    style: `transform-origin:${wavePivot};`,
-  }, actor);
-  const body = el("img", {
-    src, alt: "",
-    style: `width:${w}px;height:${h}px;`,
-  }, waveWrap);
+  // Hand-wave rig (John, Dec 10): at counts 5 and under Santa waves
+  // ONLY the hand holding the digits — his body, head and torso stay
+  // perfectly still in the lean. The raised arm (hand + cuff +
+  // forearm) is clipped into its own rig layer that oscillates about
+  // the elbow; the base layer's clip cuts the arm out so the sleeve
+  // never doubles (same technique as the sleigh lounge wave-arm).
+  // Count 5 counts on the sprite-left hand; counts 4-1 on the
+  // sprite-right. Counts 6-10 hold both hands steady on a plain
+  // sprite. Clip geometry lives in stage.js (.rig-fingers-l/r),
+  // measured from the v4 sprites.
+  const waveSide = count === 5 ? "l" : count <= 5 ? "r" : null;
+  let body;
+  if (waveSide) {
+    const rig = el("div", {
+      className: `finger-rig rig-fingers-${waveSide}`,
+      style: `position:relative;width:${w}px;height:${h}px;`,
+    }, actor);
+    el("img", { className: "rig-part finger-base", src, alt: "" }, rig);
+    el("img", { className: `rig-part finger-arm${calm ? "" : " waving"}`, src, alt: "" }, rig);
+    body = rig;
+  } else {
+    body = el("img", {
+      src, alt: "",
+      style: `width:${w}px;height:${h}px;`,
+    }, actor);
+  }
   // He leans in from the left edge at mid height into the tilted pose:
   // boots planted against the edge line, the 14-degree tilt about the
   // planted foot leaning him into the page with every finger on-screen
@@ -718,35 +730,22 @@ async function actFingers(signal) {
   );
   await played(enter, signal).catch(() => {});
   if (signal.aborted) { actor.remove(); return; }
-  let bob = null, wave = null;
-  if (!calm) {
-    bob = body.animate(
-      [{ transform: "translateY(0)" }, { transform: "translateY(-5px)" }, { transform: "translateY(0)" }],
-      { duration: 1700, easing: "ease-in-out", iterations: Infinity }
-    );
-    if (count <= 5) {
-      wave = waveWrap.animate(
-        [
-          { transform: "rotate(-6deg)" },
-          { transform: "rotate(6deg)", offset: 0.5 },
-          { transform: "rotate(-6deg)" },
-        ],
-        { duration: 850, easing: "ease-in-out", iterations: Infinity }
-      );
-    }
-  }
+  // The hold is perfectly still (John, Dec 10): no body bob, no sway.
+  // The only motion is the digit hand's wave, and it lives entirely
+  // inside the arm rig layer's CSS animation.
   let bouncing = false;
   actor.addEventListener("click", async (e) => {
     e.stopPropagation();
     e.preventDefault();
     if (bouncing || signal.aborted || calm) return;
     bouncing = true;
+    // A small vertical hop only — no rotation, no sway (John, Dec 10).
     await played(body.animate(
       [
-        { transform: "translateY(0) scale(1)" },
-        { transform: "translateY(-14px) scale(1.04,.96)", offset: 0.35 },
-        { transform: "translateY(0) scale(.97,1.03)", offset: 0.65 },
-        { transform: "translateY(0) scale(1)" },
+        { transform: "translateY(0)" },
+        { transform: "translateY(-14px)", offset: 0.35 },
+        { transform: "translateY(0)", offset: 0.65 },
+        { transform: "translateY(0)" },
       ],
       { duration: 620, easing: "ease-in-out" }
     ), signal).catch(() => {});
@@ -764,8 +763,6 @@ async function actFingers(signal) {
     if (!blocked) heldMs += now - last;
     last = now;
   }
-  bob?.cancel();
-  wave?.cancel();
   if (!signal.aborted) {
     actor.style.opacity = "1";
     const leave = actor.animate(

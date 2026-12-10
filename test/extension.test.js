@@ -150,6 +150,21 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.match(adventSrc2, /treeRect: \(\) => \(treeWrap\?\.isConnected/, "Advent exposes the tree rect");
   assert.match(adventSrc2, /SnowControl\.treeChanged\?\.\(\)/, "Advent notifies the flake on tree changes");
 
+  // Drag-to-tree visibility (John, Dec 10): dragging the flake (or a
+  // cane) to the tree must never ghost the tree, gifts or ornaments.
+  // The flake drag holds Advent's fade off via dragHold for the whole
+  // drag; the cane drop lands before its hold releases; and the flake
+  // sits in the ornament layer (z 42, above the tree's 30) so a hung
+  // flake renders in front of the foliage like the other ornaments.
+  assert.match(stageSrc, /\.snowctl \{[^}]*z-index: 42/, "flake sits in the ornament layer, in front of the tree");
+  assert.match(stageSrc, /\.advent-tree \{[^}]*z-index: 30/, "tree layer stays below the ornament layer");
+  assert.match(adventSrc2, /dragHold: \(v\) => setDragging\(Boolean\(v\)\)/, "Advent exposes the external-drag fade hold");
+  assert.match(adventSrc2, /const fade = !dragging && !sceneHolds\.size && \(hoverFade \|\| textboxFade\(\)\)/, "the hold suppresses hover and textbox fades alike");
+  assert.match(snowSrc, /dragHold\?\.\(true\)/, "flake drag start holds the tree fade off");
+  assert.match(snowSrc, /dragHold\?\.\(false\)/, "flake drag end releases the hold");
+  const effectsSrc = read("content/effects.js");
+  assert.match(effectsSrc, /Advent\.caneDrop\?\.\(r\.left \+ r\.width \/ 2, r\.top \+ 4\);\n    \/\/ Release the tree's fade hold only after the drop lands/, "cane drop lands before the fade hold releases");
+
   // No right-edge bar remnants anywhere, and the bar-position setting
   // is retired from defaults, merge, and storage writes.
   for (const [name, src] of [["snow.js", snowSrc], ["stage.js", stageSrc], ["settings.js", settingsSrc]]) {
