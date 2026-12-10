@@ -541,7 +541,7 @@ async function actJingle(signal) {
 // local day, after the review ask and the delivery, before the Jingle
 // sign); a Try-it preview passes fingersPreview instead and stamps nothing.
 let fingersPreview = 0;
-const FINGER_SPRITE_W = 355, FINGER_SPRITE_H = 360;
+const FINGER_SPRITE_W = 440, FINGER_SPRITE_H = 422;
 function fingerGeometry() {
   const sc = sizeScale();
   const h = Math.round(300 * sc);
