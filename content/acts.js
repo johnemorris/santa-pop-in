@@ -707,8 +707,9 @@ async function actFingers(signal) {
       style: `position:relative;width:${w}px;height:${h}px;`,
     }, actor);
     const baseSrc = typeof SANTA_FINGER_BASE_SPRITES !== "undefined" ? SANTA_FINGER_BASE_SPRITES[count] : src;
+    const bandSrc = typeof SANTA_FINGER_BAND_SPRITES !== "undefined" ? SANTA_FINGER_BAND_SPRITES[count] : src;
     el("img", { className: "rig-part finger-base", src: baseSrc || src, alt: "" }, rig);
-    el("img", { className: "rig-part finger-band", src, alt: "" }, rig);
+    el("img", { className: "rig-part finger-band", src: bandSrc || src, alt: "" }, rig);
     el("img", { className: `rig-part finger-arm${calm ? "" : " waving"}`, src, alt: "" }, rig);
     body = rig;
   } else {

@@ -310,32 +310,34 @@ const CSS = `
      the .rig-part rule below (and acts.js omits .waving when calm). */
   .finger-rig .finger-arm { z-index: 3; }
   .finger-rig .finger-arm.waving { animation: fingerWave 1s ease-in-out infinite alternate; }
-  /* Arc seam (John, Dec 10): the arm boundary is an arc of the
-     circle centered on the elbow pivot (sprite 400x672), so rotating
-     the arm maps the seam onto itself. The arm clip encloses the
-     COMPLETE hand (an earlier diagonal boundary cut through the
-     fingertips and doubled fingers); the base layer is a pre-erased
-     sprite variant (SANTA_FINGER_BASE_SPRITES) so no second hand can
-     ever show underneath, and the static band covers the seam
-     annulus through the cuff/sleeve. */
+  /* Elbow-pivot wave (John, Dec 10): the arm rotates about the true
+     elbow (right sprite 300,232; left 172,268 of 400x672) and its
+     clip boundary runs well down the forearm, past the cuff, ending
+     in an arc centered on the pivot so the seam maps onto itself.
+     The static band underlays the cuff and sleeve through the whole
+     +-10 degree sweep; its sprite variant (SANTA_FINGER_BAND_SPRITES)
+     has the wrist/thumb skin inpainted as cuff, so the band fills
+     the cuff corner without ever showing a second hand. The base
+     layer is a pre-erased sprite variant (SANTA_FINGER_BASE_SPRITES;
+     count 5 keeps the pompom, hat tip, and brim tip). */
   @keyframes fingerWave {
     from { transform: rotate(-10deg); }
     to   { transform: rotate(10deg); }
   }
   .rig-fingers-r .finger-arm {
-    clip-path: polygon(70.5% 0.0%, 100.0% 0.0%, 100.0% 26.2%, 93.2% 26.2%, 93.1% 25.0%, 92.6% 23.8%, 91.8% 22.6%, 90.7% 21.6%, 89.4% 20.6%, 87.8% 19.8%, 86.0% 19.2%, 84.1% 18.7%, 82.1% 18.4%, 80.0% 18.3%, 77.9% 18.4%, 75.9% 18.7%, 74.0% 19.2%, 72.2% 19.8%, 70.6% 20.6%);
-    transform-origin: 80% 26.2%;
+    clip-path: polygon(72.5% 0.0%, 100.0% 0.0%, 100.0% 34.5%, 89.5% 34.5%, 89.4% 33.8%, 89.3% 33.0%, 89.0% 32.3%, 88.6% 31.6%, 88.1% 30.9%, 87.6% 30.2%, 86.9% 29.6%, 86.1% 29.0%, 85.3% 28.4%, 84.3% 27.9%, 83.3% 27.5%, 82.2% 27.0%, 81.1% 26.7%, 80.0% 26.4%, 78.8% 26.2%, 77.5% 26.0%, 76.3% 25.9%, 75.0% 25.9%, 73.7% 25.9%, 72.5% 26.0%, 71.4% 26.2%, 72.0% 24.6%, 72.5% 20.8%, 73.2% 16.4%, 73.0% 8.9%);
+    transform-origin: 75% 34.52%;
   }
   .rig-fingers-r .finger-band {
-    clip-path: polygon(70.5% 18.5%, 100.0% 18.5%, 100.0% 26.2%, 91.2% 26.2%, 91.1% 25.1%, 90.7% 24.1%, 90.0% 23.2%, 89.1% 22.3%, 88.0% 21.5%, 86.6% 20.8%, 85.1% 20.2%, 83.5% 19.8%, 81.8% 19.6%, 80.0% 19.5%, 78.2% 19.6%, 76.5% 19.8%, 74.9% 20.2%, 73.4% 20.8%, 72.0% 21.5%);
+    clip-path: polygon(74.0% 13.4%, 76.0% 12.8%, 78.0% 13.1%, 80.0% 13.7%, 82.0% 14.3%, 84.0% 15.2%, 87.0% 14.9%, 90.5% 14.6%, 94.0% 15.2%, 97.0% 16.7%, 99.0% 18.8%, 100.0% 34.5%, 85.5% 34.5%, 85.5% 34.0%, 85.3% 33.4%, 85.1% 32.9%, 84.9% 32.4%, 84.5% 31.9%, 84.1% 31.4%, 83.6% 30.9%, 83.0% 30.5%, 82.4% 30.1%, 81.7% 29.7%, 81.0% 29.4%, 80.2% 29.1%, 79.4% 28.9%, 78.6% 28.7%, 77.7% 28.5%, 76.8% 28.4%, 75.9% 28.3%, 75.0% 28.3%, 74.1% 28.3%, 73.2% 28.4%, 72.4% 28.5%, 71.0% 27.1%, 70.8% 23.5%, 71.8% 19.6%, 72.8% 16.7%);
     z-index: 2;
   }
   .rig-fingers-l .finger-arm {
-    clip-path: polygon(0.0% 0.0%, 26.0% 0.0%, 25.9% 21.7%, 23.2% 21.3%, 20.3% 21.1%, 17.5% 21.2%, 14.7% 21.6%, 12.0% 22.2%, 9.5% 23.1%, 7.3% 24.2%, 5.4% 25.5%, 3.9% 26.9%, 2.7% 28.5%, 2.0% 30.1%, 1.8% 31.8%, 0.0% 32.0%);
-    transform-origin: 20% 32%;
+    clip-path: polygon(0.0% 0.0%, 28.0% 0.0%, 28.0% 7.4%, 29.0% 11.9%, 30.5% 15.6%, 32.0% 18.6%, 32.0% 21.6%, 31.5% 24.6%, 31.0% 27.1%, 32.0% 29.5%, 34.5% 31.2%, 37.5% 32.4%, 38.8% 32.1%, 37.6% 32.3%, 36.5% 32.7%, 35.5% 33.0%, 34.5% 33.4%, 33.6% 33.9%, 32.8% 34.4%, 32.0% 35.0%, 31.3% 35.5%, 30.7% 36.2%, 30.3% 36.8%, 29.9% 37.5%, 29.6% 38.2%, 29.4% 38.7%, 33.0% 37.5%, 29.5% 35.4%, 25.5% 33.0%, 21.5% 30.7%, 12.5% 28.3%, 5.0% 24.1%, 0.0% 17.9%);
+    transform-origin: 43% 39.88%;
   }
   .rig-fingers-l .finger-band {
-    clip-path: polygon(0.0% 20.5%, 28.0% 20.5%, 29.3% 24.1%, 27.1% 23.3%, 24.8% 22.7%, 22.3% 22.4%, 19.7% 22.3%, 17.2% 22.5%, 14.7% 22.8%, 12.4% 23.5%, 10.2% 24.3%, 8.3% 25.3%, 6.7% 26.4%, 5.4% 27.8%, 4.5% 29.2%, 3.9% 30.6%, 0.0% 32.0%);
+    clip-path: polygon(0.0% 20.8%, 1.2% 26.8%, 3.0% 30.1%, 10.0% 32.4%, 18.0% 34.8%, 24.5% 37.2%, 27.0% 39.0%, 33.1% 39.1%, 33.3% 38.5%, 33.5% 38.0%, 33.8% 37.6%, 34.2% 37.1%, 34.6% 36.6%, 35.1% 36.2%, 35.7% 35.8%, 36.3% 35.5%, 37.0% 35.1%, 37.7% 34.8%, 38.5% 34.6%, 39.3% 34.4%, 39.9% 34.2%, 39.5% 31.8%, 38.0% 28.3%, 37.0% 24.6%, 36.5% 19.6%, 35.0% 18.2%, 33.2% 18.8%, 31.5% 19.3%, 29.8% 19.6%, 28.0% 20.2%, 27.0% 22.0%, 26.2% 24.4%, 25.5% 26.8%, 24.5% 27.7%, 23.0% 26.8%, 21.0% 25.9%, 19.0% 25.0%, 15.5% 24.4%, 11.5% 23.5%, 7.0% 22.0%, 2.5% 20.8%);
     z-index: 2;
   }
 

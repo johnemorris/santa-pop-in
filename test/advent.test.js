@@ -142,14 +142,16 @@ test("finger entrance eases in slowly; single-hand counts wave the raised hand",
   // the base layer is a pre-erased sprite variant, so no base hand
   // can ever show under the waving arm. Seams are pivot-centered
   // arcs through the cuff/sleeve.
-  assert.match(stage, /\.rig-fingers-r \.finger-arm \{\s*clip-path: polygon\(70\.5% 0\.0%, 100\.0% 0\.0%, 100\.0% 26\.2%.*70\.6% 20\.6%\);\s*transform-origin: 80% 26\.2%;/, "right arm clip encloses the whole hand, arc seam through the cuff");
+  assert.match(stage, /\.rig-fingers-r \.finger-arm \{\s*clip-path: polygon\(72\.5% 0\.0%, 100\.0% 0\.0%, 100\.0% 34\.5%.*73\.0% 8\.9%\);\s*transform-origin: 75% 34\.52%;/, "right arm clip encloses the whole hand, deep elbow-pivot arc seam");
   assert.match(stage, /\.rig-fingers-r \.finger-band \{/, "right overlap band present");
-  assert.match(stage, /\.rig-fingers-l \.finger-arm \{\s*clip-path: polygon\(0\.0% 0\.0%, 26\.0% 0\.0%.*0\.0% 32\.0%\);\s*transform-origin: 20% 32%;/, "left arm clip encloses the whole hand, arc seam through the cuff");
+  assert.match(stage, /\.rig-fingers-l \.finger-arm \{\s*clip-path: polygon\(0\.0% 0\.0%, 28\.0% 0\.0%.*0\.0% 17\.9%\);\s*transform-origin: 43% 39\.88%;/, "left arm clip encloses the whole hand, deep elbow-pivot arc seam");
   assert.match(stage, /\.rig-fingers-l \.finger-band \{/, "left overlap band present");
   assert.doesNotMatch(stage, /\.finger-base \{\s*clip-path/, "base layer needs no clip — its sprite is pre-erased");
   assert.match(acts, /SANTA_FINGER_BASE_SPRITES\[count\]/, "base layer uses the erased-arm sprite variant");
+  assert.match(acts, /SANTA_FINGER_BAND_SPRITES\[count\]/, "band layer uses the cuff-inpainted sprite variant");
   const fingerSprites = read("content/finger-sprites.js");
   assert.match(fingerSprites, /const SANTA_FINGER_BASE_SPRITES = \{/, "erased base variants ship for the waving counts");
+  assert.match(fingerSprites, /const SANTA_FINGER_BAND_SPRITES = \{/, "cuff-inpainted band variants ship for the waving counts");
   // Sleigh wave-arms use the same arc-seam construction.
   assert.match(stage, /\.rig-teamsleigh \.wave-arm \{\s*clip-path: polygon\(36\.3% 36\.0%/, "team arm seam is the pivot-centered arc");
   assert.match(stage, /\.rig-teamsleigh \.torso \{\s*clip-path: polygon\(0% 0%, 36% 0%, 36% 36%, 36\.1% 32\.7%/, "team torso clip is the arc complement");
