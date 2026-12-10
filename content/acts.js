@@ -575,12 +575,12 @@ async function actJingle(signal) {
 // local day, after the review ask and the delivery, before the Jingle
 // sign); a Try-it preview passes fingersPreview instead and stamps nothing.
 let fingersPreview = 0;
-const FINGER_SPRITE_W = 355, FINGER_SPRITE_H = 360;
+const FINGER_SPRITE_W = 460, FINGER_SPRITE_H = 655;
 function fingerGeometry() {
   const sc = sizeScale();
-  const h = Math.round(300 * sc);
+  const h = Math.round(370 * sc);
   const w = Math.round(h * FINGER_SPRITE_W / FINGER_SPRITE_H);
-  return { w, h, top: Math.round(window.innerHeight * 0.2) };
+  return { w, h, top: Math.round(window.innerHeight * 0.14) };
 }
 // The screen area Santa's lean-in occupies, for the textbox guard: nothing
 // Santa does may cover a text field someone is typing in.
@@ -607,13 +607,13 @@ async function actFingers(signal) {
   actor.title = "Click Santa!";
   const body = el("img", {
     src, alt: "",
-    style: `width:${w}px;height:${h}px;transform-origin:30% 60%;`,
+    style: `width:${w}px;height:${h}px;transform-origin:12% 94%;`,
   }, actor);
   const hidden = -w - 12;
-  // Both hands span the sprite's full width, so he settles nearly fully in
-  // frame — a sliver cropped at the edge keeps the lean-in read while every
-  // finger stays countable.
-  const shown = -Math.round(w * 0.04);
+  // His boots sit at the sprite's left edge: settle with just the boot
+  // tips at the screen edge so the lean pivots on planted feet while
+  // every finger stays on-screen and countable.
+  const shown = -Math.round(w * 0.005);
   const lean = `translateX(${shown}px) rotate(-3deg)`;
   Sound.sign();
   const enter = actor.animate(
