@@ -339,7 +339,7 @@ const Snow = (() => {
     return {
       x, y, sy: y,
       r: small ? rand(0.45, 0.85) : kind === 4 ? rand(1.6, 3.2) : rand(1.3, 3),
-      a: em.constant ? 0.15 + 0.25 * Math.pow(Math.random(), 1.7) : rand(0.8, 1), // 60-85% transparent, skewed toward more transparent
+      a: em.constant ? (Math.random() < 1 / 3 ? rand(0.8, 1) : 0.15 + 0.25 * Math.pow(Math.random(), 1.7)) : rand(0.8, 1), // constant snow: 1/3 fully visible like cloud snow, 2/3 at 60-85% transparent skewed transparent
       // Blizzard flakes fall faster: the storm drives them down, and a
       // shorter fall keeps the three-cloud steady state under the cap.
       vy: (kind === 4 ? rand(48, 78) : rand(30, 55)) * (em.heavy ? 1.6 : 1) * (em.vyScale || 1) * (small ? rand(0.55, 0.75) : 1),
@@ -686,24 +686,101 @@ const Snow = (() => {
 })();
 
 // ------------------------------------------------------- constant-snow icon
-// A small icy-blue snowflake at the page's top-right corner, shown only
-// while constant snow is on (the old right-edge slider bar fought the
-// page scrollbar, John, Dec 10). Hovering gives the flake a soft icy
-// glow; clicking it drops a slider panel down — drag the thumb or click
-// the track to set how hard it snows — and moving away collapses the
-// panel back to the flake. Double-click turns constant snow off. Only
-// the flake and the open panel take pointer events, so the page
+// A small icy-blue snowflake shown only while constant snow is on (the
+// old right-edge slider bar fought the page scrollbar, John, Dec 10).
+// It lives along the right side and can be dragged up or down to where
+// it suits the page; the spot is remembered. Hovering gives the flake a
+// soft icy glow; clicking it drops a slider panel down (or up, near the
+// bottom) — drag the thumb or click the track to set how hard it snows
+// — and moving away collapses the panel back to the flake. Double-click
+// turns constant snow off. Easter egg: drag the flake onto the Advent
+// tree and it hangs there as a twinkling ornament (still the snow
+// control — click it for the slider); drag it off to take it back, and
+// if the tree goes away it snaps back to the right side on its own.
+// Only the flake and the open panel take pointer events, so the page
 // underneath stays clickable, and the control ghosts like the other
 // decorations when a focused textbox sits under it.
 const SnowControl = (() => {
   const TRACK_H = 120; // slider track height; matches .snowctl-track in stage.js
   const CLOSE_MS = 400; // grace before the panel collapses after the pointer leaves
   const CLICK_MS = 230; // lets a double-click (turn off) beat the click (open/close)
+  const SIZE = 34; // flake button size; matches .snowctl-icon in stage.js
+  const WRAP_W = 46; // wrap width (the open panel is the widest child)
+  const RIGHT = 22; // px from the right edge in free placement, clear of the scrollbar
+  const DRAG_PX = 5; // movement past this turns a press into a drag, not a click
+  const SNAP_R = 56; // px from the tree's foliage where a drop hangs the flake as an ornament
+  const PANEL_SPACE = 158; // icon + panel + gap: below this much room, the panel opens upward
+  const SNAP_BACK_MS = 450; // grace for a tree remount (preview restore) before snapping right
   const FLAKE_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="#38bdf8" stroke-width="1.7" stroke-linecap="round"><path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17"/><path d="M12 2 9.8 4.6M12 2l2.2 2.6M12 22l-2.2-2.6M12 22l2.2-2.6M3.3 7l3.4.4M3.3 7l.7 3.3M20.7 17l-3.4-.4M20.7 17l-.7-3.3M20.7 7l-3.4.4M20.7 7l-.7 3.3M3.3 17l3.4-.4M3.3 17l.7-3.3"/></g><circle cx="12" cy="12" r="1.6" fill="#e0f2fe" stroke="#0284c7" stroke-width=".8"/></svg>`;
   let wrap = null, icon = null, track = null, thumb = null, fill = null;
-  let open = false, drag = null, closeTimer = null, clickTimer = null, ctl = null, ghostRaf = 0;
+  let open = false, drag = null, move = null, closeTimer = null, clickTimer = null, ctl = null, ghostRaf = 0;
+  let posY = 12; // remembered top offset in free placement (adopt() reads the saved value at build)
+  let orn = null; // [nx, ny] on the tree's cone while the flake hangs as an ornament, else null
+  let ornCy = 0; // last on-tree center Y (px), so a snap-back lands at the tree's height
+  let snapTimer = null, suppressClick = false, lastDragEnd = -Infinity;
 
   const save = (values) => { try { globalThis.chrome?.storage?.sync?.set(values); } catch {} };
+  const viewW = () => document.documentElement?.clientWidth || window.innerWidth;
+  const treeRect = () => (typeof Advent !== "undefined" ? Advent.treeRect?.() || null : null);
+
+  // Adopt the remembered placement from settings (load, cross-tab sync).
+  function adopt() {
+    if (move) return; // never yank the flake out of the user's hand
+    posY = santaSnowFlakeClampY(settings.santaSnowFlakeY, window.innerHeight, SIZE);
+    orn = santaSnowFlakeOrnValid(settings.santaSnowFlakeOrn);
+  }
+
+  // Put the flake where it belongs: centered on its tree spot while it
+  // hangs as an ornament, else at its remembered height on the right.
+  // The panel opens upward when there isn't room below.
+  function place() {
+    if (!wrap) return;
+    const vw = viewW(), vh = window.innerHeight;
+    const rect = orn ? treeRect() : null;
+    let cx, cy;
+    if (rect) {
+      cx = rect.left + orn[0] * rect.width;
+      cy = rect.top + orn[1] * rect.height;
+      ornCy = cy;
+    } else {
+      posY = santaSnowFlakeClampY(posY, vh, SIZE);
+      cx = vw - RIGHT - SIZE / 2;
+      cy = posY + SIZE / 2;
+    }
+    wrap.classList.toggle("orn", Boolean(rect));
+    const up = cy - SIZE / 2 + PANEL_SPACE > vh;
+    wrap.classList.toggle("up", up);
+    const iconLeft = Math.min(Math.max(cx - SIZE / 2, 2), Math.max(2, vw - SIZE - 2));
+    wrap.style.left = `${(iconLeft - (WRAP_W - SIZE)).toFixed(1)}px`;
+    wrap.style.top = `${(up ? cy - SIZE / 2 - (PANEL_SPACE - SIZE) : cy - SIZE / 2).toFixed(1)}px`;
+    checkGhost();
+  }
+
+  // The tree mounted or went away (Advent calls this): re-place on the
+  // tree when it stands; when it is gone, snap back to the right side
+  // after a short grace (a preview dismantle remounts the tree in the
+  // same breath and keeps its ornament). Snapping back clears the
+  // ornament spot, so a returning tree never re-hangs the flake alone.
+  function treeChanged() {
+    if (!wrap) return;
+    if (treeRect()) {
+      clearTimeout(snapTimer); snapTimer = null;
+      place();
+      return;
+    }
+    if (!orn || snapTimer) return;
+    snapTimer = setTimeout(() => {
+      snapTimer = null;
+      if (!wrap || !orn || treeRect()) { place(); return; }
+      orn = null;
+      settings.santaSnowFlakeOrn = null;
+      posY = santaSnowFlakeClampY(ornCy - SIZE / 2, window.innerHeight, SIZE);
+      settings.santaSnowFlakeY = posY;
+      if (open) setOpen(false);
+      save({ santaSnowFlakeOrn: null, santaSnowFlakeY: posY });
+      place();
+    }, SNAP_BACK_MS);
+  }
 
   function paint() {
     if (!wrap) return;
@@ -732,6 +809,7 @@ const SnowControl = (() => {
     open = Boolean(next);
     wrap.classList.toggle("open", open);
     paint();
+    place(); // the panel flips up near the bottom; keep it on screen
     if (open && focusTrack) track.focus();
     checkGhost();
   }
@@ -748,9 +826,9 @@ const SnowControl = (() => {
     ghostRaf = 0;
     if (!wrap) return;
     const edRect = santaFocusedEditable()?.getBoundingClientRect?.() || null;
-    if (edRect && open && !drag && santaRectsIntersect(edRect, wrap.getBoundingClientRect())) setOpen(false);
+    if (edRect && open && !drag && !move && santaRectsIntersect(edRect, wrap.getBoundingClientRect())) setOpen(false);
     const over = Boolean(edRect) && santaRectsIntersect(edRect, icon.getBoundingClientRect());
-    wrap.classList.toggle("ghost", over && !drag);
+    wrap.classList.toggle("ghost", over && !drag && !move);
   }
   function queueGhost() { if (wrap && !ghostRaf) ghostRaf = requestAnimationFrame(checkGhost); }
 
@@ -760,7 +838,7 @@ const SnowControl = (() => {
     wrap = el("div", { className: "snowctl" });
     icon = el("button", {
       className: "snowctl-icon", type: "button",
-      title: "Constant snow — click to adjust, double-click to turn off",
+      title: "Constant snow — click to adjust, drag to move (try the tree!), double-click to turn off",
     }, wrap);
     icon.setAttribute("aria-label", "Constant snow intensity controls");
     icon.setAttribute("aria-haspopup", "true");
@@ -779,6 +857,7 @@ const SnowControl = (() => {
     wrap.addEventListener("mouseenter", cancelClose, { signal });
     wrap.addEventListener("mouseleave", () => { if (open) scheduleClose(); }, { signal });
     icon.addEventListener("click", (e) => {
+      if (suppressClick) { suppressClick = false; return; } // that press was a drag, not a click
       // Keyboard clicks (detail 0) toggle at once; pointer clicks wait a
       // beat so a double-click can turn snow off instead of toggling twice.
       if (e.detail === 0) { setOpen(!open, !open); return; }
@@ -787,12 +866,65 @@ const SnowControl = (() => {
     }, { signal });
     icon.addEventListener("dblclick", (e) => {
       e.preventDefault();
+      if (performance.now() - lastDragEnd < 400) return; // two quick drags are not a double-click
       clearTimeout(clickTimer); clickTimer = null;
       settings.santaConstantSnow = false;
       Snow.setConstant(0);
       sync(false);
       save({ santaConstantSnow: false }); // popup toggle follows via storage
     }, { signal });
+    // Drag the flake: past a few px the press becomes a move (the click
+    // is suppressed), the flake follows the pointer, and dropping it
+    // near the Advent tree hangs it there as an ornament. Dropping it
+    // anywhere else parks it on the right at that height, remembered.
+    icon.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const r = icon.getBoundingClientRect();
+      move = { id: e.pointerId, startX: e.clientX, startY: e.clientY, offX: e.clientX - (r.left + SIZE / 2), offY: e.clientY - (r.top + SIZE / 2), moved: false, cx: r.left + SIZE / 2, cy: r.top + SIZE / 2, near: null };
+      icon.setPointerCapture?.(e.pointerId);
+    }, { signal });
+    icon.addEventListener("pointermove", (e) => {
+      if (!move || e.pointerId !== move.id) return;
+      if (!move.moved && Math.hypot(e.clientX - move.startX, e.clientY - move.startY) <= DRAG_PX) return;
+      if (!move.moved) {
+        move.moved = true;
+        clearTimeout(clickTimer); clickTimer = null;
+        if (open) setOpen(false);
+        wrap.classList.add("dragging");
+      }
+      move.cx = e.clientX - move.offX;
+      move.cy = e.clientY - move.offY;
+      const vw = viewW(), vh = window.innerHeight;
+      const iconLeft = Math.min(Math.max(move.cx - SIZE / 2, 2), Math.max(2, vw - SIZE - 2));
+      wrap.style.left = `${(iconLeft - (WRAP_W - SIZE)).toFixed(1)}px`;
+      wrap.style.top = `${santaSnowFlakeClampY(move.cy - SIZE / 2, vh, SIZE).toFixed(1)}px`;
+      move.near = santaSnowFlakeTreeSnap(move.cx, move.cy, treeRect(), SNAP_R);
+      wrap.classList.toggle("near", Boolean(move.near));
+      checkGhost();
+    }, { signal });
+    const endMove = (e) => {
+      if (!move || e.pointerId !== move.id) return;
+      const m = move;
+      move = null;
+      wrap.classList.remove("dragging", "near");
+      if (!m.moved) return;
+      suppressClick = true;
+      lastDragEnd = performance.now();
+      if (m.near) {
+        orn = m.near;
+        settings.santaSnowFlakeOrn = orn;
+        save({ santaSnowFlakeOrn: orn });
+      } else {
+        orn = null;
+        settings.santaSnowFlakeOrn = null;
+        posY = santaSnowFlakeClampY(m.cy - SIZE / 2, window.innerHeight, SIZE);
+        settings.santaSnowFlakeY = posY;
+        save({ santaSnowFlakeOrn: null, santaSnowFlakeY: posY });
+      }
+      place();
+    };
+    icon.addEventListener("pointerup", endMove, { signal });
+    icon.addEventListener("pointercancel", endMove, { signal });
     track.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       track.setPointerCapture?.(e.pointerId);
@@ -814,7 +946,36 @@ const SnowControl = (() => {
     track.addEventListener("pointercancel", endDrag, { signal });
     wrap.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && open) { e.preventDefault(); setOpen(false); icon.focus(); return; }
-      if (!open) return;
+      if (!open) {
+        // Closed: arrows move the flake (up/down the right side, or
+        // sliding along the tree while it hangs there); Escape takes a
+        // tree ornament back to the right side.
+        if (e.key === "Escape" && orn) {
+          e.preventDefault();
+          orn = null;
+          settings.santaSnowFlakeOrn = null;
+          posY = santaSnowFlakeClampY(ornCy - SIZE / 2, window.innerHeight, SIZE);
+          settings.santaSnowFlakeY = posY;
+          save({ santaSnowFlakeOrn: null, santaSnowFlakeY: posY });
+          place();
+          return;
+        }
+        const dx = e.key === "ArrowRight" ? 10 : e.key === "ArrowLeft" ? -10 : 0;
+        const dy = e.key === "ArrowDown" ? 10 : e.key === "ArrowUp" ? -10 : 0;
+        if (!dx && !dy) return;
+        e.preventDefault();
+        const rect = orn ? treeRect() : null;
+        if (rect) {
+          const snapped = santaSnowFlakeTreeSnap(rect.left + orn[0] * rect.width + dx, rect.top + orn[1] * rect.height + dy, rect, Infinity);
+          if (snapped) { orn = snapped; settings.santaSnowFlakeOrn = orn; save({ santaSnowFlakeOrn: orn }); }
+        } else if (dy) {
+          posY = santaSnowFlakeClampY(posY + dy, window.innerHeight, SIZE);
+          settings.santaSnowFlakeY = posY;
+          save({ santaSnowFlakeY: posY });
+        }
+        place();
+        return;
+      }
       const step = e.key === "ArrowUp" || e.key === "ArrowRight" ? 0.05
         : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -0.05
         : e.key === "PageUp" ? 0.2 : e.key === "PageDown" ? -0.2 : 0;
@@ -827,29 +988,34 @@ const SnowControl = (() => {
     document.addEventListener("focusin", queueGhost, { signal, capture: true });
     document.addEventListener("focusout", queueGhost, { signal, capture: true });
     document.addEventListener("scroll", queueGhost, { signal, capture: true, passive: true });
-    window.addEventListener("resize", queueGhost, { signal });
+    window.addEventListener("resize", () => { place(); queueGhost(); }, { signal }); // re-clamp to the new viewport; the ornament follows the tree
     // A brief bright pulse when the flake first appears, so the eye
     // catches where the new control lives; it settles to the rest state.
     wrap.classList.add("intro");
     wrap.addEventListener("animationend", () => wrap?.classList.remove("intro"), { signal, once: true });
+    adopt();
     paint();
-    checkGhost();
+    place();
   }
 
   function sync(on) {
     if (on) {
       if (!wrap || !wrap.isConnected) build();
+      adopt();
       paint();
-      checkGhost();
+      place();
+      // A saved ornament spot with no tree standing snaps right (the
+      // tree may have been taken down on another tab).
+      if (orn && !treeRect()) treeChanged();
     } else if (wrap) {
-      clearTimeout(closeTimer); clearTimeout(clickTimer);
+      clearTimeout(closeTimer); clearTimeout(clickTimer); clearTimeout(snapTimer);
       if (ghostRaf) cancelAnimationFrame(ghostRaf);
       ctl?.abort();
       wrap.remove();
       wrap = icon = track = thumb = fill = null;
-      open = false; drag = null; closeTimer = clickTimer = ctl = null; ghostRaf = 0;
+      open = false; drag = null; move = null; closeTimer = clickTimer = ctl = null; ghostRaf = 0; snapTimer = null;
     }
   }
 
-  return { sync };
+  return { sync, treeChanged };
 })();

@@ -6,6 +6,8 @@ const SANTA_DEFAULTS = {
   santaSound: false,
   santaConstantSnow: false, // gentle snow falling all the time, no clouds
   santaSnowLevel: 0.12, // in-page slider position 0..1; low end = gentle flurries
+  santaSnowFlakeY: 12, // snowflake control's top offset (px) along the right side; user-dragged, remembered
+  santaSnowFlakeOrn: null, // easter egg: [nx, ny] on the Advent tree's cone when the flake hangs there as an ornament, else null
   santaPausedSites: [],
   santaSnoozeUntil: 0,
   santaCanesCaught: 0,
@@ -75,6 +77,33 @@ function santaSnowLevelFromPoint(yPx, topPx, trackH) {
   if (!(trackH > 0)) return SANTA_DEFAULTS.santaSnowLevel;
   return santaSnowClamp01(1 - (yPx - topPx) / trackH, SANTA_DEFAULTS.santaSnowLevel);
 }
+// The snowflake control's vertical home: a top offset in px, clamped so
+// the whole flake stays inside the viewport whatever the window height.
+function santaSnowFlakeClampY(y, viewportH, size = 34) {
+  const vh = Number(viewportH);
+  const max = Number.isFinite(vh) && vh > 0 ? Math.max(0, vh - size) : Infinity;
+  const n = Number(y);
+  if (!Number.isFinite(n)) return Math.min(SANTA_DEFAULTS.santaSnowFlakeY, max);
+  return Math.min(max, Math.max(0, n));
+}
+// Easter egg: dragged near the Advent tree, the flake can hang on it as
+// an ornament. Given a screen point and the tree's rect, return the
+// snapped normalized cone position when the point is within radiusPx of
+// the foliage (the cone), else null — the drop misses the tree.
+function santaSnowFlakeTreeSnap(cx, cy, rect, radiusPx = 56) {
+  if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+  const nx = (Number(cx) - rect.left) / rect.width, ny = (Number(cy) - rect.top) / rect.height;
+  if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
+  const snapped = santaAdventSnap(nx, ny);
+  if (!snapped) return null;
+  const dist = Math.hypot((snapped[0] - nx) * rect.width, (snapped[1] - ny) * rect.height);
+  return dist <= radiusPx ? snapped : null;
+}
+// A saved ornament position, validated: snapped onto the cone, else null.
+function santaSnowFlakeOrnValid(v) {
+  if (!Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) return null;
+  return santaAdventSnap(v[0], v[1]);
+}
 // Textbox protection: no Santa feature may cover a focused text field.
 // Editable = text-like inputs, textareas, contenteditable, role=textbox.
 const SANTA_TEXT_INPUT_TYPES = new Set(["", "text", "search", "email", "url", "tel", "password", "number", "date", "datetime-local", "month", "week", "time"]);
@@ -124,6 +153,12 @@ function mergeSantaSettings(data = {}) {
     if (typeof merged[key] !== "boolean") merged[key] = SANTA_DEFAULTS[key];
   }
   merged.santaSnowLevel = santaSnowClamp01(merged.santaSnowLevel, SANTA_DEFAULTS.santaSnowLevel);
+  // The snowflake control remembers where the user dragged it (a top
+  // offset, viewport-clamped at render) and whether it hangs on the
+  // Advent tree as an ornament (a snapped cone position, else null).
+  merged.santaSnowFlakeY = Number.isFinite(Number(merged.santaSnowFlakeY)) && Number(merged.santaSnowFlakeY) >= 0
+    ? Number(merged.santaSnowFlakeY) : SANTA_DEFAULTS.santaSnowFlakeY;
+  merged.santaSnowFlakeOrn = santaSnowFlakeOrnValid(merged.santaSnowFlakeOrn);
   // The right-edge slider bar is gone (a snowflake icon at the top-right
   // opens the slider now); drop its saved position so it never resurrects.
   delete merged.santaSnowBarY;
@@ -201,7 +236,10 @@ const SANTA_BRAND_URL = "https://jem6.com/extensions/santa-pop-in";
 // Unopened presents stay under the tree (and pile up for missed days) until they are clicked.
 // State (chrome.storage.local "santaAdvent"), keyed by day:
 //   { v: 1, year, opened: {day: ts}, hung: {day: slot}, pos: {day: [x, y]}, shown: {day: ts}, waved: ts,
-//     pile: {day: spot}, unopened: [day, ...] }
+//     pile: {day: spot}, unopened: [day, ...], canes: [{x, y}, ...] }
+// "canes" are candy canes the user dragged onto the tree as decorations (hook point normalized
+// like "pos", oldest first, capped at SANTA_ADVENT_TREE_CANE_MAX). Decorations only: they never
+// count as ornaments or gifts.
 // "pos" is where each ornament hangs, as its hook point normalized to the advent tree's box
 // (0..1 across, 0..1 down the 281 x 420 pine art); the user drags ornaments wherever they like on
 // the cone. The Dec 24 star is always at the treetop and locked there. "hung" is the default slot
@@ -335,9 +373,9 @@ function santaAdventDismantleWindow(now = new Date()) {
   return now.getMonth() === 0 && now.getDate() <= 7;
 }
 
-// The tree is up when ornaments (or the star) are hung on it.
+// The tree is up when ornaments (or the star, or user-hung candy canes) are on it.
 function santaAdventTreeUp(state) {
-  return Object.keys(state?.hung || {}).length > 0;
+  return Object.keys(state?.hung || {}).length > 0 || (state?.canes?.length || 0) > 0;
 }
 
 // Dismantle is due: in the window, season not yet closed, tree still up.
@@ -352,6 +390,7 @@ function santaAdventClose(state, now = Date.now()) {
   const s = santaAdventState(state, new Date(now));
   if (!s || s.closed) return s;
   s.closed = now;
+  s.canes = []; // the tree comes down: user-hung canes come down with it
   return s;
 }
 
@@ -432,7 +471,7 @@ function santaAdventDismantleClaim(state, now = Date.now()) {
 function santaAdventReset(state, now = Date.now()) {
   const date = new Date(now);
   if (!santaAdventSeason(date)) return null;
-  return { v: 1, year: santaAdventSeasonYear(date), opened: {}, hung: {}, pos: {}, shown: {}, waved: 0, signShown: 0 };
+  return { v: 1, year: santaAdventSeasonYear(date), opened: {}, hung: {}, pos: {}, shown: {}, waved: 0, signShown: 0, canes: [] };
 }
 
 // Gift drop-off replay: the user may have been away when Santa delivered,
@@ -507,13 +546,13 @@ function santaAdventState(state, now = new Date()) {
     for (const [d, p] of Object.entries(state.pos || {})) {
       if (Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(Number(n)))) pos[d] = [Number(p[0]), Number(p[1])];
     }
-    const out = { v: 1, year, opened: { ...(state.opened || {}) }, hung: { ...(state.hung || {}) }, pos, shown: { ...(state.shown || {}) }, waved: Number(state.waved) || 0, signShown: Number(state.signShown) || 0 };
+    const out = { v: 1, year, opened: { ...(state.opened || {}) }, hung: { ...(state.hung || {}) }, pos, shown: { ...(state.shown || {}) }, waved: Number(state.waved) || 0, signShown: Number(state.signShown) || 0, canes: santaAdventCanesClean(state.canes) };
     if (Number(state.closed) > 0) out.closed = Number(state.closed);
     if (state.pile && typeof state.pile === "object") out.pile = santaAdventPileSpotsClean(state.pile);
     if (Array.isArray(state.unopened)) out.unopened = state.unopened.map(Number).filter(Number.isInteger);
     return out;
   }
-  return { v: 1, year, opened: {}, hung: {}, pos: {}, shown: {}, waved: 0, signShown: 0 };
+  return { v: 1, year, opened: {}, hung: {}, pos: {}, shown: {}, waved: 0, signShown: 0, canes: [] };
 }
 
 // First advent day this install can have: always Dec 1. A new install catches up on every missed
@@ -674,6 +713,72 @@ function santaAdventPlace(state, now, day, nx, ny) {
   if (!p) return null;
   s.pos[day] = p;
   return { state: s, pos: p, locked: false };
+}
+
+// ------------------------------------------------- user-hung candy canes
+// Candy canes the user dragged onto the tree: pure decoration, stored as hook
+// points normalized to the tree's box (like ornament "pos"), oldest first.
+// Capped so the tree never turns into a cane thicket: hanging one past the
+// cap pops the oldest.
+const SANTA_ADVENT_TREE_CANE_MAX = 12;
+
+// A cane list worth keeping: finite points snapped onto the cone, oldest
+// first, at most the cap (the most recent ones win).
+function santaAdventCanesClean(canes) {
+  if (!Array.isArray(canes)) return [];
+  const out = [];
+  for (const c of canes) {
+    const x = Number(Array.isArray(c) ? c[0] : c?.x), y = Number(Array.isArray(c) ? c[1] : c?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const p = santaAdventSnap(x, y);
+    if (p) out.push({ x: p[0], y: p[1] });
+  }
+  return out.slice(-SANTA_ADVENT_TREE_CANE_MAX);
+}
+
+// Hang a cane at a normalized point (snapped onto the cone). Returns
+// { state, canes, popped } — popped is the oldest cane the cap pushed off
+// (or null) — or null (closed season, bad input).
+function santaAdventCaneAdd(state, now, nx, ny) {
+  const s = santaAdventState(state, new Date(now));
+  if (!s || s.closed) return null;
+  const p = santaAdventSnap(nx, ny);
+  if (!p) return null;
+  s.canes = [...santaAdventCanesClean(s.canes), { x: p[0], y: p[1] }];
+  let popped = null;
+  while (s.canes.length > SANTA_ADVENT_TREE_CANE_MAX) popped = s.canes.shift();
+  return { state: s, canes: s.canes, popped };
+}
+
+// Move a hung cane to a new normalized point. Returns { state, canes } or null.
+function santaAdventCaneMove(state, now, index, nx, ny) {
+  const s = santaAdventState(state, new Date(now));
+  index = Number(index);
+  if (!s || s.closed || !Number.isInteger(index) || index < 0 || index >= s.canes.length) return null;
+  const p = santaAdventSnap(nx, ny);
+  if (!p) return null;
+  s.canes[index] = { x: p[0], y: p[1] };
+  return { state: s, canes: s.canes };
+}
+
+// Take a hung cane off the tree (the user dragged it away). Returns
+// { state, canes, removed } or null.
+function santaAdventCaneRemove(state, now, index) {
+  const s = santaAdventState(state, new Date(now));
+  index = Number(index);
+  if (!s || s.closed || !Number.isInteger(index) || index < 0 || index >= s.canes.length) return null;
+  const [removed] = s.canes.splice(index, 1);
+  return { state: s, canes: s.canes, removed };
+}
+
+// Store the content script's cane list (already mutated locally for instant
+// feedback): cleaned and capped, everything else in the state untouched.
+// Returns the state to save, or null outside the season / once closed.
+function santaAdventCanesSave(state, now, canes) {
+  const s = santaAdventState(state, new Date(now));
+  if (!s || s.closed) return null;
+  s.canes = santaAdventCanesClean(canes);
+  return s;
 }
 
 // The magic sign: open every present waiting under the tree at once (oldest first, so the star,

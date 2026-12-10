@@ -106,6 +106,26 @@ test("finger lean-in geometry: mid-left at eye level, tilted about the planted f
   }
 });
 
+test("finger entrance eases in slowly; single-hand counts wave the raised hand", () => {
+  const acts = read("content/acts.js");
+  // Entrance (John, Dec 10: "he comes out too aggressively"): ~1.8s
+  // gentle ease-out with a soft settle past the lean, no overshoot pop.
+  assert.match(acts, /\{ duration: calm \? 1 : 1800, easing: "cubic-bezier\(\.25,\.6,\.3,1\)", fill: "forwards" \}/, "entrance is a slow ease-out");
+  assert.match(acts, /\{ transform: "translate\(6px, 0\) rotate\(15\.2deg\)", offset: 0\.82 \}/, "soft settle just past the lean before resting");
+  assert.doesNotMatch(acts, /duration: calm \? 1 : 900, easing: "cubic-bezier\(\.22,1\.28/, "the old aggressive pop-in is gone");
+  // Wave (John, Dec 10): counts 5 and under wave the single raised
+  // hand side to side; counts 6-10 (two hands) stay steady.
+  assert.match(acts, /const wavePivot = count === 5 \? "28% 30%" : "72% 30%";/, "wave pivots on the counting hand's shoulder (count 5 counts on the left)");
+  assert.match(acts, /if \(count <= 5\) \{\s*wave = waveWrap\.animate\(/, "wave runs only for single-hand counts");
+  assert.match(acts, /\{ transform: "rotate\(-6deg\)" \},\s*\{ transform: "rotate\(6deg\)", offset: 0\.5 \},\s*\{ transform: "rotate\(-6deg\)" \}/, "gentle +-6 degree side-to-side wave, fingers stay readable");
+  assert.match(acts, /\{ duration: 850, easing: "ease-in-out", iterations: Infinity \}/, "wave pace ~1.2 Hz");
+  assert.match(acts, /wave\?\.cancel\(\);/, "wave stops before the exit");
+  // Reduced motion: wave and bob both live inside the !calm branch.
+  const calmBranch = acts.slice(acts.indexOf("let bob = null, wave = null;"), acts.indexOf("let bouncing = false;"));
+  assert.match(calmBranch, /if \(!calm\) \{/, "wave and bob are reduced-motion gated");
+  assert.ok(calmBranch.indexOf("if (count <= 5)") > calmBranch.indexOf("if (!calm)"), "wave creation sits inside the reduced-motion gate");
+});
+
 test("finger preview count: requested count clamps to 1..10, otherwise today's count or 10", () => {
   const ctx = settingsCtx();
   assert.equal(ctx.santaFingerPreviewCount(3, new Date(at(12, 9))), 3, "explicit count wins, even before the window");
@@ -1156,4 +1176,79 @@ test("reset tree after close: the season reopens with the full backlog; January 
   assert.ok(opened && opened.slot === 23, "the star can still be opened in January");
   assert.equal(ctx.santaAdventDismantleDue(opened.state, new Date(at(1, 4, 9, 2027))), true, "once hung, the January show is due again");
   assert.equal(ctx.santaAdventReset(closed, at(11, 20, 9)), null, "out of season: nothing to reset");
+});
+
+test("tree canes: hang, persist through the state round-trip, move, and take down", () => {
+  const ctx = settingsCtx();
+  let s = ctx.santaAdventState(null, new Date(at(12, 10)));
+  assert.deepEqual([...s.canes], [], "fresh season: no canes");
+  const add = ctx.santaAdventCaneAdd(s, at(12, 10, 12), 0.5, 0.5);
+  assert.ok(add && add.canes.length === 1 && add.popped === null, "first cane hangs");
+  assert.ok(ctx.santaAdventOnCone(add.canes[0].x, add.canes[0].y), "hung cane sits on the cone");
+  // Round-trip: the stored state keeps the canes (reloads/tabs).
+  const back = ctx.santaAdventState(JSON.parse(JSON.stringify(add.state)), new Date(at(12, 11)));
+  assert.equal(back.canes.length, 1, "canes survive storage");
+  assert.deepEqual([back.canes[0].x, back.canes[0].y], [add.canes[0].x, add.canes[0].y]);
+  // Off-cone drops snap onto the cone.
+  const snapped = ctx.santaAdventCaneAdd(back, at(12, 11, 12), 0.02, 0.5);
+  assert.ok(ctx.santaAdventOnCone(snapped.canes[1].x, snapped.canes[1].y), "off-cone point snaps to the cone");
+  // Move + remove.
+  const moved = ctx.santaAdventCaneMove(snapped.state, at(12, 11, 13), 0, 0.55, 0.35);
+  assert.ok(moved && moved.canes.length === 2, "move keeps both canes");
+  assert.ok(Math.abs(moved.canes[0].y - ctx.santaAdventSnap(0.55, 0.35)[1]) < 0.001, "moved cane at the new spot");
+  const removed = ctx.santaAdventCaneRemove(moved.state, at(12, 11, 14), 0);
+  assert.ok(removed && removed.canes.length === 1 && removed.removed, "dragging off takes the cane down");
+  assert.equal(ctx.santaAdventCaneMove(removed.state, at(12, 11, 15), 9, 0.5, 0.5), null, "bad index rejected");
+  assert.equal(ctx.santaAdventCaneAdd(removed.state, at(12, 11, 16), "a", 0.5), null, "bad point rejected");
+  // Canes are decorations only: no day counting, no ornament interference.
+  assert.equal(Object.keys(removed.state.hung).length, 0, "canes never count as ornaments");
+  assert.deepEqual([...ctx.santaAdventPile(removed.state, new Date(at(12, 11)), 0)].length > 0, true, "pile unaffected");
+});
+
+test("tree canes: the cap pops the oldest; dismantle and refresh clear them", () => {
+  const ctx = settingsCtx();
+  const MAX = vm.runInContext("SANTA_ADVENT_TREE_CANE_MAX", ctx);
+  let s = ctx.santaAdventState(null, new Date(at(12, 10)));
+  let popped = null;
+  for (let i = 0; i < MAX + 2; i++) {
+    const r = ctx.santaAdventCaneAdd(s, at(12, 10, 12), 0.3 + i * 0.03, 0.3 + i * 0.04);
+    s = r.state;
+    if (r.popped) popped = r.popped;
+  }
+  assert.equal(s.canes.length, MAX, "cap holds");
+  assert.ok(popped, "hanging past the cap pops the oldest");
+  // A canes-only tree still stands for the January dismantle.
+  assert.equal(ctx.santaAdventTreeUp(s), true, "canes alone keep the tree up");
+  assert.equal(ctx.santaAdventDismantleDue(s, new Date(at(1, 2, 9, 2027))), true, "canes-only tree is dismantled in January");
+  const closed = ctx.santaAdventClose(s, at(1, 2, 10, 2027));
+  assert.deepEqual([...closed.canes], [], "dismantle takes the canes down with the tree");
+  assert.equal(ctx.santaAdventCaneAdd(closed, at(1, 3, 9, 2027), 0.5, 0.5), null, "closed season: no hanging");
+  const fresh = ctx.santaAdventReset(s, at(12, 15, 9));
+  assert.deepEqual([...fresh.canes], [], "Refresh clears the canes");
+  // The worker save path cleans and caps whatever the content script sends.
+  const saved = ctx.santaAdventCanesSave(s, at(12, 12, 9), [{ x: 0.5, y: 0.5 }, { x: "bad", y: 1 }, [0.4, 0.6]]);
+  assert.equal(saved.canes.length, 2, "save keeps valid canes, drops junk");
+  assert.equal(ctx.santaAdventCanesSave(closed, at(1, 3, 9, 2027), []), null, "closed season: no save");
+  // Corrupt storage is cleaned on read.
+  const dirty = ctx.santaAdventState({ v: 1, year: 2026, canes: [{ x: 0.5, y: 0.5 }, null, { x: NaN, y: 2 }] }, new Date(at(12, 10)));
+  assert.equal(dirty.canes.length, 1, "state read cleans the cane list");
+});
+
+test("tree canes: content wiring — drag threshold, hang on drop, tree layer render", () => {
+  const effects = read("content/effects.js");
+  assert.match(effects, /Math\.hypot\(e\.clientX - dragState\.sx, e\.clientY - dragState\.sy\) <= 5/, "5px threshold separates click from drag");
+  assert.match(effects, /justDraggedAt/, "the click after a drag is suppressed");
+  assert.match(effects, /Advent\.caneDrop\?\.?\(r\.left \+ r\.width \/ 2, r\.top \+ 4\)/, "release over the tree hangs the cane");
+  assert.match(effects, /fallToGround\(\)/, "release off-tree drops back to the ground");
+  assert.match(effects, /rec\.dragging/, "the leaf blower never grabs a dragged cane");
+  const advent = read("content/advent.js");
+  assert.match(advent, /class="adv-cane" data-cane="\$\{i\}"/, "canes render in the tree layer");
+  assert.match(advent, /santa-advent-canes/, "cane changes persist through the worker");
+  assert.match(advent, /startCaneMove/, "hung canes can be picked up again");
+  assert.match(advent, /dropCane\(hookX - 10, end\.y\)/, "dragging off the tree returns a loose cane");
+  const bg = read("background.js");
+  assert.match(bg, /santa-advent-canes/, "worker stores cane changes");
+  const stage = read("content/stage.js");
+  assert.match(stage, /\.adv-cane \{ pointer-events: visiblePainted; cursor: grab; \}/, "tree canes are grabbable");
+  assert.match(stage, /\.cane-actor\.dragging-cane/, "dragged cane lifts above the page");
 });

@@ -480,6 +480,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     });
     return true;
   }
+  if (msg?.type === "santa-advent-canes") {
+    if (!sender.tab || sender.frameId) { reply({ ok: false }); return; }
+    appearanceQueue = appearanceQueue.then(async () => {
+      try {
+        const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
+        const s = santaAdventCanesSave(old, Date.now(), msg.canes);
+        if (s) await saveAdvent(s, Date.now());
+        reply({ ok: Boolean(s), canes: s?.canes || [] });
+      } catch { reply({ ok: false }); }
+    });
+    return true;
+  }
   if (msg?.type === "santa-advent-force") {
     if (!sender.tab || sender.frameId) { reply({ ok: false, status: "tab" }); return; }
     appearanceQueue = appearanceQueue.then(async () => {

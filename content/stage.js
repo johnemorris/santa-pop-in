@@ -258,10 +258,28 @@ const CSS = `
   .rig-teamsleigh .torso {
     clip-path: polygon(0% 0%, 42% 0%, 42% 35%, 45% 40%, 50% 46%, 100% 46%, 100% 100%, 0% 100%);
   }
-  .rig-teamsleigh .wave-arm { animation: teamWave 0.9s ease-in-out infinite; }
+  .rig-teamsleigh .wave-arm { animation: teamWave 1.1s ease-in-out infinite; }
   @keyframes teamWave {
-    0%, 100% { transform: rotate(-5deg); }
-    50%      { transform: rotate(9deg); }
+    0%, 100% { transform: rotate(-10deg); }
+    50%      { transform: rotate(16deg); }
+  }
+  /* Classic lounge pose: Santa's raised hand waves as he flies by. The
+     arm layer clips the raised arm (sprite x 25-38%, y 0-33%, shoulder
+     at ~(30%, 33%)) and swings from the shoulder; the torso clip cuts
+     the arm out so the sleeve never doubles. Reduced-motion stills it
+     via the .rig-part rule below. */
+  .rig-sleigh-wave .wave-arm {
+    clip-path: polygon(25% 0%, 39% 0%, 39% 16%, 35% 27%, 31% 34%, 26% 25%);
+    transform-origin: 30% 33%;
+    z-index: 3;
+    animation: sleighWave 1.1s ease-in-out infinite;
+  }
+  .rig-sleigh-wave .torso {
+    clip-path: polygon(0% 0%, 24% 0%, 24% 22%, 28% 32%, 32% 26%, 36% 14%, 40% 22%, 46% 34%, 100% 40%, 100% 66%, 96% 66%, 90% 65%, 82.5% 64%, 75% 66%, 68% 70%, 62% 78%, 62% 100%, 0% 100%);
+  }
+  @keyframes sleighWave {
+    0%, 100% { transform: rotate(-11deg); }
+    50%      { transform: rotate(13deg); }
   }
 
   /* Santa walk cycle: back leg starts behind -> lifts & passes center -> lands in front -> pushes back */
@@ -302,8 +320,10 @@ const CSS = `
                    border-right: 1.5px solid #fca5a5; border-bottom: 1.5px solid #fca5a5;
                    transform: translateX(-50%) rotate(45deg); }
   .cane-actor { position: fixed; left: 0; will-change: transform; z-index: 3;
-                padding: 6px; margin: -6px; transition: filter .15s ease; }
+                padding: 6px; margin: -6px; transition: filter .15s ease; cursor: grab; touch-action: none; }
   .cane-actor:hover { filter: drop-shadow(0 0 6px rgba(214,40,40,.65)) brightness(1.06); }
+  .cane-actor.dragging-cane { cursor: grabbing; z-index: 44;
+                filter: drop-shadow(0 0 6px rgba(255,214,90,.9)) drop-shadow(0 10px 8px rgba(20,30,50,.35)); }
   .sign-wrap { display: flex; align-items: flex-end; gap: 0; position: relative; }
   .review-col { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
   .review-btns { display: flex; gap: 6px; pointer-events: auto; position: relative; z-index: 1; transform: translateX(-28px); }
@@ -317,20 +337,32 @@ const CSS = `
   canvas.snow { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 1;
                 transition: opacity .3s ease, filter .3s ease; }
   canvas.snow.back { opacity: .16; filter: blur(1.5px); }
-  /* Constant-snow control: a small icy-blue snowflake at the top-right
-     corner (the old right-edge slider bar fought the page scrollbar).
-     Hover gives the flake a soft icy glow and turns it translucent;
-     clicking drops a slider panel down; moving away collapses it back
-     to the flake. Only the flake and the open panel take clicks. When
-     a focused textbox sits under it, the control ghosts like the other
-     decorations so typing is never covered. */
-  .snowctl { position: fixed; top: 12px; right: 22px; z-index: 3; pointer-events: none;
+  /* Constant-snow control: a small icy-blue snowflake along the right
+     side (the old right-edge slider bar fought the page scrollbar).
+     It drags up or down to where the user likes it and remembers the
+     spot; dropped on the Advent tree it hangs there as a twinkling
+     ornament. Hover gives the flake a soft icy glow and turns it
+     translucent; clicking drops a slider panel down (up, near the
+     bottom); moving away collapses it back to the flake. Only the
+     flake and the open panel take clicks. When a focused textbox sits
+     under it, the control ghosts like the other decorations so typing
+     is never covered. Position (left/top) is set by SnowControl. */
+  .snowctl { position: fixed; left: 0; top: 0; width: 46px; z-index: 3; pointer-events: none;
              display: flex; flex-direction: column; align-items: flex-end;
              transition: opacity .25s ease, filter .25s ease; }
+  .snowctl.up { flex-direction: column-reverse; }
   .snowctl-icon { pointer-events: auto; width: 34px; height: 34px; padding: 4px; border: 0;
-                  border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center;
+                  border-radius: 50%; cursor: grab; touch-action: none; display: flex; align-items: center; justify-content: center;
                   background: radial-gradient(circle, rgba(224,242,254,.55) 0%, rgba(224,242,254,0) 72%);
                   transition: background .2s ease, filter .2s ease; }
+  .snowctl.dragging .snowctl-icon { cursor: grabbing; }
+  .snowctl.near .snowctl-icon { filter: drop-shadow(0 0 10px rgba(56,189,248,.95)); }
+  .snowctl.near .snowctl-icon svg { opacity: .85; transform: scale(1.18) rotate(15deg); }
+  .snowctl.orn .snowctl-icon svg { animation: snowctlTwinkle 2.6s ease-in-out infinite; }
+  @keyframes snowctlTwinkle {
+    0%, 100% { filter: drop-shadow(0 1px 2px rgba(2,132,199,.4)) brightness(1); }
+    50% { filter: drop-shadow(0 0 7px rgba(125,211,252,.95)) brightness(1.35); }
+  }
   .snowctl-icon svg { width: 24px; height: 24px; opacity: .95;
                       filter: drop-shadow(0 1px 2px rgba(2,132,199,.4));
                       transition: opacity .2s ease, filter .2s ease, transform .2s ease; }
@@ -344,6 +376,7 @@ const CSS = `
                    border: 1px solid rgba(125,211,252,.85);
                    box-shadow: 0 8px 22px rgba(2,132,199,.28);
                    display: none; justify-content: center; }
+  .snowctl.up .snowctl-panel { margin: 0 0 6px; }
   .snowctl.open .snowctl-panel { display: flex; animation: snowctlIn .18s ease-out; }
   @keyframes snowctlIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
   .snowctl-track { position: relative; width: 22px; height: 120px; cursor: ns-resize;
@@ -463,6 +496,8 @@ const CSS = `
   svg.advent-lights, svg.advent-orns { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
   svg.advent-orns { filter: drop-shadow(0 1px 1.5px rgba(20,30,40,.35)); touch-action: none; }
   svg.advent-orns .adv-o { pointer-events: visiblePainted; cursor: grab; }
+  svg.advent-orns .adv-cane { pointer-events: visiblePainted; cursor: grab; }
+  svg.advent-orns .adv-cane:hover { filter: drop-shadow(0 0 4px rgba(255,214,90,.95)); }
   svg.advent-orns .adv-star { pointer-events: none; }
   svg.advent-lights { filter: drop-shadow(0 0 1.5px rgba(255,236,170,.7)); }
   .adv-bulb { opacity: 1; }
@@ -570,7 +605,7 @@ const CSS = `
     48%      { opacity: .45; transform: scale(.96); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint, .adv-rays, .snowctl.intro .snowctl-icon, .snowctl.open .snowctl-panel, .rudolph-glow { animation: none !important; }
+    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint, .adv-rays, .snowctl.intro .snowctl-icon, .snowctl.open .snowctl-panel, .snowctl.orn .snowctl-icon svg, .rudolph-glow { animation: none !important; }
     .adv-glint { opacity: .8; }
   }
 `;

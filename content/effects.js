@@ -226,26 +226,26 @@ function recordCanePop() {
 function dropCane(x, y) {
   const cane = el("div", {
     className: "cane-actor click",
-    title: "Click to pop into candy cane glitter!",
+    title: "Click to pop into candy cane glitter — or drag me onto the tree!",
     style: `left:${x}px;top:${y}px;`,
   });
   cane.innerHTML = caneSVG();
-  const ground = window.innerHeight - 8 - Snow.heightAt(x) - 34;
-  const fall = Math.max(0, ground - y);
-  const spin = Math.random() < 0.5 ? -1 : 1;
-  const land = 80 * spin;
-  const drift = rand(-30, 30);
 
   let fadeTimer = null;
   let gone = false;
+  let fallAnim = null;
+  let dragState = null; // { id, sx, sy, active, gx, gy } while the pointer is down
+  let justDraggedAt = 0; // suppresses the click that follows a drag
 
   const record = {
     el: cane,
     blown: false,
+    dragging: false,
     cleanup() {
       if (gone) return;
       gone = true;
       clearTimeout(fadeTimer);
+      if (record.dragging) { record.dragging = false; (typeof Advent !== "undefined" ? Advent : null)?.caneDrag?.(false); }
       cane.getAnimations().forEach((anim) => anim.cancel());
       activeCanes.delete(record);
       cane.remove();
@@ -253,32 +253,94 @@ function dropCane(x, y) {
   };
   activeCanes.add(record);
 
-  const fallAnim = cane.animate(
-    [
-      { transform: "translate(0,0) rotate(0)", easing: "cubic-bezier(.5,0,1,1)" },
-      { transform: `translate(${drift}px,${fall}px) rotate(${land + 140 * spin}deg)`, offset: 0.6, easing: "ease-out" },
-      { transform: `translate(${drift * 1.1}px,${fall - 18}px) rotate(${land + 40 * spin}deg)`, offset: 0.75, easing: "ease-in" },
-      { transform: `translate(${drift * 1.2}px,${fall}px) rotate(${land}deg)`, offset: 0.9 },
-      { transform: `translate(${drift * 1.2}px,${fall - 4}px) rotate(${land}deg)`, offset: 0.95 },
-      { transform: `translate(${drift * 1.2}px,${fall}px) rotate(${land}deg)` },
-    ],
-    { duration: 1500, fill: "forwards" }
-  );
+  // Fall from wherever the cane is now to the ground, bounce, rest, then fade.
+  function fallToGround(from) {
+    if (gone || record.blown || record.dragging) return;
+    fallAnim?.cancel();
+    const r = from || cane.getBoundingClientRect?.() || { left: parseFloat(cane.style.left) || 0, top: parseFloat(cane.style.top) || 0, width: 20 };
+    const cx = r.left + r.width / 2;
+    const ground = window.innerHeight - 8 - Snow.heightAt(cx) - 34;
+    const fall = Math.max(0, ground - r.top);
+    const spin = Math.random() < 0.5 ? -1 : 1;
+    const land = 80 * spin;
+    const drift = rand(-30, 30);
+    const anim = cane.animate(
+      [
+        { transform: "translate(0,0) rotate(0)", easing: "cubic-bezier(.5,0,1,1)" },
+        { transform: `translate(${drift}px,${fall}px) rotate(${land + 140 * spin}deg)`, offset: 0.6, easing: "ease-out" },
+        { transform: `translate(${drift * 1.1}px,${fall - 18}px) rotate(${land + 40 * spin}deg)`, offset: 0.75, easing: "ease-in" },
+        { transform: `translate(${drift * 1.2}px,${fall}px) rotate(${land}deg)`, offset: 0.9 },
+        { transform: `translate(${drift * 1.2}px,${fall - 4}px) rotate(${land}deg)`, offset: 0.95 },
+        { transform: `translate(${drift * 1.2}px,${fall}px) rotate(${land}deg)` },
+      ],
+      { duration: Math.max(500, Math.min(1500, 500 + fall * 1.3)), fill: "forwards" }
+    );
+    fallAnim = anim;
+    anim.onfinish = () => {
+      if (gone || record.blown || record.dragging) return;
+      fadeTimer = setTimeout(() => {
+        if (gone || record.blown || record.dragging) return;
+        cane
+          .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1200, fill: "forwards" })
+          .onfinish = () => record.cleanup();
+      }, 8500);
+    };
+  }
+  fallToGround({ left: x, top: y, width: 20 });
 
-  fallAnim.onfinish = () => {
-    if (gone || record.blown) return;
-    fadeTimer = setTimeout(() => {
-      if (gone || record.blown) return;
-      cane
-        .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1200, fill: "forwards" })
-        .onfinish = () => record.cleanup();
-    }, 8500);
+  // Press-and-drag picks the cane up (a plain click still pops it): drag it
+  // onto the Advent tree to hang it there, or let go anywhere else and it
+  // drops back to the ground as a loose cane.
+  cane.addEventListener("pointerdown", (e) => {
+    if (gone || record.blown || e.button > 0) return;
+    dragState = { id: e.pointerId, sx: e.clientX, sy: e.clientY, active: false, gx: 0, gy: 0 };
+    try { cane.setPointerCapture(e.pointerId); } catch {}
+  });
+  cane.addEventListener("pointermove", (e) => {
+    if (!dragState || e.pointerId !== dragState.id || gone) return;
+    if (!dragState.active) {
+      if (Math.hypot(e.clientX - dragState.sx, e.clientY - dragState.sy) <= 5) return;
+      dragState.active = true;
+      record.dragging = true;
+      clearTimeout(fadeTimer);
+      // Read the visual rect BEFORE cancelling the fall animation: cancelling
+      // drops its fill transform and the cane would snap back to its spawn
+      // point, corrupting the grab offset.
+      const r = cane.getBoundingClientRect();
+      cane.getAnimations().forEach((a) => a.cancel());
+      cane.style.left = `${r.left}px`;
+      cane.style.top = `${r.top}px`;
+      cane.style.transform = "";
+      cane.style.opacity = "1";
+      dragState.gx = e.clientX - r.left;
+      dragState.gy = e.clientY - r.top;
+      cane.classList.add("dragging-cane");
+      (typeof Advent !== "undefined" ? Advent : null)?.caneDrag?.(true);
+    }
+    cane.style.left = `${e.clientX - dragState.gx}px`;
+    cane.style.top = `${e.clientY - dragState.gy}px`;
+  });
+  const endDrag = (e) => {
+    if (!dragState || (e && e.pointerId !== dragState.id)) return;
+    const wasActive = dragState.active;
+    dragState = null;
+    if (!wasActive || gone) return;
+    justDraggedAt = Date.now();
+    record.dragging = false;
+    cane.classList.remove("dragging-cane");
+    (typeof Advent !== "undefined" ? Advent : null)?.caneDrag?.(false);
+    const r = cane.getBoundingClientRect();
+    const hung = typeof Advent !== "undefined" && Advent.caneDrop?.(r.left + r.width / 2, r.top + 4);
+    if (hung) { record.cleanup(); return; }
+    fallToGround();
   };
+  cane.addEventListener("pointerup", endDrag);
+  cane.addEventListener("pointercancel", endDrag);
 
   cane.addEventListener("click", (e) => {
     e.stopPropagation();
     e.preventDefault();
-    if (gone) return;
+    if (gone || Date.now() - justDraggedAt < 300) return;
     const r = cane.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
@@ -297,7 +359,7 @@ function blowCanes(b) {
   const minX = b.dir < 0 ? b.x - reach : b.x - 16;
   const maxX = b.dir < 0 ? b.x + 16 : b.x + reach;
   for (const rec of [...activeCanes]) {
-    if (rec.blown || !rec.el.isConnected) continue;
+    if (rec.blown || rec.dragging || !rec.el.isConnected) continue;
     const r = rec.el.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     if (cx < minX || cx > maxX || r.bottom < window.innerHeight - 130) continue;

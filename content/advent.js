@@ -648,6 +648,7 @@ const Advent = (() => {
   let placedNoDrop = 0; // delivery just set this day down by hand: render it in place, no drop-in
   let flying = 0; // day whose ornament is in the user's hand (just opened): not drawn on the tree yet
   let lifting = 0; // day of a placed ornament the user picked up to move: not drawn on the tree
+  let liftingCane = -1; // index of a tree cane the user picked up to move: not drawn on the tree
   let dragging = false; // an ornament is being dragged: the tree never fades meanwhile
   let cascadeNext = false; // light the tree's string with the cascade on the next paint
   let opening = null; // the present being opened
@@ -659,6 +660,7 @@ const Advent = (() => {
   let treeSvg = null, lightsSvg = null;
   let reveal = null; // AbortController for a running reveal
   let moveCtl = null; // AbortController for a placed ornament being moved
+  let caneCtl = null; // AbortController for a tree cane being moved
   let resizeT = null;
   let mx = -1, my = -1, hoverRaf = 0;
   let deliverySpot = null; // exact reserved space, retained through placement/storage callbacks
@@ -687,6 +689,7 @@ const Advent = (() => {
   const state = () => santaAdventState(raw, now());
   const on = () => Boolean(settings.santaActs?.advent);
   const hungCount = () => Object.keys(state()?.hung || {}).length;
+  const caneCount = () => state()?.canes?.length || 0;
   const starHung = () => state()?.hung?.[SANTA_ADVENT_STAR_DAY] != null && flying !== SANTA_ADVENT_STAR_DAY && !bulk?.has(SANTA_ADVENT_STAR_DAY);
   const activeHere = () => isActiveHere() && !document.fullscreenElement;
   // Sparkles over the advent tree (the default spark sits under it).
@@ -708,7 +711,7 @@ const Advent = (() => {
   function wantsTree() {
     if (state()?.closed) return false;
     if (!on() || !santaAdventSeason(now())) return false;
-    return Boolean(santaAdventDay(now())) || santaAdventChristmas(now()) || hungCount() > 0 || pileDays().length > 0;
+    return Boolean(santaAdventDay(now())) || santaAdventChristmas(now()) || hungCount() > 0 || caneCount() > 0 || pileDays().length > 0;
   }
   // Ask the worker for a delivery (a new day's present, or the Christmas wave) on the next appearance?
   function wantsPresent() {
@@ -747,6 +750,8 @@ const Advent = (() => {
     treeWrap.style.left = `${t.left.toFixed(1)}px`;
     treeWrap.style.width = `${t.width.toFixed(1)}px`;
     treeWrap.style.height = `${t.height}px`;
+    // A snowflake ornamented on the tree rides along as it rescales.
+    if (typeof SnowControl !== "undefined") SnowControl.treeChanged?.();
   }
 
   // ------- the tree: its own pine, in front of everything, never catching a click itself. Its
@@ -780,6 +785,8 @@ const Advent = (() => {
     lightsSvg.setAttribute("aria-hidden", "true");
     treeSvg = svgNode("advent-orns");
     treeSvg.addEventListener("pointerdown", (e) => {
+      const caneG = e.target?.closest?.(".adv-cane");
+      if (caneG) { startCaneMove(Number(caneG.getAttribute("data-cane")), e); return; }
       const g = e.target?.closest?.(".adv-o");
       if (g) startMove(Number(g.getAttribute("data-day")), e);
     });
@@ -787,6 +794,8 @@ const Advent = (() => {
     layoutTree();
     paintTree();
     renderPile();
+    // The snowflake control may be hanging on this tree as an ornament.
+    if (typeof SnowControl !== "undefined") SnowControl.treeChanged?.();
   }
   function unmountTree() {
     lifetime.abort();
@@ -802,6 +811,8 @@ const Advent = (() => {
     reveal = null;
     moveCtl?.abort();
     moveCtl = null;
+    caneCtl?.abort();
+    caneCtl = null;
     opening = null;
     clearPile();
     bulk = null;
@@ -811,8 +822,12 @@ const Advent = (() => {
     treeWrap?.remove();
     treeWrap = treeSvg = lightsSvg = null;
     flying = lifting = 0;
+    liftingCane = -1;
     dragging = false;
     scenePinned = false;
+    // A snowflake ornamented on this tree snaps back to the right side
+    // (after a grace beat, so a remount keeps its spot).
+    if (typeof SnowControl !== "undefined") SnowControl.treeChanged?.();
   }
   // Show the tree when the calendar wants it here, take it down when not. Called by Decor.render.
   function sync(active = activeHere()) {
@@ -822,6 +837,14 @@ const Advent = (() => {
   }
 
   let lightsOn = false;
+  // A user-hung candy cane, drawn in the cane's own 24x48 box (the hook point
+  // is the crook's top, ~(10,5)); the caller translates/rotates/scales it.
+  function treeCaneArt(i) {
+    return `<defs><pattern id="tc${i}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+      `<rect width="8" height="8" fill="#fff"/><rect width="4" height="8" fill="#d62828"/></pattern></defs>` +
+      `<path d="M17 45 V14 a7 7 0 0 0 -14 0" fill="none" stroke="#9b1c1c" stroke-width="7.5" stroke-linecap="round" opacity=".35"/>` +
+      `<path d="M17 45 V14 a7 7 0 0 0 -14 0" fill="none" stroke="url(#tc${i})" stroke-width="6" stroke-linecap="round"/>`;
+  }
   function paintTree() {
     if (!treeWrap?.isConnected || !treeSvg) return;
     const st = state();
@@ -838,6 +861,12 @@ const Advent = (() => {
         ? `<g class="adv-star" transform="translate(${x} ${y}) scale(${ADVENT_STAR_SCALE})">${adventOrnament(d, "at")}</g>`
         : `<g class="adv-o" data-day="${d}" transform="translate(${x} ${y}) scale(${ADVENT_ORN_SCALE})"><title>${ADVENT_NAMES[d] || "Ornament"}: drag to move</title>` +
           `<circle class="adv-grab" cx="0" cy="13" r="15" fill="#000" fill-opacity="0"/>${adventOrnament(d, "at")}</g>`;
+    }).join("") + (st?.canes || []).map((c, i) => {
+      if (i === liftingCane) return "";
+      const x = (c.x * W).toFixed(1), y = (c.y * H).toFixed(1);
+      const tilt = ((i * 53) % 19) - 9; // a slight hang tilt, varied per cane
+      return `<g class="adv-cane" data-cane="${i}" transform="translate(${x} ${y}) rotate(${tilt}) scale(0.72) translate(-10 -5)"><title>Candy cane: drag to move</title>` +
+        `<circle class="adv-grab" cx="10" cy="24" r="17" fill="#000" fill-opacity="0"/>${treeCaneArt(i)}</g>`;
     }).join("");
     const want = starHung();
     if (want && (!lightsOn || cascadeNext)) {
@@ -1858,6 +1887,90 @@ const Advent = (() => {
     }
   }
 
+  // ------- user-hung candy canes: a loose cane dragged onto the tree hangs
+  // there as a decoration (stored in state.canes, capped — the oldest pops
+  // past the cap). A hung cane can be picked up again: drop it elsewhere on
+  // the cone to move it, or let go off the tree and it becomes a loose cane
+  // again. Canes live in the tree's own layer, so they fade/ghost with it.
+  function persistCanes() {
+    safeSendMessage({ type: "santa-advent-canes", canes: state()?.canes || [] });
+  }
+  // Where a cane drop lands: [nx, ny] on the cone when the point is on the
+  // foliage (or within a forgiving edge of it), else null.
+  function caneLanding(x, y) {
+    if (!treeWrap?.isConnected) return null;
+    const p = toTree(x, y);
+    if (!p) return null;
+    const snapped = santaAdventSnap(p[0], p[1]);
+    if (!snapped) return null;
+    const dist = Math.hypot((snapped[0] - p[0]) * SANTA_ADVENT_ART.w, (snapped[1] - p[1]) * SANTA_ADVENT_ART.h);
+    return overCone(x, y) || dist <= 16 ? snapped : null;
+  }
+  // A loose cane let go at (x, y): hang it if that is on the tree. Returns
+  // true when it hung (the caller then retires the loose cane).
+  function caneDrop(x, y) {
+    if (!treeWrap?.isConnected || state()?.closed) return false;
+    const landing = caneLanding(x, y);
+    if (!landing) return false;
+    const r = santaAdventCaneAdd(raw, Date.now(), landing[0], landing[1]);
+    if (!r) return false;
+    raw = r.state;
+    if (r.popped) { // past the cap: the oldest cane pops off the tree
+      const pt = treePoint([r.popped.x, r.popped.y]);
+      if (pt) { spawnCandyGlitter(pt.x, pt.y + 14 * pt.ki); Sound.canePop(); }
+    }
+    persistCanes();
+    paintTree();
+    const pt = treePoint(landing);
+    if (pt) glint(pt.x, pt.y + 10 * pt.ki, true);
+    return true;
+  }
+  // Floating cane element for a hung cane being moved (hook at (hx, hy)).
+  function caneNode(ki) {
+    const h = Math.round(34.6 * ki), w = Math.round(h / 2);
+    const orn = el("div", { className: "advent-orn moving" });
+    orn.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 24 48" overflow="visible">${treeCaneArt("drag")}</svg>`;
+    const hx = w * 10 / 24, hy = h * 5 / 48;
+    orn.style.transformOrigin = `${hx}px ${hy}px`;
+    return { orn, hx, hy };
+  }
+  // A hung cane picked up again: follows the pointer; let go on the cone to
+  // move it, off the tree to take it down (it lands as a loose cane).
+  async function startCaneMove(index, e) {
+    if (!Number.isInteger(index) || index < 0 || caneCtl || moveCtl || dragging || e.button > 0) return;
+    const cane = state()?.canes?.[index];
+    const pt = cane && treePoint([cane.x, cane.y]);
+    if (!pt) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const ctl = new AbortController();
+    caneCtl = ctl;
+    const f = caneNode(pt.ki);
+    const at = { x: pt.x - f.hx, y: pt.y - f.hy, s: 1.12 };
+    f.orn.style.transform = `translate(${at.x}px,${at.y}px) scale(1.12)`;
+    liftingCane = index;
+    paintTree();
+    try {
+      const end = await follow(f, e, at, ctl.signal);
+      if (end && !ctl.signal.aborted) {
+        const hookX = end.x + f.hx, hookY = end.y + f.hy;
+        const landing = caneLanding(hookX, hookY);
+        if (landing) {
+          const r = santaAdventCaneMove(raw, Date.now(), index, landing[0], landing[1]);
+          if (r) { raw = r.state; persistCanes(); }
+        } else {
+          const r = santaAdventCaneRemove(raw, Date.now(), index);
+          if (r) { raw = r.state; persistCanes(); }
+          dropCane(hookX - 10, end.y); // back to a loose cane where it was let go
+        }
+      }
+    } finally {
+      f.orn.remove();
+      if (liftingCane === index) { liftingCane = -1; paintTree(); }
+      if (caneCtl === ctl) caneCtl = null;
+    }
+  }
+
   // The default reveal: the joke on a card from the lid, the ornament rising out of the box.
   // The user drags the ornament onto the tree and lets go (keyboard: Enter puts it on its own
   // spot). onPlaced runs as it lands; the card says goodbye a moment later.
@@ -2498,10 +2611,12 @@ const Advent = (() => {
 
   return {
     covers, sync, treeBox,
+    treeRect: () => (treeWrap?.isConnected ? treeWrap.getBoundingClientRect() : null),
     wantsTree, wantsPresent, paintTree, act, summon, summonDismantle, dismantleNow, resetTree, forceDelivery, setNext, holdToday, hide, restore, suspend, resumeActivity,
     magicSignOut: () => Boolean(sign),
     settingsChanged, forget, revealOrnamentAndJoke, isShowing: () => pile.size > 0,
     pileDays, overCone, isDragging: () => dragging, openAll, hasSign: () => Boolean(sign),
+    caneDrop, caneDrag: (v) => setDragging(Boolean(v)),
   };
 })();
 

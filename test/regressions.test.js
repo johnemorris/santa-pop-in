@@ -503,7 +503,7 @@ test("constant snow fills gradually from the top with soft flakes and opaque pil
   assert.ok(early.length>0, "first flakes appear within a second of enabling");
   assert.ok(early.every(f=>f.y<140), "early flakes stay in the top band — no instant full column");
   assert.equal(midCount(), 0, "mid-screen is still bare at half a second");
-  assert.ok(early.every(f=>f.a>=0.15 && f.a<=0.40), "constant flakes render at alpha 0.15-0.40");
+  assert.ok(early.every(f=>(f.a>=0.15 && f.a<=0.40) || (f.a>=0.8 && f.a<=1)), "constant flakes render at alpha: 1/3 full (0.8-1), 2/3 soft (0.15-0.40)");
 
   advance(220); // ~4s total: the front is descending but has not reached mid-screen
   assert.equal(midCount(), 0, "mid-screen still bare at four seconds — the column is filling, not filled");
@@ -524,6 +524,7 @@ test("constant snow fills gradually from the top with soft flakes and opaque pil
 
 test("snowflake control: icon opens the slider, drag adjusts, leave collapses, double-click turns snow off", () => {
   const timers = new Map(); let timerSeq = 0;
+  let clock = 0; // performance.now() stub the test can advance
   const flushTimers = () => { const fns = [...timers.values()]; timers.clear(); for (const fn of fns) fn(); };
   let rafSeq = 0; const rafs = new Map();
   const flushRaf = () => { const fns = [...rafs.values()]; rafs.clear(); for (const fn of fns) fn(0); };
@@ -572,8 +573,10 @@ test("snowflake control: icon opens the slider, drag adjusts, leave collapses, d
     remove() { this.isConnected = false; if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); }
   }
   const documentStub = { createElement: (t) => new Node(t), addEventListener: addTo(docListeners), activeElement: null };
+  // The Advent tree stands at the right edge (1280x800 viewport).
+  let treeRectStub = { left: 1000, right: 1268, top: 400, bottom: 800, width: 268, height: 400 };
   const ctx = vm.createContext({
-    AbortController, Float32Array, performance: { now: () => 0 },
+    AbortController, Float32Array, performance: { now: () => clock },
     setTimeout: (fn) => { timers.set(++timerSeq, fn); return timerSeq; },
     clearTimeout: (id) => timers.delete(id),
     requestAnimationFrame: (fn) => { rafs.set(++rafSeq, fn); return rafSeq; },
@@ -584,7 +587,8 @@ test("snowflake control: icon opens the slider, drag adjusts, leave collapses, d
     el: (tag, props = {}, parent) => { const n = new Node(tag); Object.assign(n, props); n.parent = parent || null; parent?.children.push(n); created.push(n); return n; },
     Ledges: { frame() {}, catchFlake: () => false, draw() {}, busy: () => false, clear() {} },
     blowCanes() {}, layer: null,
-    settings: { santaConstantSnow: true, santaSnowLevel: 0.12, santaActs: { blower: false } },
+    settings: { santaConstantSnow: true, santaSnowLevel: 0.12, santaSnowFlakeY: 12, santaSnowFlakeOrn: null, santaActs: { blower: false } },
+    Advent: { treeRect: () => treeRectStub },
     chrome: { storage: { sync: { set: (v) => saved.push(v) } } },
   });
   vm.runInContext(read("settings.js") + "\n" + read("content/snow.js"), ctx);
@@ -639,7 +643,64 @@ test("snowflake control: icon opens the slider, drag adjusts, leave collapses, d
   emit(docListeners, "focusout"); flushRaf();
   assert.equal(wrap.classList.contains("ghost"), false, "blur restores the flake");
 
+  // A short press is still a click, not a drag.
+  icon.dispatch("pointerdown", { pointerId: 5, pointerType: "mouse", button: 0, clientX: 1241, clientY: 29 });
+  icon.dispatch("pointermove", { pointerId: 5, clientX: 1243, clientY: 31 });
+  icon.dispatch("pointerup", { pointerId: 5, clientX: 1243, clientY: 31 });
+  icon.dispatch("click", { detail: 1 }); flushTimers();
+  assert.equal(wrap.classList.contains("open"), true, "sub-threshold press still clicks open");
+  icon.dispatch("click", { detail: 0 });
+  assert.equal(wrap.classList.contains("open"), false, "keyboard click closes again");
+
+  // Dragging the flake down the right side moves it and remembers Y;
+  // the drag's click is suppressed.
+  icon.dispatch("pointerdown", { pointerId: 6, pointerType: "mouse", button: 0, clientX: 1241, clientY: 29 });
+  icon.dispatch("pointermove", { pointerId: 6, clientX: 1241, clientY: 329 });
+  assert.equal(wrap.classList.contains("dragging"), true, "past the threshold the press is a drag");
+  icon.dispatch("pointerup", { pointerId: 6, clientX: 1241, clientY: 329 });
+  assert.equal(ctx.settings.santaSnowFlakeY, 312, "drop remembers the new Y");
+  assert.equal(saved.at(-1).santaSnowFlakeY, 312, "Y persists to storage");
+  assert.equal(saved.at(-1).santaSnowFlakeOrn, null, "free drop clears any ornament spot");
+  assert.equal(wrap.style.top, "312.0px", "flake parks at the dropped height");
+  assert.equal(wrap.style.left, "1212.0px", "flake stays on the right side");
+  icon.dispatch("click", { detail: 1 }); flushTimers();
+  assert.equal(wrap.classList.contains("open"), false, "the drag's click never opens the panel");
+
+  // Dropping the flake on the tree hangs it as an ornament; the panel
+  // still opens from the tree.
+  icon.dispatch("pointerdown", { pointerId: 7, pointerType: "mouse", button: 0, clientX: 1241, clientY: 29 });
+  icon.dispatch("pointermove", { pointerId: 7, clientX: 1132, clientY: 600 });
+  assert.equal(wrap.classList.contains("near"), true, "near the foliage the drop previews a hang");
+  icon.dispatch("pointerup", { pointerId: 7, clientX: 1132, clientY: 600 });
+  assert.ok(Array.isArray(ctx.settings.santaSnowFlakeOrn), "drop on the tree hangs the flake");
+  assert.equal(saved.at(-1).santaSnowFlakeOrn, ctx.settings.santaSnowFlakeOrn, "ornament spot persists");
+  assert.equal(wrap.classList.contains("orn"), true, "flake wears the ornament state");
+  icon.dispatch("click", { detail: 1 }); flushTimers(); // the drag's trailing click, suppressed
+  assert.equal(wrap.classList.contains("open"), false, "hanging the flake does not open the panel");
+  icon.dispatch("click", { detail: 0 });
+  assert.equal(wrap.classList.contains("open"), true, "panel opens from the ornament");
+  wrap.dispatch("keydown", { key: "Escape" });
+  assert.equal(wrap.classList.contains("open"), false, "Escape closes the panel on the tree");
+
+  // The tree goes away: after the remount grace the flake snaps back
+  // to the right side at its tree height and forgets the ornament.
+  treeRectStub = null;
+  control.treeChanged();
+  assert.equal(wrap.classList.contains("orn"), true, "snap-back waits out the remount grace");
+  flushTimers();
+  assert.equal(wrap.classList.contains("orn"), false, "tree gone: flake leaves the tree");
+  assert.equal(ctx.settings.santaSnowFlakeOrn, null, "snap-back forgets the ornament spot");
+  assert.equal(saved.at(-1).santaSnowFlakeOrn, null, "snap-back persists");
+  assert.equal(wrap.style.left, "1212.0px", "flake snaps horizontally back to the right");
+  assert.equal(wrap.style.top, "583.0px", "snap-back keeps the tree height");
+
+  // The tree returning does not re-hang the flake on its own.
+  treeRectStub = { left: 1000, right: 1268, top: 400, bottom: 800, width: 268, height: 400 };
+  control.treeChanged();
+  assert.equal(wrap.classList.contains("orn"), false, "returning tree never auto-reattaches the flake");
+
   // Double-click turns constant snow off and removes the control.
+  clock = 10000; // well past the last drag, so it reads as a real double-click
   icon.dispatch("dblclick");
   assert.equal(ctx.settings.santaConstantSnow, false, "double-click turns snow off");
   assert.equal(saved.at(-1).santaConstantSnow, false, "double-click syncs the popup toggle off");
@@ -652,6 +713,34 @@ test("snowflake control: icon opens the slider, drag adjusts, leave collapses, d
   assert.ok(rebuilt.isConnected, "snow on brings the flake back");
   control.sync(false);
   assert.equal(rebuilt.isConnected, false, "snow off leaves no icon");
+});
+
+test("snowflake placement helpers: Y clamp, tree snap radius, ornament validation", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(read("settings.js"), ctx);
+  const clampY = vm.runInContext("santaSnowFlakeClampY", ctx);
+  const snap = vm.runInContext("santaSnowFlakeTreeSnap", ctx);
+  const valid = vm.runInContext("santaSnowFlakeOrnValid", ctx);
+  const merge = vm.runInContext("mergeSantaSettings", ctx);
+  assert.equal(clampY(312, 800), 312, "in-range Y kept");
+  assert.equal(clampY(-5, 800), 0, "Y clamps at the top");
+  assert.equal(clampY(900, 800), 766, "Y clamps so the flake stays on screen");
+  assert.equal(clampY("junk", 800), 12, "junk Y falls back to the default");
+  const rect = { left: 1000, top: 400, width: 268, height: 400 };
+  assert.deepEqual([...snap(1132, 600, rect, 56)], [0.4925, 0.5], "drop on the foliage snaps to the cone");
+  assert.ok(snap(1132, 380, rect, 56), "drop just above the treetop snaps to the apex");
+  assert.equal(snap(1132, 320, rect, 56), null, "drop well above the tree misses");
+  assert.equal(snap(700, 600, rect, 56), null, "drop far left of the tree misses");
+  assert.ok(snap(1040, 600, rect, 56), "drop within the snap radius of the foliage hangs");
+  assert.equal(snap(1132, 600, null, 56), null, "no tree, no snap");
+  assert.deepEqual([...valid([0.4925, 0.5])], [0.4925, 0.5], "saved ornament spot validates");
+  assert.equal(valid([2, 0.5])?.[0] <= 1, true, "out-of-range ornament snaps back onto the cone");
+  assert.equal(valid("junk"), null, "junk ornament rejected");
+  assert.equal(valid(null), null, "no ornament stays none");
+  const merged = merge({ santaSnowFlakeY: 250, santaSnowFlakeOrn: [0.4925, 0.5] });
+  assert.equal(merged.santaSnowFlakeY, 250, "merge keeps the remembered Y");
+  assert.deepEqual([...merged.santaSnowFlakeOrn], [0.4925, 0.5], "merge keeps the ornament spot");
+  assert.equal(merge({ santaSnowFlakeY: -3 }).santaSnowFlakeY, 12, "merge repairs a bad Y");
 });
 
 test("gust scheduling tracks frequency and cancels pending powder and detached tree animations", () => {

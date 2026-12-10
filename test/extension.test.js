@@ -98,7 +98,11 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   // corner, clear of the page scrollbar (the right-edge bar fought it).
   const stageSrc = read("content/stage.js");
   const settingsSrc = read("settings.js");
-  assert.match(stageSrc, /\.snowctl \{[^}]*top: 12px; right: 22px/, "snowflake sits top-right, offset from the scrollbar");
+  assert.match(stageSrc, /\.snowctl \{[^}]*position: fixed; left: 0; top: 0; width: 46px/, "snowflake wrap is JS-positioned (draggable, remembered)");
+  assert.match(stageSrc, /\.snowctl\.up \{ flex-direction: column-reverse/, "panel opens upward near the bottom");
+  assert.match(stageSrc, /\.snowctl-icon \{[^}]*cursor: grab; touch-action: none/, "flake drags by pointer, touch included");
+  assert.match(stageSrc, /\.snowctl\.orn \.snowctl-icon svg \{ animation: snowctlTwinkle/, "tree ornament flake twinkles");
+  assert.match(stageSrc, /\.snowctl\.near \.snowctl-icon/, "near-tree drop preview glows");
   assert.match(stageSrc, /\.snowctl-icon svg \{ width: 24px; height: 24px/, "snowflake icon is ~24px");
   assert.match(stageSrc, /\.snowctl:hover \.snowctl-icon[^{]*\{[^}]*drop-shadow\(0 0 8px rgba\(56,189,248/, "hover gives the flake an icy glow");
   assert.match(stageSrc, /\.snowctl:hover \.snowctl-icon svg[^{]*\{ opacity: \.78/, "hover turns the flake translucent");
@@ -125,6 +129,27 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.match(snowSrc, /classList\.toggle\("ghost"/, "control ghosts over a focused textbox");
   assert.doesNotMatch(snowSrc, /HOLD_MS/, "no press-and-hold gate on adjusting");
 
+  // Movable flake + tree-ornament easter egg: drag past a threshold
+  // moves (click suppressed), the spot persists, dropping near the
+  // tree hangs the flake as an ornament, and a vanished tree snaps it
+  // back to the right side.
+  assert.match(snowSrc, /const DRAG_PX = 5/, "click vs drag threshold");
+  assert.match(snowSrc, /suppressClick = true/, "a drag suppresses the click");
+  assert.match(snowSrc, /santaSnowFlakeTreeSnap\(move\.cx, move\.cy, treeRect\(\), SNAP_R\)/, "drop near the tree snaps to the cone");
+  assert.match(snowSrc, /save\(\{ santaSnowFlakeOrn: orn \}\)/, "ornament spot persists");
+  assert.match(snowSrc, /save\(\{ santaSnowFlakeOrn: null, santaSnowFlakeY: posY \}\)/, "free placement persists Y and clears the ornament");
+  assert.match(snowSrc, /function treeChanged\(\)/, "tree mount/removal re-places the flake");
+  assert.match(snowSrc, /const SNAP_BACK_MS = 450/, "snap-back waits out a tree remount");
+  assert.match(snowSrc, /return \{ sync, treeChanged \}/, "Advent can notify the control");
+  assert.match(settingsSrc, /santaSnowFlakeY: 12/, "flake Y default");
+  assert.match(settingsSrc, /santaSnowFlakeOrn: null/, "flake ornament default");
+  assert.match(settingsSrc, /function santaSnowFlakeClampY\(/, "flake Y clamp helper");
+  assert.match(settingsSrc, /function santaSnowFlakeTreeSnap\(/, "tree snap helper");
+  assert.match(settingsSrc, /merged\.santaSnowFlakeOrn = santaSnowFlakeOrnValid\(merged\.santaSnowFlakeOrn\)/, "saved ornament validated on merge");
+  const adventSrc2 = read("content/advent.js");
+  assert.match(adventSrc2, /treeRect: \(\) => \(treeWrap\?\.isConnected/, "Advent exposes the tree rect");
+  assert.match(adventSrc2, /SnowControl\.treeChanged\?\.\(\)/, "Advent notifies the flake on tree changes");
+
   // No right-edge bar remnants anywhere, and the bar-position setting
   // is retired from defaults, merge, and storage writes.
   for (const [name, src] of [["snow.js", snowSrc], ["stage.js", stageSrc], ["settings.js", settingsSrc]]) {
@@ -143,7 +168,7 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   // keeps its fuller opacity.
   assert.match(snowSrc, /const small = Boolean\(em\.constant\) && Math\.random\(\) < 0\.4/, "constant snow mixes in small flakes");
   assert.match(snowSrc, /r: small \? rand\(0\.45, 0\.85\)/, "small flakes draw at roughly 2-4px");
-  assert.match(snowSrc, /a: em\.constant \? 0\.15 \+ 0\.25 \* Math\.pow\(Math\.random\(\), 1\.7\) : rand\(0\.8, 1\)/, "constant flakes are softly translucent; cloud flakes unchanged");
+  assert.match(snowSrc, /a: em\.constant \? \(Math\.random\(\) < 1 \/ 3 \? rand\(0\.8, 1\) : 0\.15 \+ 0\.25 \* Math\.pow\(Math\.random\(\), 1\.7\)\) : rand\(0\.8, 1\)/, "constant flakes are softly translucent; cloud flakes unchanged");
   assert.match(snowSrc, /constantEm\.constant = true/, "the constant emitter is flagged for the small/translucent mix");
 
   // Settled snow is fully opaque: the ground pile gradient uses solid
@@ -227,14 +252,26 @@ test("team sleigh: reins anchored bells-to-harness, trail emitter rides the runn
   const acts = read("content/acts.js");
   const snow = read("content/snow.js");
 
-  // Reins are SVG paths anchored at the sleigh-front bells (24.6, 30.7)
-  // and at both rear pairs' harness rings, so they connect continuously
-  // instead of hanging in the air where the sprite rein segment ends.
+  // Reins are SVG paths anchored at the sleigh-front bells (24.6, 30.7),
+  // routed through the deer sprite's baked-trace convergence points
+  // (near rearLeft+0.5, 34.4; far rearLeft+3.9, 28.35) and on to both
+  // rear pairs' harness rings, so they stay collinear with the baked
+  // traces instead of leaving stub ends dangling mid-gap.
   assert.match(acts, /team-reins/, "rein SVG is built with the team sleigh");
   assert.match(acts, /M24\.6 30\.7 Q/, "rein paths start at the sleigh-front bells");
-  assert.match(acts, /reinPath\(rearLeft \+ 18\.75, 34\.3/, "near rear harness anchor");
-  assert.match(acts, /reinPath\(rearLeft \+ 22\.25, 27\.9/, "far rear harness anchor");
+  assert.match(acts, /reinPath\(rearLeft \+ 0\.5, 34\.4/, "near reins route through the baked-trace convergence");
+  assert.match(acts, /reinPath\(rearLeft \+ 3\.9, 28\.35/, "far reins route through the baked-trace convergence");
+  assert.match(acts, /rearLeft \+ 19\.25, 33\.1/, "near rein ends past the harness ring");
+  assert.match(acts, /rearLeft \+ 21\.3, 27\.2/, "far rein ends past the harness ring");
   assert.match(stage, /\.team-reins \{[^}]*z-index: 2/, "reins layer over far row, under near row");
+
+  // Waving hand: team Santa's raised arm swings from the shoulder, and
+  // the classic lounge pose gets its own wave layer.
+  assert.match(stage, /@keyframes teamWave \{\s*0%, 100% \{ transform: rotate\(-10deg\); \}/, "team wave swings wide enough to read");
+  assert.match(acts, /sleigh-lounge\.webp", rig: true, wave: true/, "lounge pose carries the wave flag");
+  assert.match(acts, /rig-sleigh-wave/, "wave pose adds the wave rig class");
+  assert.match(stage, /\.rig-sleigh-wave \.wave-arm \{[^}]*transform-origin: 30% 33%/, "lounge arm swings from the shoulder");
+  assert.match(stage, /@keyframes sleighWave/, "lounge wave keyframes exist");
 
   // Trail: powder spawns at the analytic runner anchor (flight
   // keyframes + tilt rotation, never the live rect — the rect's
