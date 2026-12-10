@@ -104,13 +104,9 @@
           <div class="group-inner">
             <div class="acts">
               <label class="advent-toggle"><input type="checkbox" data-act="advent" /> <b>Tree (Dec 1–24)</b></label>
-            </div>
-            <div class="try gift-row">
-              <button type="button" id="giftDropBtn" data-try="gift">Gift drop-off</button>
-            </div>
-            <div class="try">
-              <button type="button" id="dismantleBtn">Take down tree</button>
-              <button type="button" id="resetTreeBtn">Refresh tree</button>
+              <button type="button" class="action-row" id="giftDropBtn" data-try="gift">Gift drop-off</button>
+              <button type="button" class="action-row" id="dismantleBtn">Take down tree</button>
+              <button type="button" class="action-row" id="resetTreeBtn">Refresh tree</button>
             </div>
             <div id="treeMsg" class="muted small" role="status" aria-live="polite"></div>
           </div>
@@ -178,7 +174,7 @@
           <div class="group-inner">
             <div class="label">Early previews</div>
             <div class="try">
-              <select id="fingersPreviewCount" aria-label="Finger countdown preview count">
+              <select id="fingersPreviewCount" class="preview-count" aria-label="Finger countdown preview count">
                 <option value="10">10 fingers</option>
                 <option value="9">9 fingers</option>
                 <option value="8">8 fingers</option>
@@ -190,11 +186,9 @@
                 <option value="2">2 fingers</option>
                 <option value="1">1 finger</option>
               </select>
-              <button type="button" id="previewFingersBtn">Preview finger countdown</button>
-            </div>
-            <div class="try">
-              <button type="button" id="previewTeamBtn">Preview full sleigh</button>
-              <button type="button" id="previewRudolphBtn">Preview Rudolph (Dec 24)</button>
+              <button type="button" class="action-row" id="previewFingersBtn">Preview finger countdown</button>
+              <button type="button" class="action-row" id="previewTeamBtn">Preview full sleigh</button>
+              <button type="button" class="action-row" id="previewRudolphBtn">Preview Rudolph (Dec 24)</button>
             </div>
           </div>
         </div>

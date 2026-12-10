@@ -101,7 +101,10 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.match(stageSrc, /\.snowctl \{[^}]*position: fixed; left: 0; top: 0; width: 46px/, "snowflake wrap is JS-positioned (draggable, remembered)");
   assert.match(stageSrc, /\.snowctl\.up \{ flex-direction: column-reverse/, "panel opens upward near the bottom");
   assert.match(stageSrc, /\.snowctl-icon \{[^}]*cursor: grab; touch-action: none/, "flake drags by pointer, touch included");
-  assert.match(stageSrc, /\.snowctl\.orn \.snowctl-icon svg \{ animation: snowctlTwinkle/, "tree ornament flake twinkles");
+  assert.doesNotMatch(stageSrc, /snowctlTwinkle/, "ornament flake never blinks/pulses (John, Dec 10)");
+  assert.match(stageSrc, /\.snowctl\.orn \.snowctl-icon svg \{ opacity: 1;/, "ornament flake is fully opaque");
+  assert.match(stageSrc, /\.snowctl\.orn \.snowctl-icon svg g \{ stroke: #0284c7;/, "ornament flake uses solid deeper icy blue");
+  assert.match(stageSrc, /\.snowctl\.orn \.snowctl-icon svg circle \{ fill: #ffffff;/, "ornament flake keeps a white core");
   assert.match(stageSrc, /\.snowctl\.near \.snowctl-icon/, "near-tree drop preview glows");
   assert.match(stageSrc, /\.snowctl-icon svg \{ width: 24px; height: 24px/, "snowflake icon is ~24px");
   assert.match(stageSrc, /\.snowctl:hover \.snowctl-icon[^{]*\{[^}]*drop-shadow\(0 0 8px rgba\(56,189,248/, "hover gives the flake an icy glow");
@@ -140,7 +143,7 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.match(snowSrc, /save\(\{ santaSnowFlakeOrn: null, santaSnowFlakeY: posY \}\)/, "free placement persists Y and clears the ornament");
   assert.match(snowSrc, /function treeChanged\(\)/, "tree mount/removal re-places the flake");
   assert.match(snowSrc, /const SNAP_BACK_MS = 450/, "snap-back waits out a tree remount");
-  assert.match(snowSrc, /return \{ sync, treeChanged \}/, "Advent can notify the control");
+  assert.match(snowSrc, /return \{ sync, treeChanged, dismantleStarted \}/, "Advent can notify the control");
   assert.match(settingsSrc, /santaSnowFlakeY: 12/, "flake Y default");
   assert.match(settingsSrc, /santaSnowFlakeOrn: null/, "flake ornament default");
   assert.match(settingsSrc, /function santaSnowFlakeClampY\(/, "flake Y clamp helper");
@@ -1001,6 +1004,15 @@ test("popup.html accordion groups: controls land in their groups, tree controls 
   assert.ok(main.includes('settings.santaActs.peek && santaFingerCount(new Date()) ? "fingers"'), "finger fallback act is gated on the peek toggle");
   assert.ok(!main.includes("santaActs.fingers"), "nothing gates on the retired fingers toggle");
   assert.ok(advent.includes('id="giftDropBtn"'), "Gift drop-off lives in the Advent group");
+  // Standalone actions are full rows aligned with checkbox rows
+  // (John, Dec 10) — not floating pills.
+  for (const id of ["giftDropBtn", "dismantleBtn", "resetTreeBtn", "previewFingersBtn", "previewTeamBtn", "previewRudolphBtn"]) {
+    assert.ok(html.includes(`class="action-row" id="${id}"`), `${id} is an aligned action row`);
+  }
+  const popupCss = read("popup.css");
+  assert.match(popupCss, /\.action-row \{[^}]*padding: 2\.5px 2px 2\.5px 22px;/, "action rows share the checkbox label inset");
+  assert.match(popupCss, /\.action-row::after \{ content: "›";/, "action rows carry a chevron affordance");
+  assert.ok(!html.includes("gift-row"), "the old pill-row wrapper is gone");
   assert.ok(advent.includes('id="dismantleBtn">Take down tree<'), "Take down tree in the Advent group");
   assert.ok(advent.includes('id="resetTreeBtn">Refresh tree<'), "Refresh tree in the Advent group");
   assert.ok(advent.includes('id="treeMsg"'), "tree status line kept with the tree controls");

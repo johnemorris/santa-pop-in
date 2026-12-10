@@ -81,7 +81,23 @@ button:hover { background: #fef2f2; border-color: #fca5a5; }
             color: #991b1b; border-color: #fecdd3; background: #fff1f2; }
 .try-mini:hover { background: #ffe4e6; border-color: #fda4af; }
 .try-mini:disabled { opacity: .45; cursor: not-allowed; }
-.gift-row { margin-top: 8px; }
+/* Standalone action controls (John, Dec 10): full rows aligned with
+   the checkbox rows — same label inset (22px, where checkbox text
+   starts), same height/typography, subtle chevron affordance. The
+   chevron is a ::after so JS textContent label swaps keep it. */
+.action-row { display: flex; width: 100%; align-items: center; text-align: left;
+              font-size: 12.5px; padding: 2.5px 2px 2.5px 22px; min-height: 22px;
+              border: 0; border-radius: 5px; background: transparent; color: inherit;
+              cursor: pointer; box-sizing: border-box; }
+.action-row::after { content: "›"; margin-left: auto; padding-right: 2px;
+                     color: #9ca3af; font-size: 15px; line-height: 1; }
+.action-row:hover:not(:disabled) { background: #fef2f2; color: #991b1b; }
+.action-row:hover:not(:disabled)::after { color: #991b1b; }
+.action-row:focus-visible { outline: 2px solid #fda4af; outline-offset: -2px; }
+.action-row:disabled { opacity: .45; cursor: not-allowed; }
+.preview-count { width: 100%; font: inherit; font-size: 11.5px; padding: 3px 6px;
+                 border: 1px solid #e5e7eb; border-radius: 5px; background: #fff;
+                 color: #1f2937; cursor: pointer; margin-bottom: 2px; }
 .cane-stat { margin-top: 8px; text-align: center; font-size: 11.5px; font-weight: 600;
              color: #991b1b; background: #fff1f2; border: 1px solid #fecdd3;
              border-radius: 6px; padding: 4px 8px; }
@@ -110,4 +126,4 @@ footer a { text-decoration: none; }
 .group-note { margin-top: 5px; line-height: 1.35; }
 #treeMsg { min-height: 16px; margin-top: 6px; font-size: 12px; font-weight: 600; color: #b45309; }
 #treeMsg:empty { display: none; }
-#resetTreeBtn.armed { background: #fef2f2; border-color: #fca5a5; color: #991b1b; font-weight: 600; }
+#resetTreeBtn.armed { background: #fef2f2; color: #991b1b; font-weight: 600; }

@@ -125,6 +125,7 @@ function buildTeamSleigh(actor, variant, width) {
   const sleigh = el("div", { className: "rig rig-teamsleigh", style: "left:0%;bottom:0%;width:40%;" }, body);
   el("img", { className: "rig-sizer", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
   el("img", { className: "rig-part torso", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
+  el("img", { className: "rig-part wave-band", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
   el("img", { className: "rig-part wave-arm", src: SANTA_TEAM_SLEIGH, alt: "" }, sleigh);
   const rudolph = variant === "rudolph";
   const spacing = rudolph ? 14.5 : 16;
@@ -231,6 +232,7 @@ async function actSleigh(signal) {
     // Raised-hand wave: the arm is its own rig layer swinging from the
     // shoulder (clip geometry in stage.js, .rig-sleigh-wave).
     body.classList.add("rig-sleigh-wave");
+    el("img", { className: "rig-part wave-band", src: url(pose.img), alt: "" }, body);
     el("img", { className: "rig-part wave-arm", src: url(pose.img), alt: "" }, body);
   }
   if (pose.legs) {
@@ -689,8 +691,10 @@ async function actFingers(signal) {
   // ONLY the hand holding the digits — his body, head and torso stay
   // perfectly still in the lean. The raised arm (hand + cuff +
   // forearm) is clipped into its own rig layer that oscillates about
-  // the elbow; the base layer's clip cuts the arm out so the sleeve
-  // never doubles (same technique as the sleigh lounge wave-arm).
+  // the elbow; the arm/base seam is an arc centered on the pivot, so
+  // rotation maps it onto itself and no background gap opens at the
+  // wave extremes (John, Dec 10; same construction as the sleigh
+  // wave-arms).
   // Count 5 counts on the sprite-left hand; counts 4-1 on the
   // sprite-right. Counts 6-10 hold both hands steady on a plain
   // sprite. Clip geometry lives in stage.js (.rig-fingers-l/r),
@@ -703,6 +707,7 @@ async function actFingers(signal) {
       style: `position:relative;width:${w}px;height:${h}px;`,
     }, actor);
     el("img", { className: "rig-part finger-base", src, alt: "" }, rig);
+    el("img", { className: "rig-part finger-band", src, alt: "" }, rig);
     el("img", { className: `rig-part finger-arm${calm ? "" : " waving"}`, src, alt: "" }, rig);
     body = rig;
   } else {

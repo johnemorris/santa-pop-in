@@ -129,12 +129,27 @@ test("finger entrance eases in slowly; single-hand counts wave the raised hand",
   assert.match(acts, /\{ transform: "translateY\(-14px\)", offset: 0\.35 \}/, "click bounce is a small vertical hop");
   const bounce = acts.slice(acts.indexOf("actor.addEventListener(\"click\""), acts.indexOf("let heldMs = 0"));
   assert.doesNotMatch(bounce, /rotate\(|scale\(/, "bounce never rotates or squashes the body");
-  // Rig geometry in stage.js: arm clips + complementary base cutouts.
+  // Rig geometry in stage.js: ARC seams (John, Dec 10). The arm/base
+  // boundary is an arc of the circle centered on the rotation pivot,
+  // so rotation maps the seam onto itself and no background gap can
+  // open at either wave extreme. Base clips are exact complements.
   const stage = read("content/stage.js");
-  assert.match(stage, /\.rig-fingers-r \.finger-arm \{\s*clip-path: polygon\(72% 0%, 100% 0%, 100% 22%, 88% 25%, 78% 25%, 72% 21%, 71% 12%, 72% 4%\);\s*transform-origin: 80% 24%;/, "right arm clip + elbow pivot");
-  assert.match(stage, /\.rig-fingers-r \.finger-base \{\s*clip-path: polygon\(0% 0%, 72% 0%, 72% 4%, 71% 12%, 72% 21%, 78% 25%, 88% 25%, 100% 22%, 100% 100%, 0% 100%\);/, "right base clip cuts the arm out along the same seam");
-  assert.match(stage, /\.rig-fingers-l \.finger-arm \{\s*clip-path: polygon\(0% 8%, 26% 8%, 26% 16%, 25% 21%, 20% 25%, 10% 25%, 0% 22%\);\s*transform-origin: 20% 26%;/, "left arm clip + elbow pivot");
-  assert.match(stage, /\.rig-fingers-l \.finger-base \{\s*clip-path: polygon\(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 22%, 10% 25%, 20% 25%, 25% 21%, 26% 16%, 26% 8%, 0% 8%\);/, "left base clip cuts the arm out along the same seam");
+  assert.doesNotMatch(stage, /finger-patch|wave-patch/, "no flat backing patches — arc seam plus static sprite band");
+  assert.match(acts, /className: "rig-part finger-band"/, "static overlap band under the waving arm");
+  assert.match(acts, /className: "rig-part wave-band"/, "sleigh builds carry the overlap band");
+  assert.match(stage, /\.rig-fingers-r \.finger-arm \{\s*clip-path: polygon\(66\.2% 24%, 67\.5% 19%, 71% 15%, 75% 11%, 79% 7%, 84% 3%, 88% 0%, 100% 0%, 100% 24%, 93\.2% 24\.0%.*66\.8% 24\.0%\);\s*transform-origin: 80% 24%;/, "right arm seam is the pivot-centered arc");
+  assert.match(stage, /\.rig-fingers-r \.finger-base \{\s*clip-path: polygon\(0% 0%, 88% 0%, 84% 3%, 79% 7%, 75% 11%, 71% 15%, 67\.5% 19%, 66\.2% 24\.0%, 66\.5% 22\.4%, 67\.3% 20\.9%/, "right base clip is the arc complement");
+  assert.match(stage, /\.rig-fingers-r \.finger-band \{/, "right overlap band present");
+  assert.match(stage, /\.rig-fingers-l \.finger-arm \{\s*clip-path: polygon\(6\.8% 26\.0%, 7\.0% 24\.5%.*33\.2% 26\.0%, 29% 23%, 25% 19%, 23\.5% 14%, 23% 9%, 23% 5%, 0% 5%, 0% 26%\);\s*transform-origin: 20% 26%;/, "left arm seam is the pivot-centered arc");
+  assert.match(stage, /\.rig-fingers-l \.finger-band \{/, "left overlap band present");
+  assert.match(stage, /\.rig-fingers-l \.finger-base \{\s*clip-path: polygon\(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 26%, 6\.2% 26\.0%, 6\.5% 24\.4%, 7\.3% 22\.9%/, "left base clip is the arc complement");
+  // Sleigh wave-arms use the same arc-seam construction.
+  assert.match(stage, /\.rig-teamsleigh \.wave-arm \{\s*clip-path: polygon\(36\.3% 36\.0%/, "team arm seam is the pivot-centered arc");
+  assert.match(stage, /\.rig-teamsleigh \.torso \{\s*clip-path: polygon\(0% 0%, 36% 0%, 36% 36%, 36\.1% 32\.7%/, "team torso clip is the arc complement");
+  assert.match(stage, /\.rig-teamsleigh \.wave-band \{/, "team overlap band present");
+  assert.match(stage, /\.rig-sleigh-wave \.wave-arm \{\s*clip-path: polygon\(18\.7% 33\.0%/, "lounge arm seam is the pivot-centered arc");
+  assert.match(stage, /\.rig-sleigh-wave \.torso \{\s*clip-path: polygon\(0% 0%, 18\.3% 0%, 18\.3% 33%, 18\.6% 28\.5%/, "lounge torso clip is the arc complement");
+  assert.match(stage, /\.rig-sleigh-wave \.wave-band \{/, "lounge overlap band present");
   assert.match(stage, /@keyframes fingerWave \{\s*from \{ transform: rotate\(-10deg\); \}\s*to\s+\{ transform: rotate\(10deg\); \}/, "casual +-10 degree hand wave, fingers stay readable");
   assert.match(stage, /\.finger-rig \.finger-arm\.waving \{ animation: fingerWave 1s ease-in-out infinite alternate; \}/, "wave pace ~1 Hz, smooth ease-in-out");
   assert.match(stage, /\.finger-rig \.finger-arm \{ z-index: 3; \}/, "arm layer renders in front of the base");
@@ -1122,6 +1137,23 @@ test("dismantle show: elves pause to grab; Santa's glitter travels to the tree",
   assert.match(src, /await sleep\(grabPause, signal\)/, "the elf pauses at the tree before the ornament lifts");
   assert.match(src, /async function glitterStreak\(signal, x0, y0, x1, y1\)/, "the glitter streak travels hand to tree");
   assert.match(src, /await glitterStreak\(signal, handX, handY, tx, ty\)/, "the streak lands before the tree fades");
+  // Wind-down (John, Dec 10): after landing, glitter winds top to
+  // bottom; the fade starts only when it reaches the bottom.
+  assert.match(src, /async function glitterWindDown\(signal, r\)/, "the wind-down runs after the streak lands");
+  assert.match(src, /const dur = 1400;/, "wind-down takes ~1.4s");
+  const snap = src.slice(src.indexOf("async function santaSnap"));
+  assert.ok(snap.indexOf("await glitterWindDown(signal, r)") > snap.indexOf("await glitterStreak"), "wind-down follows the streak");
+  assert.ok(snap.indexOf("await glitterWindDown(signal, r)") < snap.indexOf("treeWrap.animate"), "the tree fades only after the wind reaches the bottom");
+  assert.match(src, /if \(reduced\(\)\) return;\n    const dur = 1400;/, "reduced motion skips the wind straight to the fade");
+  // Flake snaps right at dismantle start (John, Dec 10); previews keep grace.
+  assert.match(src, /if \(!preview && typeof SnowControl !== "undefined"\) SnowControl\.dismantleStarted\?\.\(\);/, "real dismantle snaps the flake right at show start");
+  const snow = read("content/snow.js");
+  assert.match(snow, /function dismantleStarted\(\) \{\s*if \(!wrap \|\| !orn\) return;\s*snapRightNow\(\);/, "dismantleStarted snaps immediately, no grace timer");
+  assert.match(snow, /return \{ sync, treeChanged, dismantleStarted \};/, "dismantleStarted is exported");
+  // Hover pulse on the tree flake (John, Dec 10).
+  const css = read("content/stage.js");
+  assert.match(css, /\.snowctl\.orn:hover \.snowctl-icon \{ animation: snowctlOrnPulse 1s/, "ornament flake pulses on hover only");
+  assert.match(css, /\.snowctl\.orn \.snowctl-icon \{ cursor: pointer; \}/, "ornament flake shows a pointer cursor");
   assert.ok(!/const speed = 520/.test(src), "the old frantic 520px/s rush is gone");
   assert.ok(!/lane % 2/.test(src), "entry sides no longer alternate deterministically by lane");
 });

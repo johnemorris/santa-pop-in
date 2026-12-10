@@ -1348,6 +1348,10 @@ const Advent = (() => {
     dismantling = true;
     stripped = new Set();
     const preview = Boolean(job?.preview);
+    // The tree is committed to coming down: a snowflake ornamented on
+    // it snaps right NOW, before the show (John, Dec 10). Previews
+    // keep the remount grace instead, so the spot survives them.
+    if (!preview && typeof SnowControl !== "undefined") SnowControl.dismantleStarted?.();
     let committed = false;
     try {
       const st = state();
@@ -1555,6 +1559,39 @@ const Advent = (() => {
     });
   }
 
+  // The glitter winds DOWN the tree from top to bottom (John,
+  // Dec 10): a spiraling stream of gold motes descending around the
+  // cone over ~1.4s, leaving sparkle along its path. The fade only
+  // begins once the wind reaches the bottom. Reduced-motion skips
+  // straight to the fade.
+  async function glitterWindDown(signal, r) {
+    if (reduced()) return;
+    const dur = 1400;
+    const cx = r.left + r.width * 0.5;
+    const t0 = performance.now();
+    await new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      setTimeout(finish, dur + 500);
+      const step = () => {
+        if (done || signal.aborted) return finish();
+        const t = Math.min(1, (performance.now() - t0) / dur);
+        const e = t * t * (3 - 2 * t); // smoothstep: gentle at top and bottom
+        for (const back of [0, 0.035, 0.07]) {
+          const u = Math.max(0, e - back);
+          const y = r.top + r.height * (0.05 + 0.9 * u);
+          const hw = r.width * (0.05 + 0.38 * u); // cone widens downward
+          const x = cx + Math.sin(u * Math.PI * 5) * hw;
+          glitterMote(x + rand(-6, 6), y + rand(-5, 5));
+          if (back === 0 && Math.random() < 0.6) glint(x, y, true);
+        }
+        if (t >= 1) return finish();
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
   // Santa strolls in beside the bare tree, sends a streak of glitter
   // magic across to it, and the tree (star last, with one final glow)
   // fades away in rising sparkles. Unopened presents sparkle away with
@@ -1596,8 +1633,13 @@ const Advent = (() => {
       // presents twinkle out with it.
       const r = treeWrap?.getBoundingClientRect();
       if (r?.height) {
-        const tx = r.left + r.width * 0.5, ty = r.top + r.height * 0.3;
+        const tx = r.left + r.width * 0.5, ty = r.top + r.height * 0.06;
         await glitterStreak(signal, handX, handY, tx, ty);
+        if (signal.aborted) return;
+        // The glitter winds down the tree top to bottom (John,
+        // Dec 10); only when it reaches the bottom does the fade
+        // below begin.
+        await glitterWindDown(signal, r);
         if (signal.aborted) return;
         for (let i = 0; i < 20; i++) later(() => {
           if (signal.aborted) return;

@@ -761,6 +761,18 @@ const SnowControl = (() => {
   // after a short grace (a preview dismantle remounts the tree in the
   // same breath and keeps its ornament). Snapping back clears the
   // ornament spot, so a returning tree never re-hangs the flake alone.
+  function snapRightNow() {
+    clearTimeout(snapTimer); snapTimer = null;
+    if (!wrap || !orn) { place(); return; }
+    orn = null;
+    settings.santaSnowFlakeOrn = null;
+    posY = santaSnowFlakeClampY(ornCy - SIZE / 2, window.innerHeight, SIZE);
+    settings.santaSnowFlakeY = posY;
+    if (open) setOpen(false);
+    save({ santaSnowFlakeOrn: null, santaSnowFlakeY: posY });
+    place();
+  }
+
   function treeChanged() {
     if (!wrap) return;
     if (treeRect()) {
@@ -772,14 +784,16 @@ const SnowControl = (() => {
     snapTimer = setTimeout(() => {
       snapTimer = null;
       if (!wrap || !orn || treeRect()) { place(); return; }
-      orn = null;
-      settings.santaSnowFlakeOrn = null;
-      posY = santaSnowFlakeClampY(ornCy - SIZE / 2, window.innerHeight, SIZE);
-      settings.santaSnowFlakeY = posY;
-      if (open) setOpen(false);
-      save({ santaSnowFlakeOrn: null, santaSnowFlakeY: posY });
-      place();
+      snapRightNow();
     }, SNAP_BACK_MS);
+  }
+
+  // A real dismantle just began (John, Dec 10): the tree is committed
+  // to coming down, so the ornamented flake snaps right immediately —
+  // no grace wait. Preview dismantles never call this.
+  function dismantleStarted() {
+    if (!wrap || !orn) return;
+    snapRightNow();
   }
 
   function paint() {
@@ -1022,5 +1036,5 @@ const SnowControl = (() => {
     }
   }
 
-  return { sync, treeChanged };
+  return { sync, treeChanged, dismantleStarted };
 })();

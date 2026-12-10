@@ -250,13 +250,25 @@ const CSS = `
      over the far row, under the near row, so they read as attached. */
   .team-reins { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
   .team-reins path { fill: none; stroke: #9a6224; stroke-width: 0.55; stroke-linecap: round; }
+  /* Arc seam (John, Dec 10): the arm/torso boundary is an arc of the
+     circle centered on the rotation pivot, so rotating the arm maps
+     the seam onto itself — the arm edge always coincides with the
+     torso edge and no background gap can open at any wave angle. */
   .rig-teamsleigh .wave-arm {
-    clip-path: polygon(43% 6%, 52% 6%, 52% 24%, 48% 34%, 45% 40%, 42% 35%, 42% 18%);
+    clip-path: polygon(36.3% 36.0%, 36.5% 32.8%, 36.9% 29.7%, 37.6% 26.9%, 38.6% 24.4%, 39.7% 22.4%, 41.1% 20.9%, 42.5% 20.0%, 44.0% 19.7%, 45.5% 20.0%, 46.9% 20.9%, 48.3% 22.4%, 49.4% 24.4%, 50.4% 26.9%, 51.1% 29.7%, 51.5% 32.8%, 51.7% 36.0%, 49% 27%, 48% 18%, 47% 10%, 47% 4%, 36.3% 4%);
     transform-origin: 44% 36%;
     z-index: 3;
   }
   .rig-teamsleigh .torso {
-    clip-path: polygon(0% 0%, 42% 0%, 42% 35%, 45% 40%, 50% 46%, 100% 46%, 100% 100%, 0% 100%);
+    clip-path: polygon(0% 0%, 36% 0%, 36% 36%, 36.1% 32.7%, 36.6% 29.5%, 37.3% 26.5%, 38.3% 23.9%, 39.5% 21.8%, 40.9% 20.2%, 42.4% 19.2%, 44.0% 18.9%, 45.6% 19.2%, 47.1% 20.2%, 48.5% 21.8%, 49.7% 23.9%, 50.7% 26.5%, 51.4% 29.5%, 51.9% 32.7%, 52.0% 36.0%, 49% 27%, 48% 18%, 47% 10%, 47% 4%, 54% 4%, 54% 30%, 50% 46%, 100% 46%, 100% 100%, 0% 100%);
+  }
+  /* Static overlap band along the arm's inner edge: base-arm pixels
+     that stay put while the arm layer rotates, so the seam zone
+     never shows background (the band is sleeve-toned sprite pixels,
+     identical to the arm at rest). */
+  .rig-teamsleigh .wave-band {
+    clip-path: polygon(52% 36%, 46.5% 27%, 45% 18%, 44% 12%, 47% 12%, 48% 18%, 49% 27%);
+    z-index: 2;
   }
   .rig-teamsleigh .wave-arm { animation: teamWave 1.1s ease-in-out infinite; }
   @keyframes teamWave {
@@ -268,14 +280,20 @@ const CSS = `
      at ~(30%, 33%)) and swings from the shoulder; the torso clip cuts
      the arm out so the sleeve never doubles. Reduced-motion stills it
      via the .rig-part rule below. */
+  /* Arc seam centered on the shoulder pivot (30%, 33%): rotation maps
+     the seam onto itself, so no background gap opens (see team sleigh). */
   .rig-sleigh-wave .wave-arm {
-    clip-path: polygon(25% 0%, 39% 0%, 39% 16%, 35% 27%, 31% 34%, 26% 25%);
+    clip-path: polygon(18.7% 33.0%, 18.9% 28.6%, 19.5% 24.4%, 20.6% 20.5%, 22.0% 17.1%, 23.7% 14.3%, 25.7% 12.3%, 27.8% 11.0%, 30.0% 10.6%, 32.2% 11.0%, 34.3% 12.3%, 36.3% 14.3%, 38.0% 17.1%, 39.4% 20.5%, 40.5% 24.4%, 41.1% 28.6%, 41.3% 33.0%, 40% 26%, 38.5% 18%, 37.5% 10%, 37% 0%, 18.7% 0%);
     transform-origin: 30% 33%;
     z-index: 3;
     animation: sleighWave 1.1s ease-in-out infinite;
   }
   .rig-sleigh-wave .torso {
-    clip-path: polygon(0% 0%, 24% 0%, 24% 22%, 28% 32%, 32% 26%, 36% 14%, 40% 22%, 46% 34%, 100% 40%, 100% 66%, 96% 66%, 90% 65%, 82.5% 64%, 75% 66%, 68% 70%, 62% 78%, 62% 100%, 0% 100%);
+    clip-path: polygon(0% 0%, 18.3% 0%, 18.3% 33%, 18.6% 28.5%, 19.2% 24.2%, 20.3% 20.2%, 21.8% 16.7%, 23.5% 13.8%, 25.5% 11.7%, 27.7% 10.3%, 30.0% 9.9%, 32.3% 10.3%, 34.5% 11.7%, 36.5% 13.8%, 38.2% 16.7%, 39.7% 20.2%, 40.8% 24.2%, 41.4% 28.5%, 41.7% 33.0%, 40% 26%, 38.5% 18%, 37.5% 10%, 37% 0%, 100% 0%, 100% 66%, 96% 66%, 90% 65%, 82.5% 64%, 75% 66%, 68% 70%, 62% 78%, 62% 100%, 0% 100%);
+  }
+  .rig-sleigh-wave .wave-band {
+    clip-path: polygon(41.7% 33%, 37% 24%, 35% 16%, 34.5% 10%, 36.5% 10%, 37.5% 16%, 38.5% 18%, 40% 26%);
+    z-index: 2;
   }
   @keyframes sleighWave {
     0%, 100% { transform: rotate(-11deg); }
@@ -287,29 +305,41 @@ const CSS = `
      perfectly still in the lean. The arm layer clips the raised arm
      (measured from the v4 sprites: right hand x 73-95%, left hand
      x 0-24%, both merging into the torso at y~23%) and swings it
-     about the elbow; the base clip cuts the arm out along the same
-     seam so the sleeve never doubles. The seam crosses red sleeve,
-     so the swing leaves no visible gap. Reduced-motion stills it via
+     about the elbow along an arc seam centered on the pivot (see
+     below). Reduced-motion stills it via
      the .rig-part rule below (and acts.js omits .waving when calm). */
   .finger-rig .finger-arm { z-index: 3; }
   .finger-rig .finger-arm.waving { animation: fingerWave 1s ease-in-out infinite alternate; }
+  /* Arc seam (John, Dec 10): the arm/base boundary is an arc of the
+     circle centered on the elbow pivot (sprite 400x672, R=55px), so
+     rotating the arm maps the seam onto itself — the arm edge always
+     coincides with the base edge and no background gap can open at
+     either wave extreme. The base clip is the exact complement. */
   @keyframes fingerWave {
     from { transform: rotate(-10deg); }
     to   { transform: rotate(10deg); }
   }
   .rig-fingers-r .finger-arm {
-    clip-path: polygon(72% 0%, 100% 0%, 100% 22%, 88% 25%, 78% 25%, 72% 21%, 71% 12%, 72% 4%);
+    clip-path: polygon(66.2% 24%, 67.5% 19%, 71% 15%, 75% 11%, 79% 7%, 84% 3%, 88% 0%, 100% 0%, 100% 24%, 93.2% 24.0%, 93.0% 22.5%, 92.2% 21.0%, 91.0% 19.6%, 89.4% 18.4%, 87.4% 17.4%, 85.1% 16.7%, 82.6% 16.3%, 80.0% 16.1%, 77.4% 16.3%, 74.9% 16.7%, 72.6% 17.4%, 70.6% 18.4%, 69.0% 19.6%, 67.8% 21.0%, 67.0% 22.5%, 66.8% 24.0%);
     transform-origin: 80% 24%;
   }
   .rig-fingers-r .finger-base {
-    clip-path: polygon(0% 0%, 72% 0%, 72% 4%, 71% 12%, 72% 21%, 78% 25%, 88% 25%, 100% 22%, 100% 100%, 0% 100%);
+    clip-path: polygon(0% 0%, 88% 0%, 84% 3%, 79% 7%, 75% 11%, 71% 15%, 67.5% 19%, 66.2% 24.0%, 66.5% 22.4%, 67.3% 20.9%, 68.6% 19.5%, 70.3% 18.2%, 72.4% 17.2%, 74.7% 16.4%, 77.3% 16.0%, 80.0% 15.8%, 82.7% 16.0%, 85.3% 16.4%, 87.6% 17.2%, 89.7% 18.2%, 91.4% 19.5%, 92.7% 20.9%, 93.5% 22.4%, 93.8% 24.0%, 100% 24%, 100% 100%, 0% 100%);
+  }
+  .rig-fingers-r .finger-band {
+    clip-path: polygon(66.4% 22.6%, 69.1% 17.8%, 73.8% 14.2%, 78.9% 10.7%, 84% 7.2%, 90.1% 3.7%, 94.9% 1.2%, 88% 0%, 84% 3%, 79% 7%, 75% 11%, 71% 15%, 67.5% 19%, 66.2% 24%);
+    z-index: 2;
   }
   .rig-fingers-l .finger-arm {
-    clip-path: polygon(0% 8%, 26% 8%, 26% 16%, 25% 21%, 20% 25%, 10% 25%, 0% 22%);
+    clip-path: polygon(6.8% 26.0%, 7.0% 24.5%, 7.8% 23.0%, 8.9% 21.6%, 10.4% 20.3%, 12.3% 19.4%, 14.5% 18.6%, 17.1% 18.1%, 20.0% 17.9%, 22.9% 18.1%, 25.5% 18.6%, 27.7% 19.4%, 29.6% 20.3%, 31.1% 21.6%, 32.2% 23.0%, 33.0% 24.5%, 33.2% 26.0%, 29% 23%, 25% 19%, 23.5% 14%, 23% 9%, 23% 5%, 0% 5%, 0% 26%);
     transform-origin: 20% 26%;
   }
   .rig-fingers-l .finger-base {
-    clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 22%, 10% 25%, 20% 25%, 25% 21%, 26% 16%, 26% 8%, 0% 8%);
+    clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 26%, 6.2% 26.0%, 6.5% 24.4%, 7.3% 22.9%, 8.6% 21.5%, 10.3% 20.2%, 12.4% 19.2%, 14.7% 18.4%, 17.3% 18.0%, 20.0% 17.8%, 22.7% 18.0%, 25.3% 18.4%, 27.6% 19.2%, 29.7% 20.2%, 31.4% 21.5%, 32.7% 22.9%, 33.5% 24.4%, 33.8% 26.0%, 29% 23%, 25% 19%, 23.5% 14%, 23% 9%, 23% 5%, 0% 5%);
+  }
+  .rig-fingers-l .finger-band {
+    clip-path: polygon(30% 24.5%, 25.5% 21%, 21.5% 16.5%, 19.8% 12%, 19.5% 9%, 23% 9%, 23.5% 14%, 25% 19%, 29% 23%, 33.8% 26%);
+    z-index: 2;
   }
 
   /* Santa walk cycle: back leg starts behind -> lifts & passes center -> lands in front -> pushes back */
@@ -391,10 +421,26 @@ const CSS = `
   .snowctl.dragging .snowctl-icon { cursor: grabbing; }
   .snowctl.near .snowctl-icon { filter: drop-shadow(0 0 10px rgba(56,189,248,.95)); }
   .snowctl.near .snowctl-icon svg { opacity: .85; transform: scale(1.18) rotate(15deg); }
-  .snowctl.orn .snowctl-icon svg { animation: snowctlTwinkle 2.6s ease-in-out infinite; }
-  @keyframes snowctlTwinkle {
-    0%, 100% { filter: drop-shadow(0 1px 2px rgba(2,132,199,.4)) brightness(1); }
-    50% { filter: drop-shadow(0 0 7px rgba(125,211,252,.95)) brightness(1.35); }
+  /* Ornament state (John, Dec 10): on the tree the flake is SOLID
+     and highly visible — fully opaque deeper icy blue with a white
+     core and a static glow, on a solid icy disc so it pops against
+     snow-white branches. No blinking/pulsing, no translucency. */
+  .snowctl.orn .snowctl-icon {
+    background: radial-gradient(circle, rgba(224,242,254,.97) 0%, rgba(186,230,253,.88) 55%, rgba(186,230,253,.4) 78%, rgba(186,230,253,0) 100%);
+    filter: drop-shadow(0 0 6px rgba(2,132,199,.55)); }
+  .snowctl.orn .snowctl-icon svg { opacity: 1; width: 26px; height: 26px;
+    filter: drop-shadow(0 0 5px rgba(2,132,199,.6)) drop-shadow(0 1px 2px rgba(2,132,199,.55)); }
+  .snowctl.orn .snowctl-icon svg g { stroke: #0284c7; stroke-width: 2.1; }
+  .snowctl.orn .snowctl-icon svg circle { fill: #ffffff; stroke: #0369a1; }
+  .snowctl.orn:hover .snowctl-icon svg, .snowctl.orn.open .snowctl-icon svg { opacity: 1; }
+  /* Hover pulse on the tree (John, Dec 10): mousing over the
+     ornamented flake pulses it gently so it reads as the control;
+     at rest it stays solid and still. Pointer cursor on hover. */
+  .snowctl.orn .snowctl-icon { cursor: pointer; }
+  .snowctl.orn:hover .snowctl-icon { animation: snowctlOrnPulse 1s ease-in-out infinite; }
+  @keyframes snowctlOrnPulse {
+    0%, 100% { transform: scale(1); filter: drop-shadow(0 0 6px rgba(2,132,199,.55)); }
+    50% { transform: scale(1.14); filter: drop-shadow(0 0 13px rgba(56,189,248,.95)); }
   }
   .snowctl-icon svg { width: 24px; height: 24px; opacity: .95;
                       filter: drop-shadow(0 1px 2px rgba(2,132,199,.4));
@@ -638,7 +684,7 @@ const CSS = `
     48%      { opacity: .45; transform: scale(.96); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint, .adv-rays, .snowctl.intro .snowctl-icon, .snowctl.open .snowctl-panel, .snowctl.orn .snowctl-icon svg, .rudolph-glow { animation: none !important; }
+    .blink .bulb, .chase .bulb, .orn, .rig-part, .advent-bob, .adv-bulb, .adv-glow, .adv-glint, .adv-rays, .snowctl.intro .snowctl-icon, .snowctl.open .snowctl-panel, .rudolph-glow { animation: none !important; }
     .adv-glint { opacity: .8; }
   }
 `;
