@@ -138,7 +138,8 @@ const Snow = (() => {
   let blower = null;
   let raf = null, last = 0, spawnTurn = 0;
   let fading = false, fadeTimer = null;
-  let hits = [], hitsDirty = false, hitsTimer = null;
+  const hits = new Map();
+  let hitsDirty = false, hitsTimer = null;
 
   function edge(x) {
     const e = Math.min(1, Math.abs(x / W - 0.5) * 2);
@@ -214,25 +215,32 @@ const Snow = (() => {
     hitsTimer = null;
     if (!hitsDirty) return;
     hitsDirty = false;
-    hits.forEach((h) => h.remove());
-    hits = [];
     if (!layer || !layer.isConnected || !W) return;
+    const used = new Set();
     for (let x = 0; x < W; x += HIT) {
       let top = 0;
       for (let i = Math.floor(x / COL); i < Math.min(heights.length, Math.floor((x + HIT) / COL)); i++)
         top = Math.max(top, heights[i]);
       if (top < 4) continue;
-      const h = el("div", {
-        className: "pilehit",
-        title: settings.santaActs.blower ? "Click to call Santa and his leaf blower" : "Click to clear the snow",
-        style: `left:${x}px;width:${HIT}px;height:${Math.min(top, 18)}px;bottom:${Math.max(0, top - 18)}px;`,
-      });
-      h.addEventListener("click", (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        onPileClick(x + HIT / 2);
-      });
-      hits.push(h);
+      used.add(x);
+      let h = hits.get(x);
+      if (!h) {
+        h = el("div", { className: "pilehit", style: `left:${x}px;width:${HIT}px;` });
+        h.addEventListener("click", (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          onPileClick(x + HIT / 2);
+        });
+        hits.set(x, h);
+      }
+      h.title = settings.santaActs.blower ? "Click to call Santa and his leaf blower" : "Click to clear the snow";
+      h.style.height = `${Math.min(top, 18)}px`;
+      h.style.bottom = `${Math.max(0, top - 18)}px`;
+    }
+    for (const [x, h] of hits) {
+      if (used.has(x)) continue;
+      h.remove();
+      hits.delete(x);
     }
   }
 
@@ -346,22 +354,28 @@ const Snow = (() => {
       phase: Math.random() * 6.28, sway: small ? rand(22, 38) : rand(14, 30),
       drift: small ? rand(-22, 22) : rand(-14, 14), flutter: small ? rand(1.5, 2.4) : rand(1.1, 1.9), fan: rand(-1, 1), vx: 0,
       rot: Math.random() * Math.PI, spin: kind === 4 ? rand(-0.4, 0.4) : rand(-1.2, 1.2), kind, depositScale: em.depositScale || 1,
-      small,
+      small, constant: Boolean(em.constant),
     };
   }
 
   function tick(now) {
+    // A retired content script can still receive frames after an extension
+    // reload even when no focus or visibility event reaches the page.
+    if (typeof runtimeAlive === "function" && !runtimeAlive()) {
+      invalidateExtension();
+      return;
+    }
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
 
     // Take turns going first, so at the flake cap every cloud still gets its share.
     spawnTurn = (spawnTurn + 1) % 1024;
+    const capNow = Math.min(MAX_FLAKES, Math.max(1600, Math.round(H * 3.8)));
     for (let k = 0; k < emitters.length; k++) {
       const em = emitters[(k + spawnTurn) % emitters.length];
       const s = em.rate > 0 && em.span();
       if (!s || s.x1 < 0 || s.x0 > W) continue;
       let n = em.rate * dt;
-      const capNow = Math.min(MAX_FLAKES, Math.max(1600, Math.round(H * 3.8)));
       while (n > 0) {
         if (Math.random() < n) {
           if (flakes.length >= capNow) {
@@ -595,7 +609,7 @@ const Snow = (() => {
     hitsTimer = null;
     hitsDirty = false;
     hits.forEach((h) => h.remove());
-    hits = [];
+    hits.clear();
     canvas?.remove();
     canvas = ctx = null;
     Ledges.clear();
@@ -671,9 +685,13 @@ const Snow = (() => {
     wake();
   }
 
-  function evaporate() {
-    flakes.forEach((f) => (f.evap = true));
-    if (flakes.length) wake();
+  function evaporate(constant) {
+    let changed = false;
+    for (const flake of flakes) {
+      if (flake.constant !== constant) continue;
+      flake.evap = changed = true;
+    }
+    if (changed) wake();
   }
 
   function setHover(mx, my) {
@@ -714,12 +732,20 @@ const SnowControl = (() => {
   const FLAKE_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="#38bdf8" stroke-width="1.7" stroke-linecap="round"><path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17"/><path d="M12 2 9.8 4.6M12 2l2.2 2.6M12 22l-2.2-2.6M12 22l2.2-2.6M3.3 7l3.4.4M3.3 7l.7 3.3M20.7 17l-3.4-.4M20.7 17l-.7-3.3M20.7 7l-3.4.4M20.7 7l-.7 3.3M3.3 17l3.4-.4M3.3 17l.7-3.3"/></g><circle cx="12" cy="12" r="1.6" fill="#e0f2fe" stroke="#0284c7" stroke-width=".8"/></svg>`;
   let wrap = null, icon = null, track = null, thumb = null, fill = null;
   let open = false, drag = null, move = null, closeTimer = null, clickTimer = null, ctl = null, ghostRaf = 0;
+  let pendingLevel = null, levelSaveTimer = null;
   let posY = 12; // remembered top offset in free placement (adopt() reads the saved value at build)
   let orn = null; // [nx, ny] on the tree's cone while the flake hangs as an ornament, else null
   let ornCy = 0; // last on-tree center Y (px), so a snap-back lands at the tree's height
   let snapTimer = null, suppressClick = false, lastDragEnd = -Infinity;
 
-  const save = (values) => { try { globalThis.chrome?.storage?.sync?.set(values); } catch {} };
+  const save = (values) => { try { globalThis.chrome?.storage?.sync?.set(values)?.catch?.(() => {}); } catch {} };
+  function saveLevel() {
+    clearTimeout(levelSaveTimer);
+    levelSaveTimer = null;
+    if (pendingLevel === null) return;
+    save({ santaSnowLevel: pendingLevel });
+    pendingLevel = null;
+  }
   const viewW = () => document.documentElement?.clientWidth || window.innerWidth;
   const treeRect = () => (typeof Advent !== "undefined" ? Advent.treeRect?.() || null : null);
 
@@ -831,7 +857,10 @@ const SnowControl = (() => {
   function cancelClose() { clearTimeout(closeTimer); closeTimer = null; }
   function scheduleClose() {
     cancelClose();
-    closeTimer = setTimeout(() => { closeTimer = null; if (open && !drag) setOpen(false); }, CLOSE_MS);
+    closeTimer = setTimeout(() => {
+      closeTimer = null;
+      if (open && !drag && !track.matches(":focus")) setOpen(false);
+    }, CLOSE_MS);
   }
 
   // Textbox protection: a focused text field under the control ghosts it
@@ -859,7 +888,7 @@ const SnowControl = (() => {
     icon.setAttribute("aria-expanded", "false");
     icon.innerHTML = FLAKE_SVG;
     const panel = el("div", { className: "snowctl-panel" }, wrap);
-    track = el("div", { className: "snowctl-track", tabindex: "0" }, panel);
+    track = el("div", { className: "snowctl-track", tabIndex: 0 }, panel);
     track.setAttribute("role", "slider");
     track.setAttribute("aria-label", "Constant snow intensity");
     track.setAttribute("aria-valuemin", "0");
@@ -871,7 +900,8 @@ const SnowControl = (() => {
     wrap.addEventListener("mouseenter", cancelClose, { signal });
     wrap.addEventListener("mouseleave", () => { if (open) scheduleClose(); }, { signal });
     icon.addEventListener("click", (e) => {
-      if (suppressClick) { suppressClick = false; return; } // that press was a drag, not a click
+      if (suppressClick && e.detail !== 0) { suppressClick = false; return; }
+      suppressClick = false;
       // Keyboard clicks (detail 0) toggle at once; pointer clicks wait a
       // beat so a double-click can turn snow off instead of toggling twice.
       if (e.detail === 0) { setOpen(!open, !open); return; }
@@ -884,6 +914,7 @@ const SnowControl = (() => {
       clearTimeout(clickTimer); clickTimer = null;
       settings.santaConstantSnow = false;
       Snow.setConstant(0);
+      Snow.evaporate(true);
       sync(false);
       save({ santaConstantSnow: false }); // popup toggle follows via storage
     }, { signal });
@@ -893,6 +924,7 @@ const SnowControl = (() => {
     // anywhere else parks it on the right at that height, remembered.
     icon.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
+      suppressClick = false;
       const r = icon.getBoundingClientRect();
       move = { id: e.pointerId, startX: e.clientX, startY: e.clientY, offX: e.clientX - (r.left + SIZE / 2), offY: e.clientY - (r.top + SIZE / 2), moved: false, cx: r.left + SIZE / 2, cy: r.top + SIZE / 2, near: null };
       icon.setPointerCapture?.(e.pointerId);
@@ -926,6 +958,7 @@ const SnowControl = (() => {
       wrap.classList.remove("dragging", "near");
       if (!m.moved) return;
       (typeof Advent !== "undefined" ? Advent : null)?.dragHold?.(false);
+      if (e.type !== "pointerup") { place(); return; }
       suppressClick = true;
       lastDragEnd = performance.now();
       if (m.near) {
@@ -943,6 +976,7 @@ const SnowControl = (() => {
     };
     icon.addEventListener("pointerup", endMove, { signal });
     icon.addEventListener("pointercancel", endMove, { signal });
+    icon.addEventListener("lostpointercapture", endMove, { signal });
     track.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       track.setPointerCapture?.(e.pointerId);
@@ -956,12 +990,15 @@ const SnowControl = (() => {
     const endDrag = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       drag = null;
-      save({ santaSnowLevel: settings.santaSnowLevel });
+      pendingLevel = settings.santaSnowLevel;
+      saveLevel();
       if (open && !wrap.matches(":hover")) scheduleClose();
       checkGhost();
     };
     track.addEventListener("pointerup", endDrag, { signal });
     track.addEventListener("pointercancel", endDrag, { signal });
+    track.addEventListener("lostpointercapture", endDrag, { signal });
+    track.addEventListener("blur", () => { if (open && !wrap.matches(":hover")) scheduleClose(); }, { signal });
     wrap.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && open) { e.preventDefault(); setOpen(false); icon.focus(); return; }
       if (!open) {
@@ -1001,7 +1038,9 @@ const SnowControl = (() => {
       if (!step && target === null) return;
       e.preventDefault();
       applyLevel(target !== null ? target : santaSnowClamp01(settings.santaSnowLevel + step, SANTA_DEFAULTS.santaSnowLevel));
-      save({ santaSnowLevel: settings.santaSnowLevel });
+      pendingLevel = settings.santaSnowLevel;
+      clearTimeout(levelSaveTimer);
+      levelSaveTimer = setTimeout(saveLevel, 400);
     }, { signal });
     document.addEventListener("focusin", queueGhost, { signal, capture: true });
     document.addEventListener("focusout", queueGhost, { signal, capture: true });
@@ -1020,12 +1059,14 @@ const SnowControl = (() => {
     if (on) {
       if (!wrap || !wrap.isConnected) build();
       adopt();
+      if (pendingLevel !== null) settings.santaSnowLevel = pendingLevel;
       paint();
       place();
       // A saved ornament spot with no tree standing snaps right (the
       // tree may have been taken down on another tab).
       if (orn && !treeRect()) treeChanged();
     } else if (wrap) {
+      saveLevel();
       if (move?.moved) (typeof Advent !== "undefined" ? Advent : null)?.dragHold?.(false);
       clearTimeout(closeTimer); clearTimeout(clickTimer); clearTimeout(snapTimer);
       if (ghostRaf) cancelAnimationFrame(ghostRaf);
@@ -1033,6 +1074,7 @@ const SnowControl = (() => {
       wrap.remove();
       wrap = icon = track = thumb = fill = null;
       open = false; drag = null; move = null; closeTimer = clickTimer = ctl = null; ghostRaf = 0; snapTimer = null;
+      suppressClick = false;
     }
   }
 

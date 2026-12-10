@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Santa Pop-In: Christmas Santa Animation",
   "description": "A tiny Santa animation for Chrome: advent calendar tree, daily gifts, falling snow, Christmas countdown. Free, no ads, no tracking.",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage",

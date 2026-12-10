@@ -180,12 +180,9 @@ async function claimAdvent(now, tabId) {
 // skips the appearance gap and the review/Jingle precedence (the user asked
 // for the gift, not a random appearance), but the reservation still commits
 // only at visible placement. A gift that already went out can be delivered
-// again — the user may have been away for it — so an already-delivered day
-// is reset first (pile present withdrawn, ornament or star taken down) and
-// Santa carries it out fresh. The reset is saved up front: if the show is
-// interrupted, the day is simply undelivered again and the next appearance
-// (or another press) delivers it. After Christmas the button replays the
-// latest gift still waiting unopened.
+// again. The tab hides the old gift or ornament during the walk, and the
+// worker resets that day at placement. After Christmas the button replays
+// the latest gift still waiting unopened.
 async function forceAdvent(now, tabId) {
   try {
     const { [SANTA_ADVENT_KEY]: old = null, [SANTA_INSTALLED_KEY]: inst = 0 } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null, [SANTA_INSTALLED_KEY]: 0 });
@@ -201,13 +198,10 @@ async function forceAdvent(now, tabId) {
     const day = santaAdventReplayDay(state, date, inst);
     if (!day) return { ok: false, status: "allopened" };
     const { santaDelivery: pending } = await chrome.storage.session.get("santaDelivery");
-    if (pending && pending.expires > now && pending.year === state.year) return { ok: false, status: "busy" };
+    // This request was checked against the live foreground tab. A different
+    // tab's token can be replaced even if its cancellation message was lost.
+    if (pending && pending.tabId === tabId && pending.expires > now && pending.year === state.year) return { ok: false, status: "busy" };
     const replay = Boolean(state.shown[day] || state.opened[day]) || day !== santaAdventDay(date);
-    if (replay) {
-      const reset = santaAdventReplayReset(state, now, day);
-      if (!reset) return { ok: false, status: "busy" };
-      await saveAdvent(reset, now);
-    }
     const token = `${now}:${tabId}:${++deliverySerial}`;
     await chrome.storage.session.set({ santaDelivery: { token, tabId, day, year: state.year, expires: now + 120000, replay } });
     return { ok: true, job: { day, deliver: true, wave: false, token, replay } };
@@ -287,7 +281,7 @@ function tidyAdvent() {
     if (chrome.runtime.lastError || !d[SANTA_ADVENT_KEY]) return;
     const now = new Date();
     const s = d[SANTA_ADVENT_KEY];
-    if (!santaAdventSeason(now) || s.year !== now.getFullYear()) ignoreFailure(chrome.storage.local.remove(SANTA_ADVENT_KEY));
+    if (!santaAdventSeason(now) || s.year !== santaAdventSeasonYear(now)) ignoreFailure(chrome.storage.local.remove(SANTA_ADVENT_KEY));
   });
 }
 
@@ -321,28 +315,44 @@ async function popupOpen(windowId) {
 async function windowForeground(win) {
   return Boolean(win && win.state !== "minimized" && (win.focused || await popupOpen(win.id)));
 }
+async function activityWindow() {
+  const options = { windowTypes: ["normal"] };
+  const last = await chrome.windows.getLastFocused(options);
+  if (await windowForeground(last)) return last;
+  // The last-focused record can lag the live focus during minimize/restore.
+  return (await chrome.windows.getAll(options)).find((win) => win.focused && win.state !== "minimized");
+}
 async function foregroundTab(tab) {
-  // sender.tab is a snapshot; re-read it after queued requests/tab switches.
+  // sender.tab is a snapshot. Use the same last-focused window as ownership,
+  // including when two window snapshots briefly report focused during a switch.
   const live = await chrome.tabs.get(tab.id);
-  const win = await chrome.windows.get(live.windowId);
-  return Boolean(live.active && await windowForeground(win));
+  return live.active && (await activityWindow())?.id === live.windowId;
 }
 let lifecycleQueue = Promise.resolve();
 let lifecycleRevision = Date.now();
 async function refreshOwnership() {
   const { santaActivityOwner: previous = null } = await chrome.storage.session.get("santaActivityOwner");
-  const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
-  const [tab] = await windowForeground(win) ? await chrome.tabs.query({ active: true, windowId: win.id }) : [];
+  const win = await activityWindow();
+  const [tab] = win ? await chrome.tabs.query({ active: true, windowId: win.id }) : [];
   const owner = tab?.id ?? null;
   const clock = await appearanceClock();
   const revision = ++lifecycleRevision;
   // Revoke the old owner before granting another. No broadcast to every webpage.
   if (previous != null && previous !== owner) {
-    try { await chrome.tabs.sendMessage(previous, { type: "santa-activity", active: false, revision, due: clock.due }, { frameId: 0 }); } catch {}
+    const release = appearanceQueue.then(async () => {
+      const { santaDelivery } = await chrome.storage.session.get("santaDelivery");
+      if (santaDelivery?.tabId === previous) await chrome.storage.session.set({ santaDelivery: null });
+    });
+    appearanceQueue = release.catch(() => {});
+    await appearanceQueue;
+    try {
+      const oldTab = await chrome.tabs.get(previous);
+      await chrome.tabs.sendMessage(previous, { type: "santa-activity", active: false, selected: oldTab.active, revision, due: clock.due }, { frameId: 0 });
+    } catch {}
   }
   await chrome.storage.session.set({ santaActivityOwner: owner });
   if (owner != null) {
-    try { await chrome.tabs.sendMessage(owner, { type: "santa-activity", active: true, revision, due: clock.due }, { frameId: 0 }); } catch {}
+    try { await chrome.tabs.sendMessage(owner, { type: "santa-activity", active: true, selected: true, revision, due: clock.due }, { frameId: 0 }); } catch {}
   }
   return { owner, revision, due: clock.due };
 }
@@ -362,7 +372,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       try {
         if (msg.type === "santa-schedule" && await foregroundTab(sender.tab)) await appearanceClock(true);
         const state = await refreshOwnership();
-        reply({ ok: true, active: state.owner === sender.tab.id, revision: state.revision, due: state.due });
+        const active = state.owner === sender.tab.id;
+        const selected = active || (await chrome.tabs.get(sender.tab.id)).active;
+        reply({ ok: true, active, selected, revision: state.revision, due: state.due });
       } catch { reply({ ok: false, active: false }); }
     });
     return true;
@@ -386,10 +398,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           if (pending.expires < now || !await foregroundTab(sender.tab)) return reply({ ok: false });
           const { [SANTA_ADVENT_KEY]: old = null } = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
           if (pending.replay) {
-            // A replayed delivery (Gift drop-off after the gift already went
-            // out): the day was reset at claim time; placement stamps it
-            // just-delivered again.
-            const committed = santaAdventReplayCommit(old, now, pending.day);
+            const reset = santaAdventReplayReset(old, now, pending.day);
+            const committed = reset && santaAdventReplayCommit(reset, now, pending.day);
             if (!committed || pending.day !== msg.day || committed.year !== pending.year) return reply({ ok: false });
             await saveAdvent(committed, now);
           } else {

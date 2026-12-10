@@ -212,12 +212,12 @@ test("worker finger countdown: once per day Dec 15–24, behind review and deliv
       },
       runtime: { onInstalled: { addListener() {} }, onStartup: { addListener() {} }, onMessage: { addListener: (fn) => { ctx._onMsg = fn; } } },
       tabs: { get: async (id) => ({ id, active: true, windowId: 1 }) },
-      windows: { get: async () => ({ focused: true, state: "normal" }) },
+      windows: { getLastFocused: async () => ({ id: 1, focused: true, state: "normal" }) },
     },
   };
   vm.createContext(ctx);
   vm.runInContext(read("background.js"), ctx);
-  const tab = { tab: { active: true, windowId: 1 }, frameId: 0 };
+  const tab = { tab: { id: 1, active: true, windowId: 1 }, frameId: 0 };
   const send = (msg, sender = tab) => new Promise((res) => ctx._onMsg(msg, sender, res));
   const show = (extra = {}) => send({ type: "santa-may-show", gapMs: 0, advent: false, fingersOk: true, jingleOk: true, ...extra });
 
@@ -391,12 +391,12 @@ test("worker hands out the advent present with an approved appearance, records o
       },
       runtime: { onInstalled: { addListener() {} }, onStartup: { addListener() {} }, onMessage: { addListener: (fn) => { ctx._onMsg = fn; } } },
       tabs: { get: async (id) => ({ id, active: true, windowId: 1 }) },
-      windows: { get: async () => ({ focused: true, state: "normal" }) },
+      windows: { getLastFocused: async () => ({ id: 1, focused: true, state: "normal" }) },
     },
   };
   vm.createContext(ctx);
   vm.runInContext(read("background.js"), ctx);
-  const tab = { tab: { active: true, windowId: 1 }, frameId: 0 };
+  const tab = { tab: { id: 1, active: true, windowId: 1 }, frameId: 0 };
   const send = (msg, sender = tab) => new Promise((res) => ctx._onMsg(msg, sender, res));
 
   let r = await send({ type: "santa-may-show", gapMs: 0, advent: true });
@@ -486,17 +486,16 @@ test("worker hands out the advent present with an approved appearance, records o
   assert.equal(r.ok, true, "an interrupted forced delivery can be forced again");
   assert.equal((await send({ type: "santa-advent-delivered", day: 7, token: r.job.token })).ok, true);
   assert.equal(local.santaAdvent.shown[7], fakeNow);
-  // Replay from the pile (delivered, unopened): the gift is withdrawn and
-  // Santa carries it out again; placement stamps it just-delivered.
+  // The tab can hide the gift for the replay without changing storage.
   r = await send({ type: "santa-advent-force" });
   assert.equal(r.ok, true, "already dropped off: replayable, not disabled");
   assert.deepEqual([r.job.day, r.job.replay], [7, true]);
-  assert.equal(local.santaAdvent.shown[7], undefined, "the pile gift is withdrawn at claim time");
-  assert.ok(!local.santaAdvent.unopened.includes(7), "today leaves the pile until Santa sets it down again");
+  assert.equal(local.santaAdvent.shown[7], fakeNow, "the stored gift stays delivered during the replay");
+  assert.ok(local.santaAdvent.unopened.includes(7));
   r = await send({ type: "santa-advent-force" });
   assert.deepEqual([r.ok, r.status], [false, "busy"], "one delivery at a time, replays included");
   assert.equal((await send({ type: "santa-advent-release", token: session.santaDelivery.token })).ok, true);
-  assert.equal(local.santaAdvent.shown[7], undefined, "an interrupted replay leaves the day undelivered, not lost");
+  assert.equal(local.santaAdvent.shown[7], fakeNow, "canceling the replay preserves delivery");
   r = await send({ type: "santa-advent-force" });
   assert.equal(r.ok, true, "and it can be forced again");
   assert.equal((await send({ type: "santa-advent-delivered", day: 7, token: r.job.token })).ok, true);
@@ -506,14 +505,21 @@ test("worker hands out the advent present with an approved appearance, records o
   r = await send({ type: "santa-advent-open", day: 7 });
   assert.equal(r.ok, true);
   assert.notEqual(local.santaAdvent.hung[7], undefined, "the ornament hangs on its slot");
+  const beforeReplay = structuredClone(local.santaAdvent);
   r = await send({ type: "santa-advent-force" });
   assert.deepEqual([r.ok, r.job.day, r.job.replay], [true, 7, true]);
-  assert.equal(local.santaAdvent.opened[7], undefined, "opened stamp cleared for the replay");
-  assert.equal(local.santaAdvent.hung[7], undefined, "the ornament is taken down");
-  assert.equal(local.santaAdvent.pos[7], undefined);
-  assert.equal((await send({ type: "santa-advent-delivered", day: 7, token: r.job.token })).ok, true);
+  assert.deepEqual(local.santaAdvent, beforeReplay, "claim preserves the opened day and ornament position");
+  const retiredToken = r.job.token;
+  const nextTab = { tab: { id: 2, active: true, windowId: 1 }, frameId: 0 };
+  r = await send({ type: "santa-advent-force" }, nextTab);
+  assert.equal(r.ok, true, "the new foreground tab can retry without the old tab's release message");
+  assert.equal((await send({ type: "santa-advent-release", token: retiredToken })).ok, false);
+  assert.deepEqual(local.santaAdvent, beforeReplay, "replacing the reservation preserves the saved ornament");
+  assert.equal((await send({ type: "santa-advent-delivered", day: 7, token: r.job.token }, nextTab)).ok, true);
   assert.equal(local.santaAdvent.shown[7], fakeNow);
   assert.equal(local.santaAdvent.opened[7], undefined, "just-delivered: the user can open it again");
+  assert.equal(local.santaAdvent.hung[7], undefined);
+  assert.equal(local.santaAdvent.pos[7], undefined);
   assert.equal((await send({ type: "santa-advent-force" }, { frameId: 0 })).ok, false, "only page tabs");
   local.santaReview = { after: 0, done: true };
 
@@ -523,10 +529,11 @@ test("worker hands out the advent present with an approved appearance, records o
   local.santaAdvent = { v: 1, year: 2026, opened: { 24: fakeNow }, hung: { 24: 23 }, pos: { 24: [0.49, 0.08] }, shown: { 24: fakeNow }, waved: 0, signShown: 0, pile: {}, unopened: [] };
   r = await send({ type: "santa-advent-force" });
   assert.deepEqual([r.ok, r.job.day, r.job.replay], [true, 24, true]);
-  assert.equal(local.santaAdvent.hung[24], undefined, "the star is taken down");
-  assert.equal(local.santaAdvent.opened[24], undefined);
+  assert.equal(local.santaAdvent.hung[24], 23, "the star remains saved until placement");
+  assert.equal(local.santaAdvent.opened[24], fakeNow);
   assert.equal((await send({ type: "santa-advent-delivered", day: 24, token: r.job.token })).ok, true);
   assert.equal(local.santaAdvent.shown[24], fakeNow);
+  assert.equal(local.santaAdvent.hung[24], undefined, "the star comes down when placement commits");
   r = await send({ type: "santa-advent-open", day: 24 });
   assert.equal(r.slot, 23, "the star goes back on top when re-opened");
 
@@ -556,6 +563,12 @@ test("worker hands out the advent present with an approved appearance, records o
   local.santaAdvent.closed = fakeNow;
   r = await send({ type: "santa-advent-force" });
   assert.deepEqual([r.ok, r.status], [false, "closed"], "a dismantled season stays closed");
+  const januaryState = structuredClone(local.santaAdvent);
+  vm.runInContext("tidyAdvent()", ctx);
+  assert.deepEqual(local.santaAdvent, januaryState, "startup in early January preserves the previous December's progress");
+  fakeNow = at(1, 8, 10, 2027);
+  vm.runInContext("tidyAdvent()", ctx);
+  assert.equal(local.santaAdvent, undefined, "startup after the season clears the past Advent calendar");
 });
 
 test("gift replay helpers: replay day picks today in December, the latest waiting gift after Christmas", () => {

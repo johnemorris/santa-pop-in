@@ -387,7 +387,8 @@ test("background.js badge states, snooze alarm, and santa-may-show gating", asyn
       },
       tabs: { get: async (id) => ({ id, active: true, windowId: 1 }) },
       windows: {
-        get: async () => windowState,
+        getLastFocused: async () => ({ id: 1, ...windowState }),
+        getAll: async () => [windowState],
       },
     },
   };

@@ -130,7 +130,8 @@ const Ledges = (() => {
 
   function measure(l) {
     if (!l.el.isConnected) return (l.rect = null);
-    const r = steadyRect(l, l.el.getBoundingClientRect());
+    const raw = l.el.getBoundingClientRect();
+    const r = steadyRect(l, raw);
     const n = Math.ceil(r.width / COL) + 1;
     if (!l.h) l.h = new Float32Array(n);
     else if (l.h.length !== n) {
@@ -142,16 +143,18 @@ const Ledges = (() => {
     // Snow only sits on the flat part of the top, not on rounded corners.
     // The rounding can sit on the card or on a child flush with its top corner, so take the
     // largest radius found there, plus one column of margin.
-    // Corners are only re-checked now and then (and whenever there's no snow yet).
+    // Cache the child/style walk between checks. Track the card itself
+    // every frame so moving cards and nested scrolling stay aligned.
     const now = performance.now();
-    if (l.padL == null || !snowy(l) || now - (l.padAt || 0) > 1500) {
+    if (l.padL == null || raw.width !== l.padWidth || raw.height !== l.padHeight || now - l.padAt > 1500) {
       l.padAt = now;
+      l.padWidth = raw.width;
+      l.padHeight = raw.height;
       let rl = 0, rr = 0;
       const px = (v, w, h) => {
         const n = String(v).endsWith("%") ? (parseFloat(v) / 100) * w : parseFloat(v);
         return Math.min(n || 0, CORNER_MAX, w / 2, h / 2);
       };
-      const raw = l.el.getBoundingClientRect();
       // The card itself, its children and grandchildren: whichever is flush with a top corner.
       const look = [l.el];
       for (const c of [...l.el.children].slice(0, 8)) {

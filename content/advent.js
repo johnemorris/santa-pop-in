@@ -643,6 +643,7 @@ const Advent = (() => {
   let forced = null; // Try-it: { day, deliver, preview } or { wave }
   let hold = 0; // today's present is on its way with Santa: not under the tree yet
   let preview = 0; // Try-it present (not in storage), shown with the pile
+  let replayingDay = 0; // hide the old ornament during delivery on this tab
   let stripped = new Set(); // ornaments elves have taken during dismantle
   let dismantling = false;
   let placedNoDrop = 0; // delivery just set this day down by hand: render it in place, no drop-in
@@ -690,7 +691,7 @@ const Advent = (() => {
   const on = () => Boolean(settings.santaActs?.advent);
   const hungCount = () => Object.keys(state()?.hung || {}).length;
   const caneCount = () => state()?.canes?.length || 0;
-  const starHung = () => state()?.hung?.[SANTA_ADVENT_STAR_DAY] != null && flying !== SANTA_ADVENT_STAR_DAY && !bulk?.has(SANTA_ADVENT_STAR_DAY);
+  const starHung = () => state()?.hung?.[SANTA_ADVENT_STAR_DAY] != null && replayingDay !== SANTA_ADVENT_STAR_DAY && flying !== SANTA_ADVENT_STAR_DAY && !bulk?.has(SANTA_ADVENT_STAR_DAY);
   const activeHere = () => isActiveHere() && !document.fullscreenElement;
   // Sparkles over the advent tree (the default spark sits under it).
   const glint = (x, y, gold) => {
@@ -849,7 +850,7 @@ const Advent = (() => {
     if (!treeWrap?.isConnected || !treeSvg) return;
     const st = state();
     const hung = Object.keys(st?.hung || {}).map(Number)
-      .filter((d) => d !== flying && d !== lifting && !bulk?.has(d) && !stripped.has(d) && d >= 1 && d <= SANTA_ADVENT_DAYS)
+      .filter((d) => d !== replayingDay && d !== flying && d !== lifting && !bulk?.has(d) && !stripped.has(d) && d >= 1 && d <= SANTA_ADVENT_DAYS)
       .map((d) => [d, santaAdventPos(st, d)])
       .filter(([, p]) => p)
       .sort((a, b) => a[1][1] - b[1][1]);
@@ -1114,6 +1115,7 @@ const Advent = (() => {
     reveal?.abort();
     if (job.preview) preview = 0;
     hold = job.day;
+    if (job.replay) { replayingDay = job.day; paintTree(); }
     renderPile();
     const sc = sizeScale();
     const W = window.innerWidth;
@@ -1270,6 +1272,7 @@ const Advent = (() => {
       stopBells();
       actor.remove();
       deliverySpot = null;
+      if (job.replay) { replayingDay = 0; paintTree(); renderPile(); }
       // A real delivery is committed only after placement. Interruption releases the
       // reservation, leaving today eligible on the next normal appearance.
       if (!placed) {
@@ -2518,9 +2521,8 @@ const Advent = (() => {
   // worker and hand it to the act. Unlike the Try-it preview (summon), this
   // consumes the day — but only once Santa visibly sets the present down,
   // exactly like a scheduled delivery. A gift that already went out is
-  // delivered again (the user may have been away for it): the worker resets
-  // the day first — pile present withdrawn, ornament or star taken down —
-  // and Santa carries it out fresh.
+  // delivered again. This tab withdraws the gift or ornament during the
+  // walk, and the worker resets the saved day when the replacement lands.
   async function forceDelivery() {
     // Re-read settings before the enabled check: enabling Advent in the
     // popup writes storage, and this tab's onChanged update may not have
@@ -2552,15 +2554,6 @@ const Advent = (() => {
         : "Santa is already on his way with today's gift.";
       return { ok: false, status, message };
     }
-    // A replay reset the day in storage (gift withdrawn, ornament or star
-    // down): repaint from the stored state before Santa walks, so the old
-    // gift is gone the moment he appears with the fresh one.
-    if (r.job.replay) {
-      try {
-        const data = await chrome.storage.local.get({ [SANTA_ADVENT_KEY]: null });
-        applyState(data?.[SANTA_ADVENT_KEY]);
-      } catch {}
-    }
     preview = 0;
     setNext(r.job);
     return { ok: true, job: r.job };
@@ -2591,6 +2584,7 @@ const Advent = (() => {
     dropSign(false);
     for (const n of revealNodes) n.remove();
     revealNodes.clear();
+    if (next?.token) safeSendMessage({ type: "santa-advent-release", token: next.token });
     next = forced = null;
     hold = 0;
     stripped = new Set(); dismantling = false;

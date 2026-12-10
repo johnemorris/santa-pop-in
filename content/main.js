@@ -15,6 +15,7 @@ let timerId = null, snoozeWakeId = null;
 let remaining = 0, timerStartedAt = 0;
 let current = null;
 let scheduleEpoch = 0, activityRevision = 0, appearanceDue = 0;
+let selectedTab = true;
 const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 let reviewNext = false, adventNext = null, jingleNext = false, fingersNext = 0;
 const advent = () => (typeof Advent === "undefined" ? null : Advent);
@@ -192,13 +193,15 @@ function applyActivity(state) {
   activityRevision = state.revision;
   const active = Boolean(state.active);
   const changed = ownsActivity !== active;
+  const selectionChanged = selectedTab !== (state.selected !== false);
   ownsActivity = active;
+  selectedTab = state.selected !== false;
   if (!isActiveHere() || document.fullscreenElement) return stopAll();
   if (!active || document.visibilityState !== "visible") {
     // Persistent decorations and the Advent tree belong to the page, not to
     // the animation owner: keep them following the user from tab to tab.
     Decor.render();
-    if (changed || current || timerId) stopTransient();
+    if (changed || selectionChanged || current || timerId) stopTransient();
     syncConstantSnow(); // after stopTransient's suspend: constant snow is a persistent visual, not an appearance
     layer?.classList.add("suspended");
     return;
@@ -212,19 +215,19 @@ function applyActivity(state) {
 // decoupled from the appearance system: it starts the moment the toggle
 // turns on and on page load when already on — no waiting for the
 // appearance clock, a cloud act, mayShow, or the worker's ownership
-// grant. It runs wherever the page is visible and Santa is active here
+// grant. It runs on a visible, selected tab where Santa is active
 // (not paused/snoozed/fullscreen) and never under reduced motion.
 // stopTransient()/stopAll() suspend the snow system, so every resume
 // and every ownership change re-syncs the emitter.
 function syncConstantSnow() {
-  const on = settings.santaConstantSnow && isActiveHere() && document.visibilityState === "visible" && !document.fullscreenElement && !reducedMotion?.matches;
+  const on = settings.santaConstantSnow && selectedTab && isActiveHere() && document.visibilityState === "visible" && !document.fullscreenElement && !reducedMotion?.matches;
   SnowControl.sync(on);
   if (on) {
     const { rate, vyScale, depositScale } = santaSnowRate(settings.santaSnowLevel);
     Snow.setConstant(rate, vyScale, depositScale);
   } else {
     Snow.setConstant(0);
-    Snow.evaporate(); // toggling off removes the falling snow at once, not after a slow landing
+    Snow.evaporate(true); // the constant flakes fade without disturbing a cloud
   }
 }
 function resume() {
@@ -321,6 +324,7 @@ function stopTransient() {
 }
 function stopAll() {
   stopTransient();
+  SnowControl.sync(false);
   Snow.clear(); advent()?.hide(); Decor.clear();
   root?.getAnimations?.().forEach((a) => a.cancel());
   host?.remove(); host = root = layer = null;
@@ -340,7 +344,7 @@ window.addEventListener("focus", () => { if (!_runtimeAlive()) invalidateExtensi
 document.addEventListener("visibilitychange", () => {
   if (!_runtimeAlive()) return invalidateExtension();
   if (document.visibilityState === "visible") requestLifecycle();
-  else stopTransient();
+  else { stopTransient(); SnowControl.sync(false); }
 }, { signal: lifecycleCtl.signal });
 document.addEventListener("fullscreenchange", () => {
   if (!_runtimeAlive()) return invalidateExtension();

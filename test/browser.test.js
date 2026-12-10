@@ -49,19 +49,16 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       if (!toggle.checked) toggle.click();
     });
     await manager.close();
-    const page = await context.newPage();
-    page.setDefaultTimeout(10000);
-    await page.goto(base);
-    await page.bringToFront();
+    let page;
     const settings = (values) => worker.evaluate((v) => chrome.storage.sync.set(v), values);
-    const summon = (act) => worker.evaluate(async (act) => {
+    const summon = (act, options = {}) => worker.evaluate(async ({ act, options }) => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      return chrome.tabs.sendMessage(tab.id, { type: "santa-summon", act });
-    }, act);
+      return chrome.tabs.sendMessage(tab.id, { type: "santa-summon", act, ...options });
+    }, { act, options });
     let cdp, isolatedId;
-    async function connectWorld() {
+    async function connectWorld(target = page) {
       await cdp?.detach();
-      cdp = await context.newCDPSession(page);
+      cdp = await context.newCDPSession(target);
       const worlds = [];
       cdp.on("Runtime.executionContextCreated", ({ context }) => worlds.push(context));
       await cdp.send("Runtime.enable");
@@ -70,7 +67,7 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
           const r = await cdp.send("Runtime.evaluate", { expression: "typeof chrome !== 'undefined' && chrome.runtime?.id", contextId: world.id, returnByValue: true });
           if (r.result.value === extensionId) { isolatedId = world.id; return; }
         }
-        await page.waitForTimeout(100);
+        await target.waitForTimeout(100);
       }
       throw new Error("Manifest content script isolated world was not injected");
     }
@@ -80,7 +77,6 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       return r.result.value;
     }
     const clean = () => world("stopAll()");
-    await connectWorld();
     // Read Snow's private counters with a temporary debugger breakpoint. No
     // diagnostics API or test switch is added to the production extension.
     async function snowSnapshot(clear = false) {
@@ -94,7 +90,7 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
         cdp.once('Debugger.paused',async e=>{
           let result, error;
           try {
-            const r=await cdp.send('Debugger.evaluateOnCallFrame',{callFrameId:e.callFrames[0].callFrameId,expression:'({flakes:flakes.length,puffs:puffs.length,emitters:emitters.length,raf:!!raf,kinds:[...new Set(flakes.map(f=>f.kind))],rates:emitters.map(e=>e.rate)})',returnByValue:true});
+            const r=await cdp.send('Debugger.evaluateOnCallFrame',{callFrameId:e.callFrames[0].callFrameId,expression:'({flakes:flakes.length,puffs:puffs.length,emitters:emitters.length,raf:!!raf,kinds:[...new Set(flakes.map(f=>f.kind))],rates:emitters.map(e=>e.rate),constant:flakes.filter(f=>f.constant&&!f.evap).length,cloud:flakes.filter(f=>!f.constant&&!f.evap).length})',returnByValue:true});
             if(r.exceptionDetails)throw Error(r.exceptionDetails.text);
             result=r.result.value;
           }catch(e){error=e;}finally{
@@ -111,19 +107,38 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
     }
     async function startStorm(clicks=4) {
       await clean();
-      await summon('cloud');
-      await world(`(() => {const actor=root.querySelector('.actor.click');const a=actor.getAnimations()[0];a.currentTime=a.effect.getTiming().duration/2;for(let i=0;i<${clicks};i++)actor.click();})()`);
+      assert.equal((await summon('cloud')).ok, true);
+      await page.locator('.actor.cloudy').waitFor({ state: 'attached' });
+      await world(`(() => {const actor=root.querySelector('.actor.cloudy');const a=actor.getAnimations()[0];a.currentTime=a.effect.getTiming().duration/2;for(let i=0;i<${clicks};i++)actor.click();})()`);
       await page.waitForTimeout(450);
     }
 
     const check = (name, fn) => t.test(name, { skip: process.env.SANTA_BROWSER_CASE && !new RegExp(process.env.SANTA_BROWSER_CASE).test(name) }, async () => {
-      await worker.evaluate(async()=>{const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true});if(tab)await chrome.windows.update(tab.windowId,{focused:true});});
-      await page.bringToFront();
-      await world("new Promise(resolve=>chrome.runtime.sendMessage({type:'santa-lifecycle'},resolve))");
-      try { await fn(); }
+      const openPages = new Set(context.pages());
+      page = await context.newPage();
+      page.setDefaultTimeout(10000);
+      try {
+        await worker.evaluate(async () => {
+          globalThis.Date = globalThis.santaNativeDate || Date;
+          await chrome.storage.sync.clear();
+          await chrome.storage.local.set({ santaAdvent: null, santaReview: { done: true }, santaJingle: { done: true } });
+          await chrome.storage.session.remove(["santaLastShown", "santaDelivery", "santaAppearanceClock"]);
+          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          if (tab) await chrome.windows.update(tab.windowId, { focused: true });
+        });
+        await page.goto(base);
+        await page.bringToFront();
+        await connectWorld();
+        await world("new Promise(resolve=>chrome.runtime.sendMessage({type:'santa-lifecycle'},resolve))");
+        await fn();
+      }
       catch(error) {
-        console.log('LIFECYCLE_FAILURE_CONTEXT',name,await worker.evaluate(async()=>({windows:await chrome.windows.getAll(),focus:self.auditWindowFocus})),await world('({owner:ownsActivity,visibility:document.visibilityState,active:isActiveHere(),current:!!current,timer:!!timerId})').catch(()=>null));
+        console.log('LIFECYCLE_FAILURE_CONTEXT',name,await worker.evaluate(async()=>({windows:await chrome.windows.getAll(),focus:self.auditWindowFocus})).catch(()=>null),await world('({owner:ownsActivity,visibility:document.visibilityState,active:isActiveHere(),current:!!current,timer:!!timerId})').catch(()=>null));
         throw error;
+      }
+      finally {
+        await Promise.all(context.pages().filter((p) => !openPages.has(p)).map((p) => p.close()));
+        cdp = null;
       }
     });
 
@@ -220,8 +235,10 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
 
     await check("real popup settings, accessible size selection, sound files and disable cleanup", async () => {
       const popup = await context.newPage();
+      popup.setDefaultTimeout(10000);
       await popup.goto(`chrome-extension://${extensionId}/popup.html`);
       assert.equal(await popup.title(), "Santa Pop-In settings");
+      await popup.locator('[data-group="acts"] .group-head').click();
       await popup.locator('[data-size="3"]').click();
       assert.equal(await popup.locator('[data-size="3"]').getAttribute("aria-pressed"), "true");
       await popup.locator("#sound").check();
@@ -300,6 +317,7 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
     });
 
     await check("dynamic complex page, scroll, navigation and reload keep one stage and settings", async () => {
+      await settings({ santaDecor: { lights: true, lightStyle: "candy" } });
       await page.goto(base + "/complex");
       await connectWorld();
       await page.bringToFront();
@@ -447,8 +465,9 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
         document.body.prepend(row);
         window.scrollTo(0,0);
       });
+      await page.waitForTimeout(900); // allow the first discovery scan on a new tab
       await world(`(() => {
-        Ledges.frame(performance.now() + 2000);
+        Ledges.frame(true);
         const r = document.querySelector("#sbs-row .card").getBoundingClientRect();
         for (let i = 0; i < 12; i++) Ledges.catchFlake({ x: r.left + r.width / 2, y: r.top + 1, r: 2.5, sy: 0 }, r.top - 2);
       })()`);
@@ -472,6 +491,15 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       }
       assert.equal(observed.size, 5);
       assert.equal(await world("Array.from({length:30},()=>pickSleighPose().img).every((p,i,a)=>!i||p!==a[i-1])"), true);
+      for (const [act, deer, rudolph] of [["sleigh-team", 8, 0], ["sleigh-rudolph", 9, 1]]) {
+        await clean();
+        assert.equal((await summon(act)).ok, true);
+        const team = page.locator(".team-sleigh");
+        await team.waitFor({ state: "attached" });
+        assert.equal(await team.locator(".rig-deer").count(), deer);
+        assert.equal(await team.locator(".rudolph-glow").count(), rudolph);
+        assert.match(await team.locator(".sleigh-wave img").evaluate(async (img) => { await img.decode(); return img.currentSrc; }), /santa-team-sleigh-wave\.webp$/);
+      }
       await clean();
     });
 
@@ -589,10 +617,13 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await settings({santaEnabled:true,santaActs:{advent:true,elves:false}});
       const shown=Object.fromEntries(Array.from({length:24},(_,i)=>[i+1,1]));
       await clock(new Date(2026,11,24,12).getTime());
-      await worker.evaluate(shown=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,shown,signShown:1},santaReview:{done:true},santaJingle:{done:true}}),shown);
       await clean();
+      await worker.evaluate(async shown=>{
+        await appearanceQueue;
+        await chrome.storage.local.set({santaAdvent:{v:1,year:2026,shown,signShown:1},santaReview:{done:true},santaJingle:{done:true}});
+      },shown);
       await world('Advent.restore()');
-      await page.locator('.advent-present').first().waitFor();
+      await page.locator('[aria-label="Open the Dec 24 present (the star)"]').waitFor();
       for(const viewport of [{width:1280,height:800},{width:390,height:500},{width:390,height:1000},{width:280,height:400}]) {
         await page.setViewportSize(viewport);
         await page.waitForTimeout(320);
@@ -853,10 +884,14 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
         await world("root.querySelector('.advent-sign').getAnimations().forEach(a=>a.finish())");
         await page.locator('.advent-sign:not(.moving)').waitFor();
         await page.waitForTimeout(200);
-        await world("root.querySelector('.elfbox.sign-carrier').getAnimations().filter(a=>a.playState==='running').forEach(a=>a.pause())");
+        await world("globalThis.departingSignElf=root.querySelector('.elfbox.sign-carrier');departingSignElf.dataset.auditDeparting='true';departingSignElf.getAnimations().filter(a=>a.playState==='running').forEach(a=>a.pause())");
         assert.equal(await page.locator('.elfbox.sign-carrier').count(),1,'delivering elf is still walking back');
         await page.locator(choice).click();await page.waitForTimeout(100);
-        assert.equal(await page.locator('.elfbox.sign-carrier').count(),2,`${choice}: another elf immediately starts collecting the sign`);
+        assert.equal(await page.locator('.elfbox.sign-carrier').count(),1,`${choice}: the delivering elf keeps the stage until it leaves`);
+        assert.equal(await world('Stage.queued()'),1,`${choice}: collecting the sign is queued`);
+        await world("departingSignElf.getAnimations().filter(a=>Number.isFinite(a.effect.getTiming().iterations)).forEach(a=>a.finish())");
+        await page.locator('.elfbox.sign-carrier:not([data-audit-departing])').waitFor({ state: 'attached' });
+        assert.equal(await world("!departingSignElf.isConnected && Boolean(root.querySelector('.elfbox.sign-carrier'))"),true,'a new elf collects the sign after the stage clears');
         await page.locator('.advent-sign').click({force:true,position:{x:40,y:25}});
         await page.waitForTimeout(80);
         assert.equal(await page.locator('.advent-sign,.elfbox.sign-carrier').count(),0,'dismissal cleans up both elves and the sign');
@@ -1092,7 +1127,10 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await worker.evaluate(id=>chrome.tabs.setZoom(id,1.25),id);await page.waitForTimeout(400);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       await worker.evaluate(id=>chrome.tabs.setZoom(id,1),id);
-      await page.emulateMedia({reducedMotion:'reduce'});await startStorm();await world('Decor.render()');await page.waitForTimeout(3500);
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await page.locator('.actor.cloudy').waitFor({ state: 'detached' });
+      assert.equal(await world('reducedMotion.matches'), true);
+      await startStorm();await world('Decor.render()');await page.waitForTimeout(3500);
       assert.equal(await page.locator('.companion').count(),0);assert.equal(await world('Decor.gust(1)'),false);
       await page.emulateMedia({reducedMotion:'no-preference'});await clean();
     });
@@ -1122,8 +1160,9 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await page.goto(base);await connectWorld();await page.bringToFront();
       await settings({santaActs:{advent:true,blower:false},santaDecor:{trees:true}});
       for(const sign of ['review','jingle']) {
-        await startStorm();await world('Decor.render();Decor.gust(1)');await world(`void run('${sign}')`);await page.waitForTimeout(1300);
-        assert.equal(await page.locator('.companion').count(),0,'Sign handoff cancels all companion work');
+        await startStorm();await world('Decor.render();Decor.gust(1)');await world(`void run('${sign}')`);
+        await page.locator('.companion').nth(1).waitFor({ state: 'attached' });
+        assert.equal(await page.locator('.companion').count(),2,'An ambient storm continues during the sign');
         const no=page.locator('.review-btn:not(.yes)');assert.equal(await no.evaluate(e=>{const r=e.getBoundingClientRect();return e.getRootNode().elementFromPoint(r.right-5,r.top+r.height/2)===e;}),true);
         await no.click();await page.waitForTimeout(1950);assert.equal(await page.locator('.review-btn').count(),0);
       }
@@ -1207,7 +1246,11 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       const created=await worker.evaluate(url=>chrome.windows.create({url,focused:true}),base+'/window');
       await page.waitForTimeout(300);
       assert.equal(await world('!!current || !!timerId'),false);assert.equal(await page.locator('.advent-tree').count(),1);
-      await worker.evaluate(id=>chrome.windows.update(id,{focused:true}),original);await page.waitForTimeout(250);
+      await worker.evaluate(async ({ original, other }) => {
+        await chrome.windows.update(other, { state: 'minimized' });
+        await chrome.windows.update(original, { focused: true });
+      }, { original, other: created.id });
+      await page.bringToFront();await page.waitForTimeout(250);
       assert.equal(await page.locator('.advent-tree').isVisible(),true);console.log('WINDOW_RETURN',await world('({owner:ownsActivity,visibility:document.visibilityState,timer:!!timerId,current:!!current,enabled:isActiveHere()})'));assert.equal(await world('canAnimateHere() && !!timerId'),true);
       await worker.evaluate(id=>chrome.windows.update(id,{state:'minimized'}),original);await page.waitForTimeout(300);
       assert.equal((await worker.evaluate(id=>chrome.windows.get(id),original)).state,'minimized');
@@ -1232,7 +1275,7 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
     });
 
     await check("lifecycle: interrupted real Advent delivery retries and commits only after rendered placement", async () => {
-      await clock(null);
+      await clock(new Date(2026,11,6,12).getTime());
       await worker.evaluate(()=>chrome.storage.local.set({santaAdvent:{v:1,year:2026,signShown:1},santaReview:{done:true},santaJingle:{done:true}}));
       await worker.evaluate(()=>chrome.storage.session.set({santaLastShown:0,santaDelivery:null}));
       await world('void fire()');await page.locator('.actor').waitFor();
@@ -1255,6 +1298,162 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await clean();await clock(null);await world('resume()');
     });
 
+    await check("gift replay keeps the opened ornament and retries on another tab after cancellation", async () => {
+      const day = 10;
+      const date = new Date(2026, 11, day, 12).getTime();
+      await clock(date);
+      const existing = { v: 1, year: 2026, shown: { [day]: 1 }, opened: { [day]: 2 },
+        hung: { [day]: 0 }, pos: { [day]: [.49, .35] }, signShown: 1 };
+      await worker.evaluate((santaAdvent) => chrome.storage.local.set({ santaAdvent }), existing);
+      const ornament = page.locator(`.adv-o[data-day="${day}"]`);
+      await ornament.waitFor();
+      assert.equal((await summon("peek")).ok, true);
+      assert.equal((await summon("gift")).ok, true);
+      assert.equal(await world("Stage.queued()"), 1);
+      assert.equal(await ornament.count(), 1, "a queued replay preserves the ornament on screen");
+      const another = await context.newPage();
+      await another.goto(base + "/replay");
+      await another.bringToFront();
+      await connectWorld(another);
+      await clock(date);
+      await another.locator(`.adv-o[data-day="${day}"]`).waitFor();
+      assert.equal((await summon("gift")).ok, true, "the new tab can replay immediately");
+      await another.locator(".rig-carry").waitFor();
+      assert.equal(await another.locator(`.adv-o[data-day="${day}"]`).count(), 0, "a running replay withdraws the ornament on that tab");
+      assert.equal(await world("Number(root.querySelector('.rig-carry').closest('.actor').style.zIndex) > Number(getComputedStyle(root.querySelector('.advent-tree')).zIndex)"), true);
+      await another.close();
+      cdp = null;
+      await page.bringToFront();
+      await connectWorld();
+      await ornament.waitFor();
+      const saved = (await worker.evaluate(() => chrome.storage.local.get("santaAdvent"))).santaAdvent;
+      for (const key of ["shown", "opened", "hung", "pos"]) assert.deepEqual(saved[key], existing[key]);
+      assert.equal((await summon("gift")).ok, true, "the original tab can retry after returning");
+      await page.locator(".rig-carry").waitFor();
+      for (let i = 0; i < 5; i++) {
+        await world("root.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).forEach(a=>a.finish())");
+        await page.waitForTimeout(50);
+      }
+      await page.locator(`[aria-label="Open the Dec ${day} present"]`).waitFor();
+      const committed = (await worker.evaluate(() => chrome.storage.local.get("santaAdvent"))).santaAdvent;
+      assert.equal(committed.shown[day], date);
+      for (const key of ["opened", "hung", "pos"]) assert.equal(committed[key][day], undefined);
+    });
+
+    await check("constant snow keyboard controls and cloud particles coexist without hidden-tab work", async () => {
+      await settings({ santaConstantSnow: true });
+      const flake = page.getByRole("button", { name: "Constant snow intensity controls" });
+      const slider = page.getByRole("slider", { name: "Constant snow intensity" });
+      await flake.press("Enter");
+      assert.equal(await slider.evaluate((e) => e === e.getRootNode().activeElement), true);
+      await slider.press("End");
+      assert.equal(await slider.getAttribute("aria-valuenow"), "100");
+      await slider.press("ArrowDown");
+      assert.equal(await slider.getAttribute("aria-valuenow"), "95");
+      await slider.press("Escape");
+      assert.equal(await flake.getAttribute("aria-expanded"), "false");
+      await page.waitForTimeout(450); // key repeats are persisted as one write
+      assert.equal((await worker.evaluate(() => chrome.storage.sync.get("santaSnowLevel"))).santaSnowLevel, .95);
+      assert.equal((await summon("cloud")).ok, true);
+      await world("(() => { const a = root.querySelector('.actor.click').getAnimations()[0]; a.currentTime = a.effect.getTiming().duration / 2; })()");
+      await page.waitForTimeout(500);
+      assert.equal((await snowSnapshot()).emitters, 2);
+      await settings({ santaConstantSnow: false });
+      await flake.waitFor({ state: "detached" });
+      const cloudOnly = await snowSnapshot();
+      assert.equal(cloudOnly.emitters, 1);
+      assert.ok(cloudOnly.cloud > 0);
+      assert.equal(cloudOnly.constant, 0);
+      await settings({ santaConstantSnow: true });
+      await flake.waitFor();
+      await page.locator(".actor.click").dispatchEvent("click");
+      await page.locator(".actor.click").waitFor({ state: "detached" });
+      const constantOnly = await snowSnapshot();
+      assert.equal(constantOnly.emitters, 1);
+      assert.ok(constantOnly.constant > 0);
+      assert.equal(constantOnly.cloud, 0);
+      await cdp.send("Performance.enable");
+      const duration = async () => (await cdp.send("Performance.getMetrics")).metrics.find((m) => m.name === "TaskDuration").value;
+      const visibleStart = await duration();
+      await page.waitForTimeout(4000);
+      console.log("VISIBLE_CONSTANT_SNOW_TASK_SECONDS_4S", (await duration()) - visibleStart);
+      await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+      const other = await context.newPage();
+      await other.goto(base + "/hidden-snow");
+      const otherSession = await context.newCDPSession(other);
+      await otherSession.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+      await other.bringToFront();
+      await flake.waitFor({ state: "detached" });
+      assert.equal(await world("selectedTab"), false, "Chrome reports the page's tab as inactive");
+      const before = await duration();
+      await other.waitForTimeout(1000);
+      const hiddenSeconds = (await duration()) - before;
+      console.log("HIDDEN_CONSTANT_SNOW_TASK_SECONDS", hiddenSeconds);
+      assert.ok(hiddenSeconds < .1, `hidden tab task time was ${hiddenSeconds}s in one second`);
+      await other.close();
+      await page.bringToFront();
+      await flake.waitFor();
+    });
+
+    await check("a textbox under the finger countdown cannot strand a queued Try It Now", async () => {
+      assert.equal((await summon("fingers", { count: 5 })).ok, true);
+      await page.locator(".actor.fingers").waitFor();
+      const zone = await world("fingerZoneRect()");
+      await page.locator("#host-input").evaluate((e, r) => {
+        e.style.cssText = `position: fixed; top: ${r.top + 10}px; left: ${Math.max(0, r.left) + 10}px;`;
+        e.focus();
+      }, zone);
+      assert.equal(await world("fingerZoneBlocked()"), true);
+      assert.equal((await summon("walk")).ok, true);
+      assert.equal(await world("Stage.queued()"), 1);
+      await page.locator(".rig-walk").waitFor({ timeout: 13000 });
+      assert.equal(await page.locator(".actor.fingers").count(), 0);
+      assert.equal(await page.locator("#host-input").evaluate((e) => e === document.activeElement), true);
+    });
+
+    await check("stopped MV3 worker restarts and recovers the shared appearance deadline", async () => {
+      const popup = await context.newPage();
+      await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+      const session = await context.newCDPSession(popup);
+      const versions = [];
+      session.on("ServiceWorker.workerVersionUpdated", ({ versions: updates }) => versions.push(...updates));
+      await session.send("ServiceWorker.enable");
+      await popup.waitForTimeout(200);
+      const version = versions.find((v) => v.scriptURL === worker.url());
+      assert.ok(version);
+      await page.bringToFront();
+      const before = await worker.evaluate(() => chrome.storage.session.get("santaAppearanceClock"));
+      versions.length = 0;
+      await session.send("ServiceWorker.stopWorker", { versionId: version.versionId });
+      await page.waitForTimeout(300);
+      assert.ok(versions.some((v) => v.runningStatus === "stopped"));
+      const state = await world("new Promise(resolve=>chrome.runtime.sendMessage({type:'santa-lifecycle'},resolve))");
+      await popup.waitForTimeout(300);
+      assert.ok(state?.ok && state.active);
+      assert.equal(state.due, before.santaAppearanceClock.due);
+      assert.ok(versions.some((v) => v.runningStatus === "running"));
+    });
+
+    await check("a due appearance runs from the worker deadline, with no unsolicited external requests", async () => {
+      const external = [];
+      const trackRequest = (request) => {
+        if (/^https?:/.test(request.url()) && !request.url().startsWith(base + "/")) external.push(request.url());
+      };
+      context.on("request", trackRequest);
+      try {
+        await settings({ santaConstantSnow: true, santaActs: {
+          advent: false, peek: false, walk: true, sleigh: false, cloud: false, sign: false, drop: false,
+        } });
+        await page.locator(".snowctl-icon").waitFor();
+        await worker.evaluate(() => chrome.storage.session.set({ santaLastShown: 0, santaAppearanceClock: { freq: 3, due: Date.now() + 350 } }));
+        await world("new Promise(resolve=>chrome.runtime.sendMessage({type:'santa-lifecycle'},resolve))");
+        await page.locator(".rig-walk").waitFor();
+        assert.deepEqual(external, []);
+      } finally {
+        context.off("request", trackRequest);
+      }
+    });
+
     await check("ordinary public websites and rendered live privacy policy", async () => {
       for (const url of ['https://example.com','https://en.wikipedia.org/wiki/Christmas']) {
         try {
@@ -1275,16 +1474,16 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await page.goto(base); await connectWorld(); await page.bringToFront();
     });
 
-    await check("extension reload preserves settings; reloaded page receives exactly one content-script stage", async () => {
+    await check("extension reload clears running snow without a focus event and preserves settings", async () => {
       await settings({santaCanesCaught:1});
       await startStorm();await world("Decor.render();Decor.gust(1)");
+      await settings({santaConstantSnow:true});
+      await page.locator(".snowctl-icon").waitFor();
       const nextWorker = context.waitForEvent("serviceworker", { timeout: 15000 });
       nextWorker.catch(() => {});
       // Reload destroys the execution context; its evaluate promise need not settle.
       void worker.evaluate(() => chrome.runtime.reload()).catch(() => {});
-      await page.waitForTimeout(300);
-      await world("resume()");
-      assert.equal(await page.locator("santa-pop-in").count(), 0, "Invalidated old content script cleans up on focus");
+      await page.locator("santa-pop-in").waitFor({ state: "detached" });
       await page.reload();
       await connectWorld();
       // A reloaded MV3 worker is lazy; an actual content message wakes it.
@@ -1346,11 +1545,13 @@ test("real production v1.5.6 to release ZIP upgrade preserves settings and compl
     assert.deepEqual((await worker.evaluate(() => chrome.storage.local.get("santaReview"))).santaReview, reviewed);
     const actual = await worker.evaluate(() => chrome.storage.sync.get());
     for (const key of Object.keys(saved)) assert.deepEqual(actual[key], saved[key], `Preserved ${key}`);
+    await popup.locator('[data-group="acts"] .group-head').click();
     await popup.locator('[data-size="1"][aria-pressed="true"]').waitFor({ timeout: 5000 });
     assert.equal(await popup.locator("#lightMode").inputValue(), "steady");
     assert.equal(await popup.locator('[data-size="1"]').getAttribute("aria-pressed"), "true");
     assert.equal(await popup.locator('[data-act="peek"]').isChecked(), false);
-    const adventState={v:1,year:2026,shown:{6:123456},opened:{1:123456},hung:{1:0},pos:{1:[.49,.35]},signShown:1};
+    const restoredDay = Math.min(24, new Date().getDate());
+    const adventState={v:1,year:2026,shown:{[restoredDay]:123456},opened:{1:123456},hung:{1:0},pos:{1:[.49,.35]},signShown:1};
     await worker.evaluate(state=>chrome.storage.local.set({santaAdvent:state}),adventState);
     await context.close();
     context = await chromium.launchPersistentContext(path.join(temp, "profile"), {
@@ -1368,7 +1569,7 @@ test("real production v1.5.6 to release ZIP upgrade preserves settings and compl
     await restored.locator('.advent-tree').waitFor();
     assert.equal(await restored.locator('.advent-tree').isVisible(),true,'Restarted scene mounts without a webpage click');
     assert.equal(await restored.locator('.adv-o[data-day="1"]').count(),1);
-    assert.equal(await restored.locator('[aria-label="Open the Dec 6 present"]').isVisible(),true);
+    assert.equal(await restored.locator(`[aria-label^="Open the Dec ${restoredDay} present"]`).isVisible(),true);
   } finally {
     await context?.close();
     if(restartServer.listening)await new Promise(resolve=>restartServer.close(resolve));

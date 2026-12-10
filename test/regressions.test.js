@@ -112,7 +112,7 @@ test("simultaneous multi-tab worker requests reserve only one appearance", async
     runtime: { onMessage: { addListener(fn) { onMessage = fn; } }, onInstalled: event, onStartup: event },
     storage: { onChanged: event, session: { async get() { return { ...store }; }, async set(v) { Object.assign(store, v); } } },
     tabs: { get: async (id) => ({ id, active: true, windowId: 1 }) },
-    windows: { async get() { return { focused: true }; } }, alarms: { onAlarm: event },
+    windows: { async getLastFocused() { return { id: 1, focused: true }; } }, alarms: { onAlarm: event },
   } });
   vm.runInContext(read("background.js"), ctx);
   const ask = () => new Promise((resolve) => onMessage({ type: "santa-may-show", gapMs: 60000 }, { tab: { active: true, windowId: 1 }, frameId: 0 }, resolve));
@@ -170,7 +170,7 @@ test("review eligibility scheduling, atomic one-time claimReview, and malformed 
     chrome: {
       action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
       tabs: { get: async (id) => ({ id, active: true, windowId: 1 }) },
-      windows: { get: async () => ({ focused: true, state: "normal" }) },
+      windows: { getLastFocused: async () => ({ id: 1, focused: true, state: "normal" }) },
       runtime: {
         onInstalled: { addListener(fn) { onInstalled = fn; } },
         onMessage: { addListener(fn) { onMessage = fn; } },
@@ -474,7 +474,15 @@ test("multi-cloud snow shares a global cap, gusts are bounded, and clear release
   for(const x of [100,500,900]) assert.ok(snow.inspect().flakes.some(f=>Math.abs(f.x-x)<150),'All clouds receive some capacity');
   snow.gust(Array.from({length:1000},()=>({x:80,y:100})),1);
   assert.equal(snow.inspect().puffs.length,420);
-  clouds.forEach(e=>e.stop());snow.evaporate();advance(300);
+  snow.setConstant(12);
+  snow.evaporate(true);
+  assert.ok(snow.inspect().flakes.some(f=>f.constant && f.evap));
+  assert.ok(snow.inspect().flakes.every(f=>f.constant || !f.evap), "constant snow leaves cloud flakes alone");
+  snow.setConstant(0);
+  snow.setConstant(12);
+  clouds.forEach(e=>e.stop());snow.evaporate(false);
+  assert.ok(snow.inspect().flakes.some(f=>f.constant && !f.evap), "cloud dismissal leaves constant snow alone");
+  snow.setConstant(0);snow.evaporate(true);advance(300);
   assert.equal(snow.inspect().flakes.length,0);assert.equal(snow.inspect().puffs.length,0);assert.equal(snow.inspect().emitters.length,0);assert.equal(snow.inspect().raf,null);
   snow.seed();const ground=snow.heightAt(100);assert.ok(ground>0);snow.suspend();assert.equal(snow.heightAt(100),ground,"Suspension preserves settled ground snow");assert.equal(frames.size,0);
   snow.clear();assert.equal(frames.size,0);
@@ -600,6 +608,7 @@ test("snowflake control: icon opens the slider, drag adjusts, leave collapses, d
   control.sync(true);
   const wrap = byClass("snowctl"), icon = byClass("snowctl-icon"), track = byClass("snowctl-track");
   assert.ok(wrap && icon && track, "snowflake icon and slider panel are built");
+  assert.equal(track.tabIndex, 0, "the slider is reachable from the keyboard");
   assert.match(icon.innerHTML, /#38bdf8/, "the snowflake is icy blue");
   assert.equal(wrap.classList.contains("open"), false, "panel starts collapsed to the flake");
   assert.equal(icon.getAttribute("aria-expanded"), "false");
@@ -631,8 +640,15 @@ test("snowflake control: icon opens the slider, drag adjusts, leave collapses, d
   assert.equal(wrap.classList.contains("open"), true, "re-entering before the grace delay keeps the panel open");
 
   // Arrows adjust while open; Escape closes.
+  assert.equal(track.focused, true, "keyboard opening moves focus into the slider");
+  const writesBeforeKeys = saved.length;
   wrap.dispatch("keydown", { key: "ArrowUp" });
-  assert.ok(Math.abs(ctx.settings.santaSnowLevel - 0.3) < 1e-9, "ArrowUp raises the level");
+  wrap.dispatch("keydown", { key: "ArrowUp" });
+  assert.ok(Math.abs(ctx.settings.santaSnowLevel - 0.35) < 1e-9, "each ArrowUp raises the live level");
+  assert.equal(saved.length, writesBeforeKeys, "a key burst does not write on each repeat");
+  flushTimers();
+  assert.equal(saved.length, writesBeforeKeys + 1);
+  assert.ok(Math.abs(saved.at(-1).santaSnowLevel - 0.35) < 1e-9);
   wrap.dispatch("keydown", { key: "Escape" });
   assert.equal(wrap.classList.contains("open"), false, "Escape collapses the panel");
 
@@ -778,7 +794,7 @@ test("document keyboard focus loss does not invalidate a foreground appearance a
 });
 
 test("worker lifecycle revokes old owners first, keeps one deadline, and rechecks live tabs", async () => {
-  let handler, active=1, focused=true, minimized=false;
+  let handler, active=1, focused=true, minimized=false, staleLastFocused=false;
   const session={}, messages=[], hooks={};
   const event=name=>({addListener(fn){hooks[name]=fn;}});
   const live=id=>({id,active:id===active,windowId:1});
@@ -789,17 +805,23 @@ test("worker lifecycle revokes old owners first, keeps one deadline, and recheck
       storage:{onChanged:event('storage'),sync:{get(_d,cb){cb({santaFreq:3});}},session:{async get(k){return {[k]:session[k]};},async set(v){Object.assign(session,v);}}},
       alarms:{onAlarm:event('alarm')},
       tabs:{async get(id){return live(id);},async query(){return [live(active)];},async sendMessage(id,m){messages.push({id,...m});},onActivated:event('tab'),onRemoved:event('remove'),onAttached:event('attach')},
-      windows:{async get(){return {id:1,focused,state:minimized?'minimized':'normal'};},async getLastFocused(){return this.get();},onFocusChanged:event('focus'),onBoundsChanged:event('bounds')},
+      windows:{async get(){return {id:1,focused,state:minimized?'minimized':'normal'};},async getLastFocused(){return staleLastFocused ? {id:2,focused:false,state:'minimized'} : this.get();},async getAll(){return [await this.get()];},onFocusChanged:event('focus'),onBoundsChanged:event('bounds')},
     },
   });
   vm.runInContext(read('background.js'),ctx);
   const send=(type,id=active)=>new Promise(resolve=>handler({type},{tab:live(id),frameId:0},resolve));
   const first=await send('santa-lifecycle');assert.equal(first.active,true);const due=first.due;
+  session.santaDelivery = { token: "old", tabId: 1 };
   active=2;const second=await send('santa-lifecycle');assert.equal(second.active,true);assert.equal(second.due,due);
+  assert.equal(session.santaDelivery, null, "worker revokes the old delivery even with no release message");
   assert.deepEqual(messages.slice(-2).map(m=>[m.id,m.active]),[[1,false],[2,true]]);
+  assert.deepEqual(messages.slice(-2).map(m=>m.selected),[false,true]);
   focused=false;const away=await send('santa-lifecycle');assert.equal(away.active,false);assert.equal(away.due,due);
   focused=true;minimized=true;assert.equal((await send('santa-lifecycle')).active,false);
   minimized=false;assert.equal((await send('santa-lifecycle')).active,true);
+  staleLastFocused=true;
+  assert.equal((await send('santa-lifecycle')).active,true,"a restored window can report focus before the last-focused record updates");
+  staleLastFocused=false;
   // An approval's sender snapshot may say active even though a switch already happened.
   const denied=await new Promise(resolve=>handler({type:'santa-may-show',gapMs:0},{tab:{id:1,active:true,windowId:1},frameId:0},resolve));
   assert.equal(denied.ok,false);assert.equal(session.santaLastShown,undefined);
@@ -956,6 +978,9 @@ test("constant snow toggle shows the snowflake icon and starts flakes at once; o
   emit(winListeners, "focus");
   assert.equal(barSyncs.at(-1), true, "icon stays after ownership loss");
   assert.equal(constantRates.at(-1), 4, "snow keeps falling after ownership loss");
+  ctx.applyActivity({ active: false, selected: false, revision: rev + 1 });
+  assert.equal(barSyncs.at(-1), false, "an inactive tab stops snowfall even with a visible document");
+  assert.equal(constantRates.at(-1), 0);
 });
 
 test("cloud drag suppresses only completed-drag clicks and never swallows clicks after pointercancel", () => {
@@ -1035,7 +1060,7 @@ function stageHarness() {
   });
   for (const n of ["walk", "peek", "fingers", "advent", "sleigh"]) gates[n] = { started: 0, release: null };
   const ctx = vm.createContext({
-    setTimeout, clearTimeout, performance, AbortController, Object, Promise,
+    setTimeout: () => 1, clearTimeout() {}, performance, AbortController, Object, Promise,
     window: { addEventListener() {}, matchMedia: () => ({ matches: false }) },
     document: { visibilityState: "visible", fullscreenElement: null, hasFocus: () => true, addEventListener() {} },
     FREQ_MINUTES: { 3: [3, 6] }, ACT_WEIGHTS: { walk: 1 }, rand: (a) => a,

@@ -672,10 +672,11 @@ function fingerZoneBlocked() {
   return santaRectsIntersect(ed.getBoundingClientRect?.(), fingerZoneRect());
 }
 async function actFingers(signal) {
+  const scheduled = !fingersPreview && Boolean(fingersNext);
   const count = fingersPreview || fingersNext;
   fingersPreview = 0;
   const src = typeof SANTA_FINGER_SPRITES !== "undefined" ? SANTA_FINGER_SPRITES[count] : null;
-  if (!src) return;
+  if (!src) { if (scheduled) releaseFingers(); return; }
   const calm = Boolean(reducedMotion?.matches);
   const { w, h, left, top } = fingerGeometry();
   const actor = el("div", {
@@ -716,7 +717,11 @@ async function actFingers(signal) {
     { duration: calm ? 1 : 1800, easing: "cubic-bezier(.25,.6,.3,1)", fill: "forwards" }
   );
   await played(enter, signal).catch(() => {});
-  if (signal.aborted) { actor.remove(); return; }
+  if (signal.aborted) {
+    if (scheduled) releaseFingers();
+    actor.remove();
+    return;
+  }
   // The body stays still during the hold. The wave is baked into the sprite.
   let bouncing = false;
   actor.addEventListener("click", async (e) => {
@@ -737,9 +742,11 @@ async function actFingers(signal) {
     bouncing = false;
   });
   // Hold the count up for ~4.5s of clear view. If a focused textbox slides
-  // under him mid-hold, he ghosts back (like the tree) and the clock waits.
+  // under him mid-hold, he ghosts back. Bound the wait so a focused field
+  // cannot keep later appearances and previews queued indefinitely.
   let heldMs = 0, last = performance.now();
-  while (heldMs < 4500 && !signal.aborted) {
+  const holdDeadline = last + 9000;
+  while (heldMs < 4500 && last < holdDeadline && !signal.aborted) {
     await sleep(200, signal).catch(() => {});
     if (signal.aborted) break;
     const now = performance.now();
@@ -748,8 +755,11 @@ async function actFingers(signal) {
     if (!blocked) heldMs += now - last;
     last = now;
   }
+  if (scheduled) {
+    if (heldMs === 0) releaseFingers();
+    else fingersNext = 0;
+  }
   if (!signal.aborted) {
-    actor.style.opacity = "1";
     const leave = actor.animate(
       [{ transform: lean }, { transform: away }],
       { duration: calm ? 1 : 900, easing: "cubic-bezier(.45,0,.6,.4)", fill: "forwards" }
@@ -1129,7 +1139,7 @@ async function actCloud(signal) {
         dismissed = true;
         emitter.stop();
         actor.style.pointerEvents = "none";
-        Snow.evaporate();
+        Snow.evaporate(false);
         // Blizzard companions drift back in behind the main cloud and fade with it.
         const fade = companions.length ? 950 : 450;
         recallCompanions(fade);
