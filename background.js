@@ -34,7 +34,6 @@ chrome.runtime.onInstalled.addListener((details) => {
   refreshBadge();
   tidyAdvent();
   stampInstall(details?.reason);
-  clearUninstallUrl();
   // Start the clock for the one-time review ask (never restarted once set).
   const days = SANTA_REVIEW_DAYS[details?.reason];
   if (!days) return;
@@ -48,11 +47,15 @@ chrome.runtime.onInstalled.addListener((details) => {
     ignoreFailure(chrome.storage.local.set({ santaJingle: { after: Date.now() + SANTA_JINGLE_DAYS * 864e5, done: false } }));
   });
 });
-chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); stampInstall("startup"); clearUninstallUrl(); });
+chrome.runtime.onStartup?.addListener(() => { refreshBadge(); tidyAdvent(); stampInstall("startup"); });
 
-// Clear the broken survey URL saved by the 1.7.0 and 1.7.1 builds.
-function clearUninstallUrl() {
-  try { ignoreFailure(chrome.runtime.setUninstallURL?.("")); } catch { /* best-effort */ }
+// Refresh the survey URL using the same install marker we keep in local storage.
+function refreshUninstallUrl(installedAt, now) {
+  try {
+    const version = chrome.runtime.getManifest?.().version || "";
+    const language = chrome.i18n?.getUILanguage?.() || "en";
+    ignoreFailure(chrome.runtime.setUninstallURL?.(santaUninstallUrl(version, installedAt, language, now)));
+  } catch { /* uninstall URL is best-effort */ }
 }
 
 // When Santa was installed (kept for reference: a new install still gets every missed advent
@@ -60,8 +63,12 @@ function clearUninstallUrl() {
 // running) has no known date, so it is stamped 1 ("before this season") and gets the whole advent.
 function stampInstall(reason) {
   chrome.storage.local.get({ [SANTA_INSTALLED_KEY]: 0 }, (d) => {
-    if (chrome.runtime.lastError || Number(d?.[SANTA_INSTALLED_KEY])) return;
-    ignoreFailure(chrome.storage.local.set({ [SANTA_INSTALLED_KEY]: reason === "install" ? Date.now() : 1 }));
+    if (chrome.runtime.lastError) return;
+    const now = Date.now();
+    const saved = Number(d?.[SANTA_INSTALLED_KEY]);
+    const installedAt = saved || (reason === "install" ? now : 1);
+    if (!saved) ignoreFailure(chrome.storage.local.set({ [SANTA_INSTALLED_KEY]: installedAt }));
+    refreshUninstallUrl(installedAt, now);
   });
 }
 chrome.alarms?.onAlarm.addListener((alarm) => {

@@ -229,6 +229,30 @@ const SANTA_JINGLE_URL = "https://chromewebstore.google.com/detail/leebbhclncnnp
 const SANTA_JINGLE_DAYS = 3;
 const SANTA_BRAND_URL = "https://jem6.com/extensions/santa-pop-in";
 
+const SANTA_UNINSTALL_BASE = "https://jem6.com/uninstall";
+
+function santaInstallAgeBucket(installedAt, now) {
+  const stamp = Number(installedAt);
+  // 1 is the "installed before install dates were tracked" marker: treat as long-standing.
+  if (!Number.isFinite(stamp) || stamp <= 1) return "31d+";
+  const days = (Number(now) - stamp) / 864e5;
+  if (days <= 1) return "0-1d";
+  if (days <= 7) return "2-7d";
+  if (days <= 30) return "8-30d";
+  return "31d+";
+}
+
+function santaUninstallUrl(version, installedAt, language, now) {
+  const lang = String(language || "en").toLowerCase().replace(/[^a-z-]/g, "").slice(0, 12) || "en";
+  const q = [
+    ["ext", "santa-pop-in"],
+    ["v", String(version || "")],
+    ["d", santaInstallAgeBucket(installedAt, now)],
+    ["l", lang],
+  ].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+  return `${SANTA_UNINSTALL_BASE}?${q}`;
+}
+
 // ------------------------------------------------------------ advent calendar
 // One present a day from Dec 1 to Dec 24 (local time): 24 presents. Days 1-23 each hold an
 // ornament; Dec 24 holds the star, which only ever goes on top of the tree. Dec 25 brings no

@@ -1244,13 +1244,43 @@ test("popup.js accordion groups: toggle, aria state, and remembered open/closed 
   assert.ok(!popupSrc.includes('"Reset tree"'), "no stale Reset tree label in popup.js");
 });
 
-test("install, update and startup clear the legacy uninstall URL", () => {
+test("funnel: uninstall URL carries only anonymous params with correct age buckets", () => {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(read("settings.js"), ctx);
+  const now = Date.UTC(2026, 11, 10, 12, 0, 0);
+  const day = 864e5;
+  assert.equal(ctx.santaInstallAgeBucket(now, now), "0-1d");
+  assert.equal(ctx.santaInstallAgeBucket(now - 1 * day, now), "0-1d");
+  assert.equal(ctx.santaInstallAgeBucket(now - 2 * day, now), "2-7d");
+  assert.equal(ctx.santaInstallAgeBucket(now - 7 * day, now), "2-7d");
+  assert.equal(ctx.santaInstallAgeBucket(now - 8 * day, now), "8-30d");
+  assert.equal(ctx.santaInstallAgeBucket(now - 30 * day, now), "8-30d");
+  assert.equal(ctx.santaInstallAgeBucket(now - 31 * day, now), "31d+");
+  assert.equal(ctx.santaInstallAgeBucket(1, now), "31d+", "pre-tracking installs count as long-standing");
+  assert.equal(ctx.santaInstallAgeBucket(0, now), "31d+");
+  const url = new URL(ctx.santaUninstallUrl("1.7.0", now - 3 * day, "en-US", now));
+  assert.equal(url.origin + url.pathname, "https://jem6.com/uninstall");
+  assert.deepEqual([...url.searchParams.keys()].sort(), ["d", "ext", "l", "v"]);
+  assert.equal(url.searchParams.get("ext"), "santa-pop-in");
+  assert.equal(url.searchParams.get("v"), "1.7.0");
+  assert.equal(url.searchParams.get("d"), "2-7d");
+  assert.equal(url.searchParams.get("l"), "en-us");
+});
+
+test("install, update and startup register the survey with the original install timestamp", () => {
   const urls = [];
   let installed, startup;
+  let now = Date.UTC(2026, 11, 11);
+  const local = {};
+  const day = 864e5;
   const ctx = vm.createContext({
+    Date: class extends Date { static now() { return now; } },
     importScripts(file) { vm.runInContext(read(file), ctx); },
     chrome: {
+      i18n: { getUILanguage: () => "en-US" },
       runtime: {
+        getManifest: () => ({ version: "9.8.7" }),
         onInstalled: { addListener(fn) { installed = fn; } },
         onStartup: { addListener(fn) { startup = fn; } },
         onMessage: { addListener() {} },
@@ -1258,16 +1288,31 @@ test("install, update and startup clear the legacy uninstall URL", () => {
       },
       storage: {
         sync: { get() {} },
-        local: { get(defaults, reply) { reply(defaults); }, async set() {} },
+        local: {
+          get(defaults, reply) { reply({ ...defaults, ...local }); },
+          async set(values) { Object.assign(local, values); },
+        },
         onChanged: { addListener() {} },
       },
     },
   });
   vm.runInContext(read("background.js"), ctx);
   installed({ reason: "install" });
+  const installedAt = local.santaInstalledAt;
+  assert.equal(installedAt, now);
+  now += 3 * day;
   installed({ reason: "update" });
+  assert.equal(local.santaInstalledAt, installedAt);
+  now += 29 * day;
   startup();
-  assert.deepEqual(urls, ["", "", ""]);
+  assert.equal(local.santaInstalledAt, installedAt);
+  assert.deepEqual(urls.map(url => Object.fromEntries(new URL(url).searchParams)), [
+    { ext: "santa-pop-in", v: "9.8.7", d: "0-1d", l: "en-us" },
+    { ext: "santa-pop-in", v: "9.8.7", d: "2-7d", l: "en-us" },
+    { ext: "santa-pop-in", v: "9.8.7", d: "31d+", l: "en-us" },
+  ]);
+  ctx.chrome.runtime.setUninstallURL = () => Promise.reject(new Error("unavailable"));
+  assert.doesNotThrow(startup);
   assert.doesNotMatch(read("background.js"), /SANTA_WELCOME_URL|extensions\/santa-pop-in\/welcome/);
 });
 
