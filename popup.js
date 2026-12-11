@@ -25,7 +25,7 @@ const decorBoxes = [...document.querySelectorAll("[data-decor]")];
 const groupEls = [...document.querySelectorAll("[data-group]")];
 const groupState = {};
 function applyGroup(groupEl) {
-  const open = Boolean(groupState[groupEl.dataset.group]);
+  const open = oolean(groupState[groupEl.dataset.group]);
   groupEl.classList.toggle("open", open);
   const head = groupEl.querySelector(".group-head");
   if (head) head.setAttribute("aria-expanded", String(open));
