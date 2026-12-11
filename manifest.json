@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Santa Pop-In: Christmas Santa Animation",
   "description": "A tiny Santa animation for Chrome: advent calendar tree, daily gifts, falling snow, Christmas countdown. Free, no ads, no tracking.",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage",
@@ -60,6 +60,9 @@
         "images/sleigh.webp",
         "images/santa-team-sleigh-wave.webp",
         "images/santa-lounge-sleigh-wave.webp",
+        "images/santa-sleigh-gallop.webp",
+        "images/santa-sleigh-handstand-gallop.webp",
+        "images/santa-sleigh-elf-gallop.webp",
         "images/santa-blower.webp",
         "images/sleigh-lounge.webp",
         "images/sleigh-handstand.webp",

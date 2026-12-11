@@ -170,34 +170,10 @@ const CSS = `
   .rig-blower.waddle .leg-back  { animation: blowerBackToFront 0.58s linear infinite; }
   .rig-blower.waddle .leg-front { animation: blowerFrontToBack 0.58s linear infinite; }
 
-  /* Classic sleigh reindeer: the same gallop as the full team — extended
-     bound gathering into a tuck under the belly, front/hind pairs in
-     opposition. Clip geometry measured on the sleigh sprites (all four
-     flying poses share the deer's position): hind hip ~(73%, 64%),
-     shoulder ~(87%, 66%). The leg clips' top edges run below the rein
-     line so the reins stay in the static torso layer and never swing
-     with the legs; the torso's bottom edge overlaps the leg tops so the
-     hip/shoulder joints stay covered through the swing. */
-  .rig-sleigh .leg-back {
-    clip-path: polygon(61% 76%, 68% 70%, 75% 66%, 82.5% 64%, 82.5% 100%, 61% 100%);
-    transform-origin: 73% 64%;
+  @media (prefers-reduced-motion: no-preference) {
+    /* Match the continuous single-reindeer stride embedded in the artwork. */
+    .sleigh-gallop { animation: teamBob 0.56s ease-in-out infinite; }
   }
-  .rig-sleigh .leg-front {
-    clip-path: polygon(82.5% 66%, 90% 66%, 96% 68%, 100% 68%, 100% 100%, 82.5% 100%);
-    transform-origin: 87% 66%;
-  }
-  .rig-sleigh .torso {
-    clip-path: polygon(0% 0%, 100% 0%, 100% 66%, 96% 66%, 90% 65%, 82.5% 64%, 75% 66%, 68% 70%, 62% 78%, 62% 100%, 0% 100%);
-  }
-  .rig-sleigh-lounge .leg-back {
-    clip-path: polygon(63% 83%, 67% 79%, 69% 74%, 76% 71%, 82.5% 69%, 82.5% 100%, 63% 100%);
-  }
-  .rig-sleigh-lounge .torso {
-    clip-path: polygon(0% 0%, 100% 0%, 100% 66%, 96% 66%, 90% 65%, 82.5% 69%, 76% 73%, 69% 76%, 67% 81%, 63% 85%, 63% 100%, 0% 100%);
-  }
-  .rig-sleigh.gallop { animation: teamBob 0.46s ease-in-out infinite; }
-  .rig-sleigh.gallop .leg-back  { animation: teamGallopHind 0.46s ease-in-out infinite; }
-  .rig-sleigh.gallop .leg-front { animation: teamGallopFront 0.46s ease-in-out infinite; }
 
   /* Full reindeer team (Dec 18-24): each deer gallops from the sprite's
      extended suspension pose into a gathered tuck under the belly. The
@@ -247,8 +223,8 @@ const CSS = `
 
   .team-sleigh { position: relative; }
   .team-sleigh .rig { position: absolute; }
-  .sleigh-wave { display: block; }
-  .sleigh-wave img { width: 100%; height: auto; }
+  .sleigh-art { display: block; }
+  .sleigh-art img { width: 100%; height: auto; }
   .team-reins { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
   .team-reins path { fill: none; stroke: #794720; stroke-width: 0.32; stroke-linecap: round; }
 

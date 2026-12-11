@@ -238,7 +238,7 @@ test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
   assert.equal(ctx.santaDaysUntilChristmas(new Date(2026, 11, 26)), 364);
 });
 
-test("reindeer gallop: team legs run in sync, classic single deer shares the leg action", () => {
+test("reindeer gallop: team legs run in sync", () => {
   const stage = read("content/stage.js");
   const acts = read("content/acts.js");
 
@@ -254,20 +254,11 @@ test("reindeer gallop: team legs run in sync, classic single deer shares the leg
   assert.match(stage, /\.rig-deer\.gallop \.leg-front \{ animation: teamGallopFront 0\.46s/);
   assert.match(stage, /@keyframes teamGallopFront \{\s*0%, 100% \{ transform: rotate\(0deg\); \}\s*50%\s+\{ transform: translate\(-2%, -3%\) rotate\(34deg\); \}/, "front pair tucks back");
   assert.match(stage, /@keyframes teamGallopHind \{\s*0%, 100% \{ transform: rotate\(0deg\); \}\s*50%\s+\{ transform: translate\(2%, -2%\) rotate\(-32deg\); \}/, "hind pair swings forward, opposing the front");
-
-  // Same leg action for the classic single reindeer: rig-sleigh legs run
-  // the team keyframes on the team clock, and every flying pose is rigged
-  // (the role-swap pose keeps Santa's own stride legs instead).
-  assert.match(stage, /\.rig-sleigh\.gallop \.leg-back\s+\{ animation: teamGallopHind 0\.46s/);
-  assert.match(stage, /\.rig-sleigh\.gallop \.leg-front \{ animation: teamGallopFront 0\.46s/);
-  assert.ok(!stage.includes("gallopHind"), "retired classic-only gallop keyframes are gone");
-  assert.equal((acts.match(/rig: true/g) || []).length, 4, "all four flying sleigh poses are leg-rigged");
-  assert.match(acts, /createRiggedSprite\(url\(pose\.img\), width, "rig-sleigh", "gallop", actor\)/);
 });
 
 test("team sleigh draws one trace per row, with a lead connection for Rudolph", () => {
   const acts = read("content/acts.js");
-  const build = acts.slice(acts.indexOf("function addSleighWave"), acts.indexOf("// TODO: temporary preview drawer"));
+  const build = acts.slice(acts.indexOf("function addSleighAnimation"), acts.indexOf("// TODO: temporary preview drawer"));
   const makeNode = (tag, props, parent) => {
     const node = {
       tag, ...props, children: [], style: { cssText: props?.style || "" },
@@ -307,17 +298,25 @@ test("team sleigh draws one trace per row, with a lead connection for Rudolph", 
   }
 });
 
-test("both sleigh wave poses use packaged animated sprites", () => {
+test("each flying sleigh pose uses a packaged animation and keeps its original still artwork", () => {
+  const acts = read("content/acts.js");
+  const start = acts.indexOf("const SLEIGH_POSES =");
+  const poses = vm.runInNewContext(`${acts.slice(start, acts.indexOf("let lastPose", start))}\nSLEIGH_POSES`);
+  const flight = JSON.parse(JSON.stringify(poses.filter(pose => !pose.ground)));
+  assert.deepEqual(flight.map(({ img }) => img), [
+    "images/sleigh.webp", "images/sleigh-lounge.webp", "images/sleigh-handstand.webp", "images/sleigh-elf.webp",
+  ]);
+  assert.equal(poses.find(pose => pose.ground).img, "images/sleigh-swap.webp");
   const manifest = JSON.parse(read("manifest.json"));
   const resources = manifest.web_accessible_resources.flatMap(group => group.resources);
-  for (const variant of ["team", "lounge"]) {
-    const file = `images/santa-${variant}-sleigh-wave.webp`;
-    assert.ok(resources.includes(file));
-    const webp = fs.readFileSync(path.join(ROOT, file));
+  for (const { img, animation } of [...flight, { animation: "images/santa-team-sleigh-wave.webp" }]) {
+    if (img) assert.ok(resources.includes(img));
+    assert.ok(resources.includes(animation));
+    const webp = fs.readFileSync(path.join(ROOT, animation));
     assert.equal(webp.toString("ascii", 8, 16), "WEBPVP8X");
     assert.ok(webp[20] & 0x02);
   }
-  assert.match(read("content/acts.js"), /sleigh-lounge\.webp", rig: true, wave: "images\/santa-lounge-sleigh-wave\.webp"/);
+  assert.match(acts, /addSleighAnimation\(actor, url\(pose\.img\), pose\.animation, "sleigh-gallop"/);
 });
 
 test("sleigh trail emitter rides the runners", () => {
@@ -1065,6 +1064,7 @@ test("popup.html accordion groups: controls land in their groups, tree controls 
   assert.ok(decor.includes('id="lightStyle"') && decor.includes('id="lightMode"'), "light options in Decorations");
 
   const advanced = groupSlice("advanced");
+  assert.match(advanced, /^data-group="advanced" hidden>/, "Advanced starts hidden in the markup");
   assert.ok(advanced.includes('id="previewFingersBtn">Preview finger countdown<'), "finger countdown preview in Advanced");
   assert.ok(advanced.includes('id="fingersPreviewCount"'), "preview count select in Advanced");
   assert.ok(advanced.includes('id="previewTeamBtn">Preview full sleigh<'), "full sleigh preview in Advanced");
@@ -1081,6 +1081,35 @@ test("popup.html accordion groups: controls land in their groups, tree controls 
   assert.ok(!/class="group open"/.test(html), "no group starts open — all groups collapsed by default");
   assert.equal((html.match(/aria-expanded="false"/g) || []).length, 5, "every group head starts collapsed");
   assert.match(read("popup.js"), /const groupState = \{\};/, "popup default state opens no group");
+});
+
+test("Advanced stays hidden until getSelf confirms a development install", async () => {
+  const popup = read("popup.js");
+  const start = popup.indexOf("async function showDevelopmentControls()");
+  const source = popup.slice(start, popup.indexOf("void showDevelopmentControls();", start));
+  const advanced = { hidden: true };
+  const controller = (management) => vm.runInNewContext(`${source}\nshowDevelopmentControls()`, {
+    $: () => advanced, chrome: { management },
+  });
+  let resolve;
+  const pending = controller({ getSelf: () => new Promise((done) => { resolve = done; }) });
+  assert.equal(advanced.hidden, true, "the panel stays hidden while detection is pending");
+  resolve({ installType: "development" });
+  await pending;
+  assert.equal(advanced.hidden, false);
+
+  for (const installType of ["normal", "admin", "sideload", "other", "unknown", undefined]) {
+    advanced.hidden = true;
+    await controller({ getSelf: async () => ({ installType }) });
+    assert.equal(advanced.hidden, true, `hidden for ${String(installType)}`);
+  }
+  await controller({ getSelf: async () => { throw new Error("API unavailable"); } });
+  assert.equal(advanced.hidden, true);
+  await controller(undefined);
+  assert.equal(advanced.hidden, true);
+  const manifest = JSON.parse(read("manifest.json"));
+  assert.ok(!manifest.permissions.includes("management"));
+  assert.ok(!manifest.optional_permissions?.includes("management"));
 });
 
 test("popup.js accordion groups: toggle, aria state, and remembered open/closed state", async () => {

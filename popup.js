@@ -571,6 +571,18 @@ document.querySelectorAll("[data-try]").forEach((btn) =>
 );
 
 // TODO: temporary preview drawer — remove after Dec 24 season.
+async function showDevelopmentControls() {
+  const advanced = $('[data-group="advanced"]');
+  if (!advanced) return;
+  try {
+    const info = await chrome.management?.getSelf?.();
+    advanced.hidden = info?.installType !== "development";
+  } catch {
+    // The panel starts hidden and stays hidden when install detection fails.
+  }
+}
+void showDevelopmentControls();
+
 // Advanced early previews: date-gated features on demand, preview only
 // (no day stamps, no season changes).
 async function sendPreview(payload) {

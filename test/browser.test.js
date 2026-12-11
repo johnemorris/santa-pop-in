@@ -488,6 +488,11 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
         observed.add(src);
         await page.waitForTimeout(120);
         assert.ok(await world("[...root.querySelectorAll('img')].every(i=>i.complete && i.naturalWidth>0)"));
+        const animation = await world("SLEIGH_POSES[lastPose].animation || null");
+        if (animation) {
+          const active = await page.locator(".sleigh-gallop img").evaluate(async (img) => { await img.decode(); return img.currentSrc; });
+          assert.equal(new URL(active).pathname, `/${animation}`);
+        }
       }
       assert.equal(observed.size, 5);
       assert.equal(await world("Array.from({length:30},()=>pickSleighPose().img).every((p,i,a)=>!i||p!==a[i-1])"), true);
@@ -501,6 +506,55 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
         assert.match(await team.locator(".sleigh-wave img").evaluate(async (img) => { await img.decode(); return img.currentSrc; }), /santa-team-sleigh-wave\.webp$/);
       }
       await clean();
+    });
+
+    await check("Advanced is visible only for unpacked installs and starts hidden", async () => {
+      const popupUrl = `chrome-extension://${extensionId}/popup.html`;
+      const developer = await context.newPage();
+      developer.setDefaultTimeout(5000);
+      await developer.goto(popupUrl);
+      assert.deepEqual(await developer.evaluate(async () => ({
+        installType: (await chrome.management.getSelf()).installType,
+        usesManagementPermission: chrome.runtime.getManifest().permissions.includes("management"),
+      })), { installType: "development", usesManagementPermission: false });
+      const devGroup = developer.locator('[data-group="advanced"]');
+      const devHead = devGroup.locator(".group-head");
+      if (await devHead.getAttribute("aria-expanded") !== "true") await devHead.click();
+      await devGroup.getByText("Early previews", { exact: true }).waitFor();
+      await devGroup.locator("#fingersPreviewCount").waitFor();
+      for (const [id, label] of [
+        ["previewFingersBtn", "Preview finger countdown"],
+        ["previewTeamBtn", "Preview full sleigh"],
+        ["previewRudolphBtn", "Preview Rudolph (Dec 24)"],
+      ]) {
+        const button = devGroup.locator(`#${id}`);
+        await button.waitFor();
+        assert.equal(await button.textContent(), label);
+      }
+      await developer.close();
+
+      for (const outcome of ["normal", "unknown", "failure"]) {
+        const popup = await context.newPage();
+        popup.setDefaultTimeout(5000);
+        await popup.addInitScript((result) => {
+          chrome.management.getSelf = () => new Promise((resolve, reject) => {
+            window.completeInstallDetection = () => {
+              if (result === "failure") reject(new Error("Injected getSelf failure"));
+              else resolve({ installType: result });
+            };
+          });
+        }, outcome);
+        await popup.goto(popupUrl);
+        const advanced = popup.locator('[data-group="advanced"]');
+        const layout = () => advanced.evaluate((group) => ({ hidden: group.hidden, height: group.offsetHeight }));
+        assert.deepEqual(await layout(), { hidden: true, height: 0 }, `${outcome}: pending detection`);
+        await popup.evaluate(() => window.completeInstallDetection());
+        assert.deepEqual(await layout(), { hidden: true, height: 0 }, `${outcome}: completed detection`);
+        const actsHead = popup.locator('[data-group="acts"] .group-head');
+        if (await actsHead.getAttribute("aria-expanded") !== "true") await actsHead.click();
+        await popup.locator('[data-try="walk"]').waitFor();
+        await popup.close();
+      }
     });
 
     async function clock(at) {
@@ -1441,13 +1495,25 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       };
       context.on("request", trackRequest);
       try {
-        await settings({ santaConstantSnow: true, santaActs: {
-          advent: false, peek: false, walk: true, sleigh: false, cloud: false, sign: false, drop: false,
-        } });
+        const schedule = async (act) => {
+          await settings({ santaActs: {
+            advent: false, peek: false, walk: false, sleigh: false, cloud: false, sign: false, drop: false, [act]: true,
+          } });
+          await worker.evaluate(() => chrome.storage.session.set({ santaLastShown: 0, santaAppearanceClock: { freq: 3, due: Date.now() + 350 } }));
+          await world("new Promise(resolve=>chrome.runtime.sendMessage({type:'santa-lifecycle'},resolve))");
+        };
+        await settings({ santaConstantSnow: true });
         await page.locator(".snowctl-icon").waitFor();
-        await worker.evaluate(() => chrome.storage.session.set({ santaLastShown: 0, santaAppearanceClock: { freq: 3, due: Date.now() + 350 } }));
-        await world("new Promise(resolve=>chrome.runtime.sendMessage({type:'santa-lifecycle'},resolve))");
+        await schedule("walk");
         await page.locator(".rig-walk").waitFor();
+        await clean();
+        await clock(new Date(2026, 11, 24, 12).getTime());
+        await schedule("sleigh");
+        await page.locator(".team-sleigh .rudolph-glow").waitFor({ state: "attached" });
+        await clean();
+        await worker.evaluate(() => chrome.storage.local.set({ santaFingers: null }));
+        await schedule("peek");
+        await page.locator(".actor.fingers").waitFor({ state: "attached" });
         assert.deepEqual(external, []);
       } finally {
         context.off("request", trackRequest);

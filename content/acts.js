@@ -89,17 +89,15 @@ function sparkle(x, y, golden = false) {
 
 // Santa doesn't always ride the same way: the classic, a lounge with a wave,
 // a handstand, a role swap, or an elf riding along. Never the same twice running.
-// Every flying pose is rigged: the single reindeer gallops with the same
-// leg action as the full team (front/hind clip pairs swinging in
-// opposition). All four flying sprites share the deer's position, so one
-// rig class (rig-sleigh) serves them all.
+// The four flying poses each carry a continuous gallop. The lounge art
+// includes Santa's wave over two strides.
 const SLEIGH_POSES = [
-  { img: "images/sleigh.webp", rig: true },
-  { img: "images/sleigh-lounge.webp", rig: true, wave: "images/santa-lounge-sleigh-wave.webp" }, // raised hand waves as he flies by
-  { img: "images/sleigh-handstand.webp", rig: true, canes: 7, pocket: [0.2, 0.34, 0.36] }, // upside down: candy canes fall out of his pockets
+  { img: "images/sleigh.webp", animation: "images/santa-sleigh-gallop.webp" },
+  { img: "images/sleigh-lounge.webp", animation: "images/santa-lounge-sleigh-wave.webp" },
+  { img: "images/sleigh-handstand.webp", animation: "images/santa-sleigh-handstand-gallop.webp", canes: 7, pocket: [0.2, 0.34, 0.36] },
   // Role swap: Santa runs on foot pulling the sled (rigged legs swing from the hips), so it never takes off.
   { img: "images/sleigh-swap.webp", legs: { img: "images/santa-leg.webp", hips: [0.783, 0.828], top: 0.69, w: 0.068 }, ground: true },
-  { img: "images/sleigh-elf.webp", rig: true },
+  { img: "images/sleigh-elf.webp", animation: "images/santa-sleigh-elf-gallop.webp" },
 ];
 let lastPose = -1;
 function pickSleighPose() {
@@ -110,24 +108,24 @@ function pickSleighPose() {
   return SLEIGH_POSES[i];
 }
 
-// The wave frames contain the whole sleigh pose. The same still sprite
-// provides the fallback and the reduced-motion pose.
-function addSleighWave(parent, stillSrc, wavePath, className, style = "") {
-  const picture = el("picture", { className: `sleigh-wave ${className}`, style }, parent);
+// Each frame contains the complete pose. The original art is the still fallback.
+function addSleighAnimation(parent, stillSrc, animationPath, className, style) {
+  const picture = el("picture", { className: `sleigh-art ${className}`, style }, parent);
   const source = el("source", {
     media: "(prefers-reduced-motion: no-preference)",
-    srcset: url(wavePath),
+    srcset: url(animationPath),
   }, picture);
   const image = el("img", { src: stillSrc, alt: "" }, picture);
   image.addEventListener("error", () => source.remove(), { once: true });
+  return picture;
 }
 
 // The full reindeer team, Dec 18–24: four pairs in harness, with Rudolph
-// leading on Dec 24. The classic single-reindeer poses keep their own rigs.
+// leading on Dec 24.
 function buildTeamSleigh(actor, variant, width) {
   const body = el("div", { className: "team-sleigh", style: `width:${width}px;aspect-ratio:100/40;` }, actor);
-  addSleighWave(body, SANTA_TEAM_SLEIGH, "images/santa-team-sleigh-wave.webp",
-    "rig", "left:0%;bottom:0%;width:40%;z-index:1;");
+  addSleighAnimation(body, SANTA_TEAM_SLEIGH, "images/santa-team-sleigh-wave.webp",
+    "rig sleigh-wave", "left:0%;bottom:0%;width:40%;z-index:1;");
   const rudolph = variant === "rudolph";
   const spacing = rudolph ? 14.5 : 16;
   const rearLeft = rudolph ? 24 : 26;
@@ -220,17 +218,10 @@ async function actSleigh(signal) {
   const actor = el("div", { className: "actor", style: `bottom:${bottomOff}px;` });
   const body = teamFlight
     ? buildTeamSleigh(actor, team, width)
-    : pose.rig
-      ? createRiggedSprite(url(pose.img), width, "rig-sleigh", "gallop", actor)
+    : pose.animation
+      ? addSleighAnimation(actor, url(pose.img), pose.animation, "sleigh-gallop", `width:${width}px;`)
       : el("div", { className: "rig gallop", style: `width:${width}px;` }, actor);
-  if (!teamFlight && !pose.rig) el("img", { src: url(pose.img), alt: "", style: "width:100%;height:auto;" }, body);
-  if (pose.wave) {
-    const torso = body.querySelector(".torso");
-    // The lounge artwork places its traces just above the hind legs.
-    body.classList.add("rig-sleigh-lounge");
-    addSleighWave(body, torso.src, pose.wave, "rig-part torso");
-    torso.remove();
-  }
+  if (pose.ground) el("img", { src: url(pose.img), alt: "", style: "width:100%;height:auto;" }, body);
   if (pose.legs) {
     // Two legs behind the coat, swinging front-to-back in opposite phase: a real running stride.
     const L = pose.legs;
