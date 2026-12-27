@@ -54,6 +54,29 @@ const CSS = `
     0%, 100% { transform: rotate(-1.6deg); }
     50%      { transform: rotate(1.6deg); }
   }
+  .seasonal-santa svg { overflow: visible; }
+  .seasonal-santa svg .rig-part { transform-box: view-box; }
+  .seasonal-held-sign { position: absolute; left: 78%; top: 9%; width: 65%;
+                        transform-origin: 25% 100%; }
+  .seasonal-held-sign svg { width: 100%; height: auto; }
+  .waddle .seasonal-free-arm, .waddle .seasonal-cocoa-arm, .waddle .seasonal-suitcase {
+    animation: seasonalArm .72s ease-in-out infinite alternate;
+  }
+  .seasonal-free-arm, .seasonal-cocoa-arm { transform-origin: 197px 134px; }
+  .seasonal-suitcase { transform-origin: 105px 176px; }
+  .waddle .seasonal-cocoa-arm { animation-name: seasonalCarry; }
+  @keyframes seasonalArm { from { transform: rotate(-8deg); } to { transform: rotate(8deg); } }
+  @keyframes seasonalCarry { from { transform: rotate(-3deg); } to { transform: rotate(5deg); } }
+  .seasonal-steam { animation: cocoaSteam 2s ease-out infinite; }
+  .seasonal-steam + .seasonal-steam { animation-delay: -1s; }
+  @keyframes cocoaSteam {
+    0% { opacity: 0; transform: translateY(4px); }
+    35% { opacity: .72; }
+    100% { opacity: 0; transform: translate(4px, -13px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .seasonal-santa .sign-rock, .seasonal-steam { animation: none; }
+  }
   .shadow { position: absolute; left: 12%; right: 12%; bottom: -5px; height: 10px;
             border-radius: 50%; background: radial-gradient(closest-side, rgba(20,30,50,.28), transparent);
             pointer-events: none; }

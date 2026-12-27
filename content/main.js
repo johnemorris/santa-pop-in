@@ -391,9 +391,16 @@ function summonAct(msg, reply) {
   else if (msg.act === "cane") { ensureStage(); dropCane(rand(window.innerWidth * .25, window.innerWidth * .75), rand(60,140)); }
   else if (msg.act === "advent" && advent()) { advent().summon(); run("advent"); }
   else if (msg.act === "fingers") { fingersPreview = santaFingerPreviewCount(msg.count); run("fingers"); }
-  // TODO: temporary preview drawer — remove after Dec 24 season.
   else if (msg.act === "sleigh-team") { sleighTeamPreview = "team"; run("sleigh"); }
   else if (msg.act === "sleigh-rudolph") { sleighTeamPreview = "rudolph"; run("sleigh"); }
+  else if (msg.act === "advent-preview" || msg.act === "christmas-wave") {
+    const now = new Date();
+    const inSeason = msg.act === "advent-preview" ? Boolean(santaAdventDay(now)) : santaAdventChristmas(now);
+    if (!santaSeasonAvailable(settings, inSeason)) {
+      return reply({ ok: false, message: "Turn on Override seasonal restrictions to try this outside its dates." });
+    }
+    run(msg.act);
+  }
   else if (msg.act === "dismantle" && advent()) {
     if (msg.preview) { if (advent().summonDismantle()) run("advent"); reply({ ok: true }); return; }
     advent().dismantleNow().then((r) => {

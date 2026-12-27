@@ -1,6 +1,20 @@
+// Preview IDs also name the activity preferences, except for variations of an activity.
+const SANTA_SEASONAL_ACTS = {
+  cocoa: "Hot Cocoa Santa",
+  golf: "Golfing Santa",
+  vacation: "Vacation Santa",
+  casual: "Casual Santa",
+  humor: "Humorous signs",
+  farewell: "Santa farewell",
+  grazing: "Grazing reindeer",
+  newYear: "New Year's Santa",
+  partyDeer: "Party-hat reindeer",
+};
+
 // Shared defaults for the popup, content script, and background worker.
 const SANTA_DEFAULTS = {
   santaEnabled: true,
+  santaSeasonalOverride: false,
   santaFreq: 3,
   santaSize: 2, // 1 = Small, 2 = Normal, 3 = Large
   santaSound: false,
@@ -25,6 +39,8 @@ const SANTA_DEFAULTS = {
     cardSnow: true,
     elves: true,
     advent: true, // Advent calendar: a present a day, Dec 1–24
+    newYearConfetti: true,
+    ...Object.fromEntries(Object.keys(SANTA_SEASONAL_ACTS).map((id) => [id, true])),
     // No fingers toggle: the Dec 15–24 finger countdown is part of the
     // side-peek act and rides on the peek toggle.
   },
@@ -149,7 +165,7 @@ function mergeSantaSettings(data = {}) {
   // The finger countdown lost its own toggle (it rides on peek now); drop
   // the stale key so old saves never resurrect it.
   delete merged.santaActs.fingers;
-  for (const key of ["santaEnabled", "santaSound", "santaConstantSnow"]) {
+  for (const key of ["santaEnabled", "santaSound", "santaConstantSnow", "santaSeasonalOverride"]) {
     if (typeof merged[key] !== "boolean") merged[key] = SANTA_DEFAULTS[key];
   }
   merged.santaSnowLevel = santaSnowClamp01(merged.santaSnowLevel, SANTA_DEFAULTS.santaSnowLevel);
@@ -198,7 +214,12 @@ function santaSleighTeam(now = new Date()) {
   return "normal";
 }
 
-// TODO: temporary preview drawer — remove after Dec 24 season.
+// Shared date gate for seasonal access. Manual previews can choose to skip
+// this gate. Automatic callers must also check ownership and page safety.
+function santaSeasonAvailable(settings, inSeason) {
+  return inSeason || settings.santaSeasonalOverride;
+}
+
 // Preview count for the Advanced drawer's finger-countdown preview: the
 // requested count clamped to 1..10, or today's real count (10 outside the
 // Dec 15-24 window) when no valid count was requested. Preview only —

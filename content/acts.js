@@ -178,7 +178,6 @@ function buildTeamSleigh(actor, variant, width) {
   return body;
 }
 
-// TODO: temporary preview drawer — remove after Dec 24 season.
 // One-shot team override set by the Advanced preview buttons; consumed by
 // the next sleigh flight and never persisted.
 let sleighTeamPreview = null;
