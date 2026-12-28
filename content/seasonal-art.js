@@ -40,8 +40,6 @@ function seasonalPartyHat(id, [x, y, angle, scaleX, scaleY]) {
 const SEASONAL_HANDS = {
   handle: { x: 0, angle: 17 },
   pole: { x: 0, angle: 0 },
-  // Follow the extended cuff while keeping the thumb above the fingers on the pole.
-  farewellPole: { x: 0, angle: -27 },
   book: { x: 3, angle: -12 },
 };
 
@@ -70,7 +68,7 @@ const SEASONAL_ARM_POSES = {
   book: { hand: "book", angle: -6, motion: "holding" },
   groceries: { hand: "handle", angle: 39, motion: "holding" },
   trash: { hand: "handle", angle: 39, motion: "holding" },
-  farewell: { wave: true, signGrip: "farewellPole" },
+  farewell: { wave: true, poleArm: true },
 };
 
 // The shirt clip excludes upper garments from the moving legs. At full
@@ -164,9 +162,19 @@ function seasonalSantaArt(outfit, prop, lines) {
       lines ? "" : pose.motion ?? "", sleeveAndWrist("near", nearShoulder, nearWrist,
         (lines ? "" : accessory) + hand(lines ? "relaxed" : pose.hand ?? "relaxed", wardrobe && !pose.hand ? -8 : 0)));
   const signAngle = wardrobe ? -48 : -64;
-  const far = lines
+  // The sleigh art's harness covers the shoulder. Use the delivery coat's
+  // far upper sleeve there, with the sleigh plate intact from cuff to fist.
+  const far = pose.poleArm
+    ? `<g class="seasonal-arm far sign-hold">
+      <g transform="translate(210.13 122.42)">${accessory}</g>
+      <g transform="translate(6 2) rotate(-34 173 121)">${part("carry", "poleUpperSleeve")}</g>
+      <g transform="translate(222.13 130) scale(1.1) translate(-582 -137)">
+        ${part("sleighSwap", "poleArm")}
+      </g>
+    </g>`
+    : lines
     ? arm("far", farShoulder, signAngle, "sign-hold", sleeveAndWrist("far", farShoulder, farWrist,
-      accessory + hand(pose.signGrip ?? "pole"), ` rotate(${-signAngle})`))
+      accessory + hand("pole"), ` rotate(${-signAngle})`))
     : arm("far", farShoulder, wardrobe ? -19 : 23, "", sleeveAndWrist("far", farShoulder, farWrist,
       hand("relaxed", wardrobe ? 4 : 12, true)));
   // The tuxedo's far shoulder is hidden by the lapel. Bend at the painted
@@ -189,6 +197,11 @@ function seasonalSantaArt(outfit, prop, lines) {
       <image id="${id}coat" href="${SANTA_FAREWELL_COAT}" width="260" height="305"/>
       <image id="${id}walk" href="${url("images/santa-walk.webp")}" width="260" height="305"/>
       <image id="${id}wave" href="${url("images/santa-fingers-5-wave.webp")}" width="260" height="305" preserveAspectRatio="none"/>
+      ${pose.poleArm ? `
+        <image id="${id}sleighSwap" href="${url("images/sleigh-swap.webp")}" width="600" height="275"/>
+        ${clip("poleUpperSleeve", "M166 105Q192 110 201 139L201 145Q190 136 178 152L169 146Z")}
+        ${clip("poleArm", "M557 137Q558 132 566 129L566 118H600V157L579 168Q568 166 562 156Q556 148 557 137Z")}
+      ` : ""}
       ${wardrobe ? `
         <image id="${id}wardrobe" href="${url(`images/santa-${outfit}.webp`)}" width="260" height="305"/>
         ${clip("torso", wardrobe.pelvis + (outfit === "party"
@@ -224,7 +237,7 @@ function seasonalSantaArt(outfit, prop, lines) {
       ${leg("leg-back", "backLeg", 0)}
       ${leg("leg-front", "frontLeg", 1)}
       ${partySign ? partyArm(`<g clip-path="url(#${id}upperSleeve)">${partySleeve}</g>
-        ${partyForearm(`<g clip-path="url(#${id}foreSleeve)">${partySleeve}</g>`)}`) : lines ? "" : far}
+        ${partyForearm(`<g clip-path="url(#${id}foreSleeve)">${partySleeve}</g>`)}`) : !lines || pose.poleArm ? far : ""}
       ${part(bodyPlate, "torso")}
       ${outfit === "party" ? seasonalPartyHat(id, [116, 41, -18, 1.07, .79]) : ""}
       ${prop === "golf" ? `<path d="M61 106Q72 81 87 87Q100 94 104 116Q109 143 74 174"
@@ -233,7 +246,7 @@ function seasonalSantaArt(outfit, prop, lines) {
           stroke="#b8af86" stroke-width="1.25" fill="none"/>` : ""}
       ${near}
       ${partySign ? partyArm(partyForearm(`<g transform="translate(12 68) rotate(50)">
-        ${accessory}${hand("pole")}</g>`)) : lines ? far : ""}
+        ${accessory}${hand("pole")}</g>`)) : lines && !pose.poleArm ? far : ""}
     </g>
   </svg>`;
 }
