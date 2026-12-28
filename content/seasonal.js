@@ -117,8 +117,8 @@ function mountRollingAccessory(actor, wrist, { artwork, contact, hitch, grip }) 
 const SEASONAL_TRAILS = {
   steam: { interval: 85, limit: 18, burst: 1, life: [660, 1260], size: [7, 12],
     speed: [5, 19], rise: [19, 32], gravity: -4, expansion: 2.5, opacity: .80 },
-  snow: { interval: 31, limit: 64, burst: 3, life: [300, 775], size: [2, 8],
-    speed: [52, 165], rise: [34, 125], gravity: 140, expansion: 1.7, opacity: .93 },
+  snow: { interval: 26, limit: 96, burst: 4, life: [590, 980], size: [3, 10],
+    speed: [95, 210], rise: [112, 205], gravity: 365, expansion: 1.45, opacity: .96 },
 };
 
 // The emitter inherits the moving sprite's position and facing; each
@@ -135,18 +135,22 @@ function mountSeasonalTrail(actor, source, kind) {
         && matrix.e > -16 && matrix.e < window.innerWidth + 16) {
       emittedAt = now;
       const scale = sizeScale();
+      const spray = kind === "snow";
       for (let i = 0; i < config.burst && particles.length < config.limit; i++) {
+        // Packed clumps peel off the track below the longer, finer arc.
+        const clump = spray && i < 2;
         particles.push({
-          node: el("i", {}, trail), born: now, life: rand(...config.life),
+          node: el("i", {}, trail), born: now, life: clump ? rand(235, 435) : rand(...config.life),
           x: matrix.e + rand(-3, 3) * scale, y: matrix.f + rand(-2, 2) * scale,
-          vx: -Math.sign(matrix.a) * rand(...config.speed) * scale,
-          vy: -rand(...config.rise) * scale,
-          size: rand(...config.size) * scale,
+          vx: -Math.sign(matrix.a) * (clump ? rand(48, 112) : rand(...config.speed)) * scale,
+          vy: -(clump ? rand(52, 110) : rand(...config.rise)) * scale,
+          size: (clump ? rand(7, 13) : rand(...config.size)) * scale,
+          gravity: config.gravity * (spray ? scale : 1),
         });
       }
     }
     for (let i = particles.length - 1; i >= 0; i--) {
-      const { node, born, life, x, y, vx, vy, size } = particles[i];
+      const { node, born, life, x, y, vx, vy, size, gravity } = particles[i];
       const age = now - born;
       if (age >= life) {
         node.remove();
@@ -156,11 +160,12 @@ function mountSeasonalTrail(actor, source, kind) {
       const sec = age / 1000;
       const progress = age / life;
       const left = x + vx * sec + Math.sin(sec * 9 + born * .01) * sec * 4;
-      const top = y + vy * sec + config.gravity * sec * sec * .5;
+      const top = y + vy * sec + gravity * sec * sec * .5;
       const width = size * seasonalMix(1, config.expansion, progress);
       const radius = width / 2;
       const bounds = { left: left - radius, top: top - radius, right: left + radius, bottom: top + radius };
-      const opacity = config.opacity * Math.min(1, progress * 8 + .22) * (1 - progress) ** 1.35;
+      const birth = kind === "snow" ? 1 : Math.min(1, progress * 8 + .22);
+      const opacity = config.opacity * birth * (1 - progress) ** 1.35;
       node.style.cssText = `width:${width}px;height:${width}px;transform:translate(${bounds.left}px,${bounds.top}px);
         opacity:${focused && santaRectsIntersect(focused, bounds) ? 0 : opacity};`;
     }
@@ -195,6 +200,7 @@ async function actSnowmobile(actSignal) {
     const { trip } = crossScreen(actor, ltr, width, { speed, overrun: width * .45 });
     stopTrail = mountSeasonalTrail(actor, body.querySelector(".snow-track-source"), "snow");
     await played(trip, dismissal.signal);
+    await sleep(SEASONAL_TRAILS.snow.life[1], dismissal.signal);
   } finally {
     stopTrail?.();
     await dismissal.finish();
@@ -233,6 +239,11 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } 
       return;
     }
     body.classList.add("waddle");
+    if (prop === "sign" && outfit === "traditional") {
+      // The prop is wider than the rig, and faces right to keep the type readable.
+      await played(travelActor(actor, -width * 1.58 - 12, W + 16, true, speed).trip, signal);
+      return;
+    }
     if (!lines) {
       const ltr = prop === "book" || prop === "cooler" || Math.random() < .5;
       const tail = rolling || prop === "cocoa" ? width * .35 : 0;
@@ -284,7 +295,9 @@ function buildGrazingDeer(width, bottom, lane, { rudolph, partyHat }) {
     head: actor.querySelector(".seasonal-deer-head"),
     jaw: actor.querySelector(".seasonal-deer-jaw"),
     neck: actor.querySelector(".seasonal-deer-neck"),
-    throat: actor.querySelector(".seasonal-deer-throat"),
+    neckLight: actor.querySelector(".seasonal-deer-neck-light"),
+    neckDepth: actor.querySelector(".seasonal-deer-neck-depth"),
+    neckFur: actor.querySelector(".seasonal-deer-neck-fur"),
     tail: actor.querySelector(".seasonal-deer-tail"),
     ear: actor.querySelector(".seasonal-deer-ear"),
     legs: [...actor.querySelectorAll(".seasonal-deer-leg")].map((node) => ({
@@ -297,31 +310,73 @@ function buildGrazingDeer(width, bottom, lane, { rudolph, partyHat }) {
   };
 }
 
+// Sweep a taper along a curved spine. Its ends sit inside the painted
+// shoulder and skull, and its lighting follows the bend across the fur.
+function poseDeerNeck(deer, shoulder, head, shoulderAngle, headAngle) {
+  const reach = Math.hypot(head.x - shoulder.x, head.y - shoulder.y);
+  const along = (point, angle, distance) => ({
+    x: point.x + Math.cos(angle) * distance,
+    y: point.y + Math.sin(angle) * distance,
+  });
+  const a = along(shoulder, shoulderAngle, reach * .46);
+  const b = along(head, headAngle, -reach * .34);
+  const left = [];
+  const right = [];
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8;
+    const u = 1 - t;
+    const point = {
+      x: u ** 3 * shoulder.x + 3 * u * u * t * a.x + 3 * u * t * t * b.x + t ** 3 * head.x,
+      y: u ** 3 * shoulder.y + 3 * u * u * t * a.y + 3 * u * t * t * b.y + t ** 3 * head.y,
+    };
+    const dx = u * u * (a.x - shoulder.x) + 2 * u * t * (b.x - a.x) + t * t * (head.x - b.x);
+    const dy = u * u * (a.y - shoulder.y) + 2 * u * t * (b.y - a.y) + t * t * (head.y - b.y);
+    const normal = Math.atan2(dy, dx) + Math.PI / 2;
+    const radius = seasonalMix(20, 11, seasonalEase(t));
+    left.push(along(point, normal, -radius));
+    right.push(along(point, normal, radius));
+  }
+  const xy = ({ x, y }) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+  const edge = (points) => points.slice(1, -1).map((point, i) => {
+    const next = points[i + 2];
+    return `Q${xy(point)} ${xy({ x: (point.x + next.x) / 2, y: (point.y + next.y) / 2 })}`;
+  }).join("") + `L${xy(points.at(-1))}`;
+  deer.neck.setAttribute("d", `M${xy(left[0])}${edge(left)}L${xy(right.at(-1))}${edge(right.toReversed())}Z`);
+  const shade = (gradient, from, to) => {
+    gradient.setAttribute("x1", from.x);
+    gradient.setAttribute("y1", from.y);
+    gradient.setAttribute("x2", to.x);
+    gradient.setAttribute("y2", to.y);
+  };
+  shade(deer.neckLight, left[4], right[4]);
+  shade(deer.neckDepth, shoulder, head);
+  const heading = Math.atan2(head.y - shoulder.y, head.x - shoulder.x) * 180 / Math.PI;
+  deer.neckFur.setAttribute("transform",
+    `translate(${(left[4].x + right[4].x) / 2} ${(left[4].y + right[4].y) / 2}) rotate(${heading})`);
+}
+
 function poseGrazingDeer(deer, time, phase, stride, grazing, looking, running, startle) {
   const wave = Math.PI * 2;
   const pitch = Math.sin(phase * wave) * 6 * running;
   const bob = seasonalMix(Math.sin(phase * wave * 2) * 2, -Math.cos((phase - .53) * wave) * 7, running) * stride - startle * 4;
   deer.body.setAttribute("transform", `translate(0 ${bob}) rotate(${pitch} 111 166)`);
   const nibble = Math.sin(time * deer.chew) * grazing;
-  const headX = 160 + grazing * 44 + nibble * .8 - looking * 3;
-  const headY = 115 + grazing * 106 + bob * (1 - .72 * grazing) + nibble - startle * 13;
-  const tilt = grazing * 63 + looking * 12 + bob * .9 - startle * 10;
+  const bodyAngle = pitch * Math.PI / 180;
+  const shoulder = {
+    x: 149 + 8 * bodyAngle,
+    y: 158 + bob + 42 * bodyAngle,
+  };
+  const headX = shoulder.x + 16 + 28 * grazing + 10 * Math.sin(Math.PI * grazing) + nibble * .8 - looking * 3;
+  const headY = 111 + 104 * grazing + bob + nibble - startle * 11 - looking * 3;
+  const tilt = grazing * 74 + looking * 12 + bob * .9 - startle * 10;
   deer.head.setAttribute("transform", `translate(${headX} ${headY}) rotate(${tilt}) translate(-160 -115)`);
   deer.jaw.style.transform = `rotate(${grazing * (2 + 1.8 * Math.sin(time * deer.chew))}deg)`;
 
-  // Attach both edges of the neck inside the painted skull. The same
-  // transform drives the ears, nose, jaw and these two neck anchors.
+  // Use the same skull transform as the head art for the nape anchor.
   const radians = tilt * Math.PI / 180;
-  const cos = Math.cos(radians);
-  const sin = Math.sin(radians);
-  const joint = (x, y) => `${headX + x * cos - y * sin} ${headY + x * sin + y * cos}`;
-  deer.neck.setAttribute("d", `M127 ${147 + bob}
-    C${131 + 38 * grazing} ${135 + 10 * grazing} ${140 + 52 * grazing} ${124 + 45 * grazing} ${joint(-15, -8)}
-    Q${joint(0, -12)} ${joint(15, -7)}
-    C${182 + 9 * grazing} ${133 + 88 * grazing} ${170 + 17 * grazing} ${156 + 40 * grazing} 166 ${178 + bob + pitch * .6}
-    Q153 ${189 + bob} 138 ${171 + bob}Z`);
-  deer.throat.setAttribute("d", `M${joint(12, -1)}
-    Q${182 + 6 * grazing} ${141 + 60 * grazing} 166 ${173 + bob}`);
+  const head = { x: headX + 4 * Math.sin(radians), y: headY - 4 * Math.cos(radians) };
+  poseDeerNeck(deer, shoulder, head, seasonalMix(-1.1, .66, grazing) + bodyAngle,
+    radians - Math.PI / 2);
   const flick = (Math.max(0, Math.sin(time * deer.earRate)) ** 12) * Math.sin(time * 27);
   deer.ear.style.transform = `rotate(${flick * 15 + looking * 5}deg)`;
   const tailFlick = (Math.max(0, Math.sin(time * deer.tailRate + 1.6)) ** 16) * Math.sin(time * 23);
@@ -362,6 +417,7 @@ async function actGrazing(signal, { count = 1, partyHat = false, rudolph = false
   const laneDepth = baseWidth * .24;
   const laneOffsets = count === 1 ? [0] : [-.64, .45, .11];
   const bottom = 5 + Snow.heightAt(W / 2) * .5;
+  const passingLane = count > 1 && !calm ? Math.floor(rand(0, lanes)) : -1;
   let entrance = 0;
   const herd = Array.from({ length: count }, (_, i) => {
     const lane = i % lanes;
@@ -372,19 +428,22 @@ async function actGrazing(signal, { count = 1, partyHat = false, rudolph = false
     const span = (inLane - 1) * spacing;
     const middle = W * (count === 1 ? .34 : .42) - width * .5 + laneOffsets[lane] * spacing;
     const firstStop = Math.max(span + width * .1, Math.min(W - width, middle + span * .5));
-    const target = firstStop + (rand(-.1, .1) - rank) * spacing;
+    const target = firstStop + (rand(-.21, .21) - rank) * spacing;
     const deer = buildGrazingDeer(width, bottom + lane * laneDepth + rand(0, 4), lane, {
       partyHat, rudolph: i === rudolphIndex,
     });
     const enterAt = entrance;
     entrance += rand(.32, .83);
+    const feedFor = rand(2.8, 7.8);
     return {
       ...deer, width, lane, target, enterAt,
       distance: calm ? target : -width - rand(14, 48),
       speed: rand(55, 76) * Math.max(scale, W / 1320),
       runSpeed: Math.min(440 * scale, Math.max(width * rand(2.8, 4.1), W * rand(.22, .31))),
       pace: 0, stridePhase: rand(0, 1), offset: rand(0, 15),
-      settle: 0, settleFor: rand(0, 1.1), feedFor: rand(3.1, 7.1), surveyFor: rand(.6, 1.75),
+      mode: rank === 0 && lane === passingLane ? "leave" : "approach",
+      feedingSince: Infinity, feedFor,
+      surveyAt: rand(.9, feedFor - 1.4), surveyFor: rand(.85, 1.55),
       chew: rand(6, 12), earRate: rand(1.3, 2.6), tailRate: rand(.85, 1.9),
       runAt: Infinity, exited: false,
       stopProtecting: protectSeasonalTextbox(deer.actor, [deer.actor, deer.head]),
@@ -440,19 +499,23 @@ async function actGrazing(signal, { count = 1, partyHat = false, rudolph = false
           const startle = alert * (1 - running);
           const gapToFeed = Math.max(0, deer.target - deer.distance);
           const entered = calm || time >= Math.min(deer.enterAt, deer.runAt);
-          if (entered && gapToFeed < width * .045 && deer.pace < speed * .4) deer.settle += dt;
-          const feeding = deer.settle - deer.settleFor;
+          if (entered && deer.mode === "approach" && gapToFeed < width * .025 && deer.pace < speed * .23) {
+            deer.mode = "feed";
+            deer.feedingSince = time;
+          }
+          const feeding = time - deer.feedingSince;
+          if (deer.mode === "feed" && feeding >= deer.feedFor) deer.mode = "leave";
+          const survey = seasonalEase(seasonalClamp((feeding - deer.surveyAt) / .36))
+            * seasonalEase(seasonalClamp((deer.surveyAt + deer.surveyFor - feeding) / .44));
           const graze = seasonalEase(seasonalClamp(feeding / .85))
-            * seasonalEase(seasonalClamp((deer.feedFor - feeding) / .77));
-          const survey = seasonalEase(seasonalClamp((feeding - deer.feedFor) / .32))
-            * seasonalEase(seasonalClamp((deer.feedFor + deer.surveyFor - feeding) / .35));
-          const leave = !calm && feeding >= deer.feedFor + deer.surveyFor;
+            * seasonalEase(seasonalClamp((deer.feedFor - feeding) / .77)) * (1 - survey);
+          const leave = deer.mode === "leave";
           const approach = Math.min(speed, Math.sqrt(2 * speed * 2.3 * gapToFeed));
-          const walk = !entered || calm ? 0 : leave ? speed : approach;
+          const walk = !entered || calm ? 0 : leave ? speed : deer.mode === "feed" ? 0 : approach;
           const desired = seasonalMix(walk * (1 - alert), deer.runSpeed, running);
           deer.pace += (desired - deer.pace) * (1 - Math.exp(-dt * (running ? 5 : 6.8)));
           const leader = leaders.get(lane);
-          const gap = leader ? Math.max(0, leader.distance - deer.distance - width * .52) : Infinity;
+          const gap = leader ? Math.max(0, leader.distance - deer.distance - width * .62) : Infinity;
           let step = Math.min(deer.pace * dt, gap);
           if (!leave && !alert) step = Math.min(step, gapToFeed);
           const pace = dt ? step / dt : 0;

@@ -83,8 +83,29 @@ const CSS = `
   .waddle .seasonal-arm.far { animation-delay: calc(var(--walk-cycle) / -2); }
   .waddle .seasonal-arm.holding { animation-name: seasonalCarrySwing; }
   .seasonal-santa .wardrobe {
-    --leg-quarter-slide: 4%; --leg-half-slide: 8%;
-    --leg-quarter-turn: 14deg; --leg-half-turn: 28deg; --arm-swing: 22deg;
+    --arm-swing: 22deg;
+  }
+  .seasonal-santa.waddle:has(.wardrobe) {
+    --walk-cycle: .64s;
+    animation-name: wardrobeWalk;
+  }
+  .seasonal-santa.waddle .wardrobe .leg-back,
+  .seasonal-santa.waddle .wardrobe .leg-front {
+    animation: wardrobeStep var(--walk-cycle) linear infinite;
+  }
+  .wardrobe .leg-back { --step-ahead: 23deg; --step-behind: -2deg; --step-pass: 10deg; }
+  .wardrobe .leg-front { --step-ahead: 2deg; --step-behind: -27deg; --step-pass: -13deg; }
+  .seasonal-santa.waddle .wardrobe .leg-front { animation-delay: calc(var(--walk-cycle) / -2); }
+  /* Keep the hips fixed. Shear moves the planted foot level with the ground.
+     The shorter swing phase lifts it under the knee before the next contact. */
+  @keyframes wardrobeStep {
+    0%, 100% { transform: skewX(var(--step-ahead)) scaleY(1); }
+    58%      { transform: skewX(var(--step-behind)) scaleY(1); animation-timing-function: ease-in-out; }
+    79%      { transform: skewX(var(--step-pass)) scaleY(.87); animation-timing-function: ease-in-out; }
+  }
+  @keyframes wardrobeWalk {
+    0%, 50%, 100% { transform: translateY(0); }
+    25%, 75%      { transform: translateY(-1.6%); }
   }
   .waddle .seasonal-arm.sign-hold { animation: none; }
   .waddle .seasonal-arm.towing { animation-name: seasonalTowSwing; }
