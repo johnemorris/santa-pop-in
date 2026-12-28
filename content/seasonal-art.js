@@ -38,13 +38,29 @@ function seasonalPartyHat(id, [x, y, angle, scaleX, scaleY]) {
 // All seasonal activities use the same shoulder articulation. A pose picks
 // a painted hand, while the wrist also supplies the prop's attachment point.
 const SEASONAL_HANDS = {
-  relaxed: { plate: "walk", clip: "relaxedHand", origin: "-238 -174", angle: -34, scale: .85 },
-  handle: { plate: "wave", clip: "closedHand", origin: "-217 -49", angle: 110, scale: .72 },
-  pole: { plate: "wave", clip: "closedHand", origin: "-217 -49", angle: 82, scale: .83 },
-  book: { plate: "wave", clip: "closedHand", origin: "-217 -49", angle: 79, scale: .76 },
-  mug: { plate: "walk", clip: "carryHand", origin: "-125 -116", angle: 4, scale: .77 },
-  wave: { plate: "wave", clip: "openHand" },
+  handle: { x: 0, angle: 17 },
+  pole: { x: 0, angle: 0 },
+  book: { x: 3, angle: -12 },
 };
+
+// Draw the wrapped fingers in front of the prop, with the thumb crossing
+// the handle or spine. Each prop places the same grip relative to the cuff.
+function seasonalGrip(id, { x, angle }) {
+  return `<g transform="translate(${x} 0) rotate(${angle})">
+    <path d="M-10-8Q-4-9 1-6Q5-6 8-3L13-6Q18-8 20-4Q21-1 17 2
+      Q23 1 23 5Q23 8 20 9Q24 10 22 13Q21 15 18 15Q20 17 17 20
+      Q13 22 9 21L3 20Q-2 19-4 14L-8 5Z"
+      fill="url(#${id}skin)" stroke="#995c48" stroke-width=".85"/>
+    <path d="M17 2L12 5Q8 7 7 4Q6 2 9 0L14-4Q17-5 18-3Q19-1 17 2Z"
+      fill="url(#${id}thumb)"/>
+    <path d="M14-3Q16-4 17-3Q18-1 16 0" fill="none" stroke="#f8c8ad"
+      stroke-width="1.1" stroke-linecap="round"/>
+    <path d="M20 9Q16 10 12 9M18 15Q14 16 11 14M16 19Q13 20 10 18M9 7Q5 12 7 16"
+      fill="none" stroke="#a3634e" stroke-width=".95" stroke-linecap="round"/>
+    <path d="M21 6L17 7M20 12L16 13M16 17L14 17" fill="none"
+      stroke="#f6c6a4" stroke-width="1.45" stroke-linecap="round"/>
+  </g>`;
+}
 
 const SEASONAL_ARM_POSES = {
   cooler: { hand: "handle", angle: 72, motion: "towing" },
@@ -55,27 +71,31 @@ const SEASONAL_ARM_POSES = {
   farewell: { wave: true },
 };
 
-// The shirt clip excludes upper garments from the moving legs. The fixed
-// pelvis extends below the hem to keep both thighs attached at full stride.
+// The shirt clip excludes upper garments from the moving legs. At full
+// stride, painted fabric behind the thighs connects them to the waistband.
 const SEASONAL_WARDROBES = {
   casual: { sleeve: "short-sleeve", shoulder: [84, 102], farShoulder: [172, 107],
     shirt: "M0 0H260V158H190Q188 175 162 175Q111 177 66 158H0Z",
     pelvis: "M0 0H260V169H193Q186 190 168 194Q117 204 83 184L67 172H0Z",
+    overlap: "M71 167H182Q180 190 173 203Q160 208 147 218Q123 221 88 216Q72 215 66 208Q73 196 71 167Z",
     inseam: "M164 159Q162 209 121 234L116 305",
     hips: [[97, 177], [151, 179]] },
   golf: { sleeve: "short-sleeve", shoulder: [83, 104], farShoulder: [171, 111],
     shirt: "M0 0H260V154H188Q183 178 152 179Q106 177 69 160H0Z",
     pelvis: "M0 0H260V170H189Q182 195 148 198Q95 201 76 181L68 170H0Z",
+    overlap: "M72 163H182Q181 190 172 207Q154 214 144 214Q127 224 110 223Q88 222 73 215Q67 212 70 201Q73 186 72 163Z",
     inseam: "M157 161Q161 207 126 224L118 305",
     hips: [[97, 177], [147, 181]] },
   vacation: { sleeve: "hawaiian-sleeve", shoulder: [88, 108], farShoulder: [175, 119],
     shirt: "M0 0H260V193H194Q174 211 135 208Q100 207 54 191H0Z",
     pelvis: "M0 0H260V196H193Q176 214 144 219Q94 221 69 201L58 193H0Z",
+    overlap: "M69 188Q124 197 181 193Q183 212 175 219Q154 222 141 227Q117 229 93 224Q78 222 74 216Z",
     inseam: "M156 184Q144 225 128 224L115 305",
     hips: [[98, 198], [151, 204]] },
   party: { sleeve: "tuxedo-sleeve", shoulder: [84, 110], farShoulder: [171, 116],
     shirt: "M0 0H260V198H193Q171 209 156 204Q145 221 89 212L63 201H0Z",
     pelvis: "M0 0H260V203H192Q173 220 148 225Q100 229 76 213L64 201H0Z",
+    overlap: "M75 191H180Q181 216 173 225Q157 226 140 231Q117 233 94 229Q77 227 73 221Z",
     inseam: "M158 192Q153 221 123 224L117 305",
     hips: [[98, 204], [147, 210]] },
 };
@@ -87,16 +107,16 @@ function seasonalSantaArt(outfit, prop, lines) {
   const pose = SEASONAL_ARM_POSES[prop] || {};
   const wardrobe = SEASONAL_WARDROBES[outfit];
   const hand = (name, adjustment = 0, far = false) => {
-    if (wardrobe && name === "relaxed") {
-      return `<g transform="rotate(${adjustment}) scale(${far ? "-.93 .93" : "1"})">
-        <image href="${url("images/santa-relaxed-hand.webp")}" x="-9" y="-8" width="18" height="30"/>
+    if (name === "relaxed") {
+      return `<g transform="rotate(${adjustment})${far ? " scale(-1 1)" : ""}">
+        <image href="${url("images/santa-relaxed-hand.webp")}" x="-12.5" y="-11" width="25" height="38"/>
       </g>`;
     }
-    const { plate, clip: mask, origin, angle, scale } = SEASONAL_HANDS[name];
-    const art = part(plate, mask);
-    return origin
-      ? `<g transform="rotate(${angle + adjustment}) scale(${scale}) translate(${origin})">${art}</g>`
-      : art;
+    if (name === "wave") return part("wave", "openHand");
+    if (name === "mug") {
+      return `<g transform="rotate(4) scale(.86) translate(-125 -116)">${part("walk", "carryHand")}</g>`;
+    }
+    return seasonalGrip(id, SEASONAL_HANDS[name]);
   };
   const accessory = lines
     ? `<g class="seasonal-held-accessory">${seasonalSignSVG(lines, outfit === "party")}</g>`
@@ -115,26 +135,26 @@ function seasonalSantaArt(outfit, prop, lines) {
   const wrist = (shoulder, standard) => wardrobe ? [shoulder[0] + 12, shoulder[1] + 68] : standard;
   const nearWrist = wrist(nearShoulder, [129, 164]);
   const farWrist = wrist(farShoulder, [188, 155]);
+  const sleeveAndWrist = (side, shoulder, wristPosition, parts, attachment = "") => {
+    const cuff = sleeve(side, shoulder);
+    const palm = `<g class="seasonal-wrist ${side}" transform="translate(${wristPosition.join(" ")})${attachment}">${parts}</g>`;
+    // The skin at a bare wrist overlaps the painted forearm edge. A coat
+    // or tuxedo cuff instead sits in front of the wrist.
+    return wardrobe && outfit !== "party" ? cuff + palm : palm + cuff;
+  };
   const near = pose.wave
     ? arm("near", nearShoulder, 4, "waving", `<g transform="translate(78 116) scale(.9) translate(-100 -109)">
         ${part("wave", "waveSleeve")}${hand("wave")}
       </g>`)
     : arm("near", nearShoulder, lines ? (wardrobe ? 10 : 46) : wardrobe ? (prop === "cooler" ? 33 : pose.angle ?? 9) : pose.angle ?? 46,
-      lines ? "" : pose.motion ?? "", `
-        <g class="seasonal-wrist" transform="translate(${nearWrist.join(" ")})">
-          ${lines ? "" : accessory}${hand(lines ? "relaxed" : pose.hand ?? "relaxed", wardrobe && !pose.hand ? -8 : 0)}
-        </g>
-        ${sleeve("near", nearShoulder)}`);
+      lines ? "" : pose.motion ?? "", sleeveAndWrist("near", nearShoulder, nearWrist,
+        (lines ? "" : accessory) + hand(lines ? "relaxed" : pose.hand ?? "relaxed", wardrobe && !pose.hand ? -8 : 0)));
   const signAngle = wardrobe ? -48 : -64;
   const far = lines
-    ? arm("far", farShoulder, signAngle, "sign-hold", `
-        ${sleeve("far", farShoulder)}
-        <g transform="translate(${farWrist.join(" ")}) rotate(${-signAngle})">
-          ${accessory}${hand("pole")}
-        </g>`)
-    : arm("far", farShoulder, wardrobe ? -19 : 23, "", `
-        <g transform="translate(${farWrist.join(" ")})">${hand("relaxed", wardrobe ? 4 : 12, true)}</g>
-        ${sleeve("far", farShoulder)}`);
+    ? arm("far", farShoulder, signAngle, "sign-hold", sleeveAndWrist("far", farShoulder, farWrist,
+      accessory + hand("pole"), ` rotate(${-signAngle})`))
+    : arm("far", farShoulder, wardrobe ? -19 : 23, "", sleeveAndWrist("far", farShoulder, farWrist,
+      hand("relaxed", wardrobe ? 4 : 12, true)));
   // The tuxedo's far shoulder is hidden by the lapel. Bend at the painted
   // elbow fold and counter-rotate the sign and grip together at the cuff.
   const partyArm = (parts) => `<g transform="translate(${farShoulder.join(" ")}) rotate(-28)">${parts}</g>`;
@@ -159,6 +179,7 @@ function seasonalSantaArt(outfit, prop, lines) {
         <image id="${id}wardrobe" href="${url(`images/santa-${outfit}.webp`)}" width="260" height="305"/>
         ${clip("torso", wardrobe.pelvis + (outfit === "party"
           ? "M89 0H143V34Q116 34 94 53L89 50Z" : ""))}
+        ${clip("hipOverlap", wardrobe.overlap)}
         ${clip("trousers", "M0 0H260V305H0Z" + wardrobe.shirt)}
         ${clip("backLeg", wardrobe.inseam + "H0V158Z")}
         ${clip("frontLeg", wardrobe.inseam + "H260V157Z")}
@@ -169,9 +190,7 @@ function seasonalSantaArt(outfit, prop, lines) {
       `}
       ${clip("nearSleeve", "M80 90Q91 93 101 110L108 129L123 140Q135 143 138 152Q123 156 127 172L130 176L120 181L108 181L98 174L89 164L77 157L66 145L60 133L61 117L68 102Z")}
       ${clip("farSleeve", "M173 106Q199 123 203 145L202 151Q190 145 181 163L175 159L173 144L166 137Z")}
-      ${clip("relaxedHand", "M230 177Q234 163 245 171Q254 174 259 184L260 194L255 204L240 208L238 201L241 196L231 190Z")}
       ${clip("carryHand", "M121 103Q126 97 133 94L148 93L160 100L158 125L148 124L135 130L129 136L124 130Z")}
-      ${clip("closedHand", "M199 18H240V45L232 51L215 49L202 43L197 40Z")}
       ${clip("waveSleeve", "M34 86L53 73L69 68L77 72L86 78L92 85L109 92L111 110L100 121L87 124L60 109L48 102L36 94Z")}
       ${clip("openHand", "M5 37H66V67L63 78L52 88L37 86L34 78L10 72L4 62Z")}
       ${partySign ? clip("upperSleeve", "M-24 -18H21V34Q2 44-24 35Z")
@@ -180,9 +199,14 @@ function seasonalSantaArt(outfit, prop, lines) {
       ${seasonalGradient(id + "bag", "#6d8e87", "#1a373b")}
       ${seasonalGradient(id + "leather", "#c58c58", "#714127")}
       ${seasonalGradient(id + "book", "#316b71", "#122b40")}
+      <radialGradient id="${id}skin" cx=".48" cy=".42" r=".72">
+        <stop stop-color="#efb393"/><stop offset=".64" stop-color="#df9d7a"/><stop offset="1" stop-color="#a8654f"/>
+      </radialGradient>
+      ${seasonalGradient(id + "thumb", "#f8c39c", "#cb8b68")}
     </defs>
     <g class="seasonal-painted">
       ${prop === "golf" ? seasonalGolfBag(id) : ""}
+      ${wardrobe ? part(bodyPlate, "hipOverlap") : ""}
       ${leg("leg-back", "backLeg", 0)}
       ${leg("leg-front", "frontLeg", 1)}
       ${partySign ? partyArm(`<g clip-path="url(#${id}upperSleeve)">${partySleeve}</g>

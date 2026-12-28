@@ -97,9 +97,13 @@ function releaseQueuedClaims(name) {
   if (name === "advent" && adventNext) { releaseDelivery(adventNext); adventNext = null; advent()?.setNext(null); }
 }
 
+function canRunAutomaticAct(name, now = new Date()) {
+  return (!Object.hasOwn(ACT_WEIGHTS, name) || settings.santaActs[name]) && santaAutomaticActEligible(name, now);
+}
+
 function pickAct() {
   const now = new Date();
-  const on = Object.keys(ACT_WEIGHTS).filter((k) => settings.santaActs[k] && santaAutomaticActEligible(k, now));
+  const on = Object.keys(ACT_WEIGHTS).filter((k) => canRunAutomaticAct(k, now));
   if (!on.length) return null;
   let r = Math.random() * on.reduce((s, k) => s + ACT_WEIGHTS[k], 0);
   for (const k of on) if ((r -= ACT_WEIGHTS[k]) < 0) return k;
@@ -245,7 +249,7 @@ function resume() {
 }
 function startAct(name, token, automatic) {
   queuedActs.delete(name);
-  if (!canAnimateHere() || (automatic && !santaAutomaticActEligible(name))) {
+  if (!canAnimateHere() || (automatic && !canRunAutomaticAct(name))) {
     // The appearance was lost while waiting for the stage: hand the
     // worker claims back so the delivery/count still happen later.
     releaseQueuedClaims(name);

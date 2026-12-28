@@ -9,7 +9,7 @@ const SIZE_SCALES = { 1: 0.78, 2: 1.0, 3: 1.28 };
 
 // How often each scheduled act is picked (among the ones switched on).
 // Countdown sign and top-edge rope drop are occasional treats.
-const ACT_WEIGHTS = { peek: 44, walk: 22, sleigh: 11, cloud: 12, sign: 6, drop: 5 };
+const ACT_WEIGHTS = { peek: 44, walk: 22, sleigh: 11, cloud: 12, sign: 6, drop: 5, farewell: 5 };
 
 let settings = mergeSantaSettings();
 

@@ -235,8 +235,14 @@ function santaAnnualWindow(now, [startMonth, startDay], [endMonth, endDay]) {
   return start <= end ? day >= start && day <= end : day >= start || day <= end;
 }
 
+const SANTA_AUTOMATIC_WINDOWS = {
+  sleigh: [[11, 25], [12, 25]],
+  farewell: [[12, 26], [12, 30]],
+};
+
 function santaAutomaticActEligible(name, now = new Date()) {
-  return name !== "sleigh" || santaAnnualWindow(now, [11, 25], [12, 25]);
+  if (!Object.hasOwn(SANTA_AUTOMATIC_WINDOWS, name)) return true;
+  return santaAnnualWindow(now, ...SANTA_AUTOMATIC_WINDOWS[name]);
 }
 
 // Shared date gate for seasonal access. Manual previews can choose to skip

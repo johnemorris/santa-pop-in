@@ -1,5 +1,5 @@
-// Off-season acts use the regular stage and cancellation flow. They have no
-// entry in ACT_WEIGHTS, so they never enter the 1.7 automatic rotation.
+// Seasonal acts use the regular stage and cancellation flow. Farewell is
+// also eligible for the automatic rotation during its annual window.
 const SEASONAL_JOKES = [
   "I'm on vacation.",
   "Gone golfing.",
@@ -229,7 +229,7 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } 
   const accessory = body.querySelector(".seasonal-held-accessory");
   if (accessory) addShadow(actor, "seasonal-projection", prop);
   const rolling = prop === "cooler"
-    ? mountRollingAccessory(actor, body.querySelector(".seasonal-wrist"), {
+    ? mountRollingAccessory(actor, body.querySelector(".seasonal-wrist.near"), {
       artwork: seasonalCooler(), contact: "cooler-contact", hitch: [12, 241], grip: [10, 5],
     })
     : null;
