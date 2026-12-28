@@ -73,13 +73,6 @@ const CSS = `
   .ground-accessory .rolling-art { pointer-events: visiblePainted; cursor: pointer; }
   .ground-accessory svg { height: 100%; }
   .seasonal-santa { z-index: 1; }
-  .grazing-ground { position: fixed; inset: auto 0 0; z-index: 1; pointer-events: none;
-                    background: linear-gradient(to top, #e8efeb99, #edf3efaa 45%, transparent);
-                    animation: grazingReveal .8s ease-out; }
-  @keyframes grazingReveal { from { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) {
-    .grazing-ground { animation: none; }
-  }
   .santa-dismiss-hit .seasonal-painted,
   .grazing-hit .seasonal-deer-hit { pointer-events: visiblePainted; cursor: pointer; }
   .seasonal-santa .leg-back { transform-origin: 30% 70%; }
@@ -89,21 +82,34 @@ const CSS = `
   .waddle .seasonal-arm { animation: seasonalArmSwing var(--walk-cycle) ease-in-out infinite; }
   .waddle .seasonal-arm.far { animation-delay: calc(var(--walk-cycle) / -2); }
   .waddle .seasonal-arm.holding { animation-name: seasonalCarrySwing; }
+  .seasonal-santa .wardrobe {
+    --leg-quarter-slide: 4%; --leg-half-slide: 8%;
+    --leg-quarter-turn: 14deg; --leg-half-turn: 28deg; --arm-swing: 22deg;
+  }
+  .waddle .seasonal-arm.sign-hold { animation: none; }
   .waddle .seasonal-arm.towing { animation-name: seasonalTowSwing; }
   .seasonal-arm.waving { animation: seasonalWave 1.05s ease-in-out infinite; }
-  @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(7deg); } 50% { transform: rotate(-7deg); } }
+  @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(var(--arm-swing, 7deg)); } 50% { transform: rotate(calc(-1 * var(--arm-swing, 7deg))); } }
   @keyframes seasonalCarrySwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-3deg); } }
   @keyframes seasonalWave { 0%, 100% { transform: rotate(8deg); } 50% { transform: rotate(-10deg); } }
   @keyframes seasonalTowSwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-2deg); } }
-  .seasonal-steam { animation: cocoaSteam 2s ease-out infinite; }
-  .seasonal-steam + .seasonal-steam { animation-delay: -1s; }
-  @keyframes cocoaSteam {
-    0% { opacity: 0; transform: translateY(4px); }
-    35% { opacity: .72; }
-    100% { opacity: 0; transform: translate(4px, -13px); }
+  .seasonal-trail { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+  .seasonal-trail i { position: absolute; top: 0; left: 0; border-radius: 50%; }
+  .seasonal-trail.steam { z-index: 3; }
+  .seasonal-trail.steam i {
+    background: radial-gradient(ellipse at 52% 42%, #fffdf6 24%, #f9f6eccc 48%, #7f77744d 65%, transparent 76%);
+  }
+  .seasonal-trail.snow i {
+    background: radial-gradient(ellipse at 49% 41%, white 24%, #f2fbff 51%, #8aacc79c 69%, transparent 75%);
+  }
+  .snowmobile-suspension { transform-box: view-box; transform-origin: 50% 96%;
+    animation: snowmobileSuspension .64s ease-in-out infinite alternate; }
+  @keyframes snowmobileSuspension {
+    from { transform: scaleY(.986) rotate(-.4deg); }
+    to { transform: scaleY(1) rotate(.25deg); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .seasonal-arm, .seasonal-steam { animation: none !important; }
+    .seasonal-arm, .snowmobile-suspension { animation: none !important; }
   }
   .shadow { position: absolute; left: 12%; right: 12%; bottom: -5px; height: 10px;
             border-radius: 50%; background: radial-gradient(closest-side, rgba(20,30,50,.28), transparent);
@@ -115,6 +121,7 @@ const CSS = `
   .shadow.seasonal-projection.sign, .shadow.seasonal-projection.farewell { left: 61%; right: -25%; opacity: .43; }
   .shadow.sleigh-contact { left: 8%; right: 56%; }
   .shadow.sleigh-puller-contact { left: 68%; right: 9%; }
+  .shadow.snowmobile-contact { left: 4%; right: 2%; bottom: -2%; height: 12%; }
   .shadow.cooler-contact { left: -30%; right: 89%; bottom: 2.6%; height: 7%; }
   .note { position: fixed; font: 700 20px/1 system-ui, sans-serif; color: #c1121f;
           text-shadow: 0 1px 2px rgba(0,0,0,.25); pointer-events: none; z-index: 4; }
@@ -299,16 +306,16 @@ const CSS = `
   /* Santa walk cycle: back leg starts behind -> lifts & passes center -> lands in front -> pushes back */
   @keyframes walkBackToFront {
     0%, 100% { transform: translate(0%, 0%) rotate(4deg); }
-    25%      { transform: translate(9%, -4%) rotate(-21deg); }
-    50%      { transform: translate(17%, -1%) rotate(-42deg); }
-    75%      { transform: translate(8%, 1%) rotate(-19deg); }
+    25%      { transform: translate(var(--leg-quarter-slide, 9%), -4%) rotate(calc(-1 * var(--leg-quarter-turn, 21deg))); }
+    50%      { transform: translate(var(--leg-half-slide, 17%), -1%) rotate(calc(-1 * var(--leg-half-turn, 42deg))); }
+    75%      { transform: translate(var(--leg-quarter-slide, 8%), 1%) rotate(calc(-1 * var(--leg-quarter-turn, 19deg))); }
   }
   /* Front leg starts ahead -> pushes back along ground -> trails behind -> lifts & passes forward */
   @keyframes walkFrontToBack {
     0%, 100% { transform: translate(0%, -1%) rotate(-4deg); }
-    25%      { transform: translate(-8%, 1%) rotate(19deg); }
-    50%      { transform: translate(-17%, 0%) rotate(42deg); }
-    75%      { transform: translate(-9%, -4%) rotate(21deg); }
+    25%      { transform: translate(calc(-1 * var(--leg-quarter-slide, 8%)), 1%) rotate(var(--leg-quarter-turn, 19deg)); }
+    50%      { transform: translate(calc(-1 * var(--leg-half-slide, 17%)), 0%) rotate(var(--leg-half-turn, 42deg)); }
+    75%      { transform: translate(calc(-1 * var(--leg-quarter-slide, 9%)), -4%) rotate(var(--leg-quarter-turn, 21deg)); }
   }
 
   @keyframes blowerBackToFront {

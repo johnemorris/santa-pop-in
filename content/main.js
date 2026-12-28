@@ -98,7 +98,8 @@ function releaseQueuedClaims(name) {
 }
 
 function pickAct() {
-  const on = Object.keys(ACT_WEIGHTS).filter((k) => settings.santaActs[k]);
+  const now = new Date();
+  const on = Object.keys(ACT_WEIGHTS).filter((k) => settings.santaActs[k] && santaAutomaticActEligible(k, now));
   if (!on.length) return null;
   let r = Math.random() * on.reduce((s, k) => s + ACT_WEIGHTS[k], 0);
   for (const k of on) if ((r -= ACT_WEIGHTS[k]) < 0) return k;
@@ -182,7 +183,7 @@ async function fire() {
       return;
     }
     if (wantAdvent) advent()?.setNext(adventNext);
-    await run(reviewNext ? "review" : adventNext ? "advent" : fingersNext ? "fingers" : jingleNext ? "jingle" : act);
+    await run(reviewNext ? "review" : adventNext ? "advent" : fingersNext ? "fingers" : jingleNext ? "jingle" : act, { automatic: true });
     return;
   }
   if (act && wantAdvent) advent()?.setNext(null);
@@ -242,9 +243,9 @@ function resume() {
   }
   syncConstantSnow();
 }
-function startAct(name, token) {
+function startAct(name, token, automatic) {
   queuedActs.delete(name);
-  if (!canAnimateHere()) {
+  if (!canAnimateHere() || (automatic && !santaAutomaticActEligible(name))) {
     // The appearance was lost while waiting for the stage: hand the
     // worker claims back so the delivery/count still happen later.
     releaseQueuedClaims(name);
@@ -281,10 +282,11 @@ function runCloud() {
   })();
   if (!current && canAnimateHere()) schedule();
 }
-function run(name) {
+function run(name, { automatic = false } = {}) {
   if (!Object.hasOwn(ACTS, name) || !canAnimateHere()) return;
   if (name === "cloud") return runCloud();
   const kind = SIDE_ACTS.has(name) ? "side" : "small";
+  const start = (token) => startAct(name, token, automatic);
   if (current && currentKind === "small" && kind === "small") {
     // Small-over-small keeps the old Try-it feel: the running act gives
     // way. Releasing the stage first lets any higher-precedence waiter
@@ -293,14 +295,14 @@ function run(name) {
     current = null; currentKind = null; currentToken = null;
     ctl.abort();
     queuedActs.add(name);
-    Stage.enqueue(kind, actRank(name), (tok) => startAct(name, tok), () => { queuedActs.delete(name); releaseQueuedClaims(name); });
+    Stage.enqueue(kind, actRank(name), start, () => { queuedActs.delete(name); releaseQueuedClaims(name); });
     Stage.release(t);
     return;
   }
   // Side acts never preempt and are never preempted: they wait for the
   // stage to clear, and smaller events wait for them in turn.
   queuedActs.add(name);
-  Stage.request(kind, actRank(name), (tok) => startAct(name, tok), () => { queuedActs.delete(name); releaseQueuedClaims(name); });
+  Stage.request(kind, actRank(name), start, () => { queuedActs.delete(name); releaseQueuedClaims(name); });
 }
 function stopTransient() {
   scheduleEpoch++;

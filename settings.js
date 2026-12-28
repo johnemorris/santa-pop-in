@@ -227,6 +227,18 @@ function santaSleighTeam(now = new Date()) {
   return "normal";
 }
 
+// Month/day pairs are one-based and may span the end of the calendar year.
+function santaAnnualWindow(now, [startMonth, startDay], [endMonth, endDay]) {
+  const day = (now.getMonth() + 1) * 100 + now.getDate();
+  const start = startMonth * 100 + startDay;
+  const end = endMonth * 100 + endDay;
+  return start <= end ? day >= start && day <= end : day >= start || day <= end;
+}
+
+function santaAutomaticActEligible(name, now = new Date()) {
+  return name !== "sleigh" || santaAnnualWindow(now, [11, 25], [12, 25]);
+}
+
 // Shared date gate for seasonal access. Manual previews can choose to skip
 // this gate. Automatic callers must also check ownership and page safety.
 function santaSeasonAvailable(settings, inSeason) {

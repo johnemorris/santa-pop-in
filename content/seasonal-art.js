@@ -1,5 +1,5 @@
-// Seasonal Santa uses the painted face, coat, sleeves, hands and boots
-// from the approved Christmas sprites.
+// Traditional poses reuse the approved painted sprites. Seasonal wardrobe
+// plates and interchangeable sleeves use the same shoulder and leg rig.
 let seasonalArtId = 0;
 
 function seasonalGradient(id, light, dark) {
@@ -33,8 +33,26 @@ const SEASONAL_ARM_POSES = {
   book: { hand: "carry", angle: -6, motion: "holding" },
   groceries: { hand: "handle", angle: 39, motion: "holding" },
   trash: { hand: "handle", angle: 39, motion: "holding" },
-  sign: { hand: "pole", angle: -4, motion: "holding" },
-  farewell: { hand: "pole", angle: -4, motion: "holding", wave: true },
+  farewell: { wave: true },
+};
+
+const SEASONAL_WARDROBES = {
+  casual: { sleeve: "short-sleeve", shoulder: [84, 102], farShoulder: [172, 107],
+    waist: "M0 0H260V169Q210 176 180 179Q114 182 69 164H0Z",
+    inseam: "M164 159Q162 209 121 234L116 305",
+    hips: [[97, 177], [151, 179]] },
+  golf: { sleeve: "short-sleeve", shoulder: [83, 104], farShoulder: [171, 111],
+    waist: "M0 0H260V171Q211 174 181 182Q115 185 68 166H0Z",
+    inseam: "M157 161Q161 207 126 224L118 305",
+    hips: [[97, 177], [147, 181]] },
+  vacation: { sleeve: "hawaiian-sleeve", shoulder: [88, 108], farShoulder: [175, 119],
+    waist: "M0 0H260V200H179Q129 218 66 189H0Z",
+    inseam: "M156 184Q144 225 128 224L115 305",
+    hips: [[98, 198], [151, 204]] },
+  party: { sleeve: "tuxedo-sleeve", shoulder: [84, 110], farShoulder: [171, 116],
+    waist: "M0 0H260V196H185Q159 220 70 202H0Z",
+    inseam: "M158 192Q153 221 123 224L117 305",
+    hips: [[98, 204], [147, 210]] },
 };
 
 function seasonalSantaArt(outfit, prop, lines) {
@@ -42,7 +60,13 @@ function seasonalSantaArt(outfit, prop, lines) {
   const clip = (name, d) => `<clipPath id="${id}${name}"><path d="${d}"/></clipPath>`;
   const part = (plate, name) => `<use href="#${id}${plate}" clip-path="url(#${id}${name})"/>`;
   const pose = SEASONAL_ARM_POSES[prop] || {};
-  const hand = (name, adjustment = 0) => {
+  const wardrobe = SEASONAL_WARDROBES[outfit];
+  const hand = (name, adjustment = 0, far = false) => {
+    if (wardrobe && name === "relaxed") {
+      return `<g transform="rotate(${adjustment}) scale(${far ? "-.93 .93" : "1"})">
+        <image href="${url("images/santa-relaxed-hand.webp")}" x="-9" y="-8" width="18" height="30"/>
+      </g>`;
+    }
     const { plate, clip: mask, origin, angle, scale } = SEASONAL_HANDS[name];
     const art = part(plate, mask);
     return origin
@@ -56,16 +80,40 @@ function seasonalSantaArt(outfit, prop, lines) {
     `<g transform="rotate(${angle} ${shoulder.join(" ")})">
       <g class="seasonal-arm ${side} ${motion}" style="transform-origin:${shoulder[0]}px ${shoulder[1]}px">${parts}</g>
     </g>`;
-  const near = arm("near", [78, 116], pose.angle ?? 46, pose.motion ?? "", `
-    <g class="seasonal-wrist" transform="translate(129 164)">${accessory}${hand(pose.hand ?? "relaxed")}</g>
-    ${part("carry", "nearSleeve")}`);
-  const far = pose.wave
-    ? arm("far", [173, 121], -39, "waving", `<g transform="translate(173 123) scale(-.9 .9) translate(-100 -109)">
+  const nearShoulder = wardrobe?.shoulder ?? [78, 116];
+  const farShoulder = wardrobe?.farShoulder ?? [173, 121];
+  const sleeve = (side, [x, y]) => wardrobe
+    ? `<image href="${url(`images/santa-${wardrobe.sleeve}.webp`)}" x="${x - 23}" y="${y - 17}"
+        width="43" height="88" preserveAspectRatio="none" ${side === "far" ? 'opacity=".93"' : ""}/>`
+    : part("carry", side === "near" ? "nearSleeve" : "farSleeve");
+  const wrist = (shoulder, standard) => wardrobe ? [shoulder[0] + 12, shoulder[1] + 68] : standard;
+  const nearWrist = wrist(nearShoulder, [129, 164]);
+  const farWrist = wrist(farShoulder, [188, 155]);
+  const near = pose.wave
+    ? arm("near", nearShoulder, 4, "waving", `<g transform="translate(78 116) scale(.9) translate(-100 -109)">
         ${part("wave", "waveSleeve")}${hand("wave")}
       </g>`)
-    : arm("far", [173, 121], 23, "", `
-      <g transform="translate(188 155)">${hand("relaxed", 12)}</g>
-      ${part("carry", "farSleeve")}`);
+    : arm("near", nearShoulder, lines ? (wardrobe ? 10 : 46) : wardrobe ? (prop === "cooler" ? 33 : pose.angle ?? 9) : pose.angle ?? 46,
+      lines ? "" : pose.motion ?? "", `
+        <g class="seasonal-wrist" transform="translate(${nearWrist.join(" ")})">
+          ${lines ? "" : accessory}${hand(lines ? "relaxed" : pose.hand ?? "relaxed", wardrobe && !pose.hand ? -8 : 0)}
+        </g>
+        ${sleeve("near", nearShoulder)}`);
+  const signAngle = wardrobe ? -48 : -64;
+  const far = lines
+    ? arm("far", farShoulder, signAngle, "sign-hold", `
+        ${sleeve("far", farShoulder)}
+        <g transform="translate(${farWrist.join(" ")}) rotate(${-signAngle})">
+          ${accessory}${hand("pole")}
+        </g>`)
+    : arm("far", farShoulder, wardrobe ? -19 : 23, "", `
+        <g transform="translate(${farWrist.join(" ")})">${hand("relaxed", wardrobe ? 4 : 12, true)}</g>
+        ${sleeve("far", farShoulder)}`);
+  const bodyPlate = wardrobe ? "wardrobe" : "coat";
+  const leg = (className, clipName, i) => {
+    const origin = wardrobe ? `style="transform-origin:${wardrobe.hips[i][0]}px ${wardrobe.hips[i][1]}px"` : "";
+    return `<g class="${className}" ${origin}>${part(bodyPlate, clipName)}</g>`;
+  };
 
   return `<svg viewBox="0 0 260 305" width="100%" aria-hidden="true">
     <defs>
@@ -73,9 +121,16 @@ function seasonalSantaArt(outfit, prop, lines) {
       <image id="${id}coat" href="${SANTA_FAREWELL_COAT}" width="260" height="305"/>
       <image id="${id}walk" href="${url("images/santa-walk.webp")}" width="260" height="305"/>
       <image id="${id}wave" href="${url("images/santa-fingers-5-wave.webp")}" width="260" height="305" preserveAspectRatio="none"/>
-      ${clip("torso", "M0 0H260V209H184Q174 218 160 217L151 213Q138 225 105 223Q72 223 46 211H0Z")}
-      ${clip("backLeg", "M0 206H121L119 228L110 237L114 305H0Z")}
-      ${clip("frontLeg", "M119 207H260V305H118L114 244L113 233Z")}
+      ${wardrobe ? `
+        <image id="${id}wardrobe" href="${url(`images/santa-${outfit}.webp`)}" width="260" height="305"/>
+        ${clip("torso", wardrobe.waist)}
+        ${clip("backLeg", wardrobe.inseam + "H0V158Z")}
+        ${clip("frontLeg", wardrobe.inseam + "H260V157Z")}
+      ` : `
+        ${clip("torso", "M0 0H260V209H184Q174 218 160 217L151 213Q138 225 105 223Q72 223 46 211H0Z")}
+        ${clip("backLeg", "M0 206H121L119 228L110 237L114 305H0Z")}
+        ${clip("frontLeg", "M119 207H260V305H118L114 244L113 233Z")}
+      `}
       ${clip("nearSleeve", "M80 90Q91 93 101 110L108 129L123 140Q135 143 138 152Q123 156 127 172L130 176L120 181L108 181L98 174L89 164L77 157L66 145L60 133L61 117L68 102Z")}
       ${clip("farSleeve", "M173 106Q199 123 203 145L202 151Q190 145 181 163L175 159L173 144L166 137Z")}
       ${clip("relaxedHand", "M230 177Q234 163 245 171Q254 174 259 184L260 194L255 204L240 208L238 201L241 196L231 190Z")}
@@ -88,31 +143,39 @@ function seasonalSantaArt(outfit, prop, lines) {
       ${seasonalGradient(id + "leather", "#c58c58", "#714127")}
       ${seasonalGradient(id + "book", "#316b71", "#122b40")}
     </defs>
-    <g class="seasonal-painted">
+    <g class="seasonal-painted ${wardrobe ? "wardrobe" : ""}">
       ${prop === "golf" ? seasonalGolfBag(id) : ""}
-      <g class="leg-back">${part("coat", "backLeg")}</g>
-      <g class="leg-front">${part("coat", "frontLeg")}</g>
-      ${far}
-      ${part("coat", "torso")}
+      ${leg("leg-back", "backLeg", 0)}
+      ${leg("leg-front", "frontLeg", 1)}
+      ${lines ? "" : far}
+      ${part(bodyPlate, "torso")}
+      ${prop === "golf" ? `<path d="M61 106Q72 81 87 87Q100 94 104 116Q109 143 74 174"
+        stroke="#2a3936" stroke-width="7.5" fill="none" stroke-linecap="round"/>
+        <path d="M61 106Q72 81 87 87Q100 94 104 116Q109 143 74 174"
+          stroke="#b8af86" stroke-width="1.25" fill="none"/>` : ""}
       ${near}
-      ${prop === "golf" ? `<path d="M85 102Q77 116 77 138Q77 159 62 175" stroke="#344c47" stroke-width="6" fill="none"/>
-        <path d="M84 103Q76 119 76 143Q76 159 62 175" stroke="#a7a487" stroke-width="1.2" fill="none"/>` : ""}
-      ${outfit === "party" ? `<path d="M145 143l13 5 11-6 1 13-12-3-13 5z" fill="#6d2341" stroke="#e8bc59" stroke-width="1.7"/>
-        <path d="M60 62Q104 14 149 26" fill="none" stroke="#ebc466" stroke-width="3" opacity=".85"/>
-        <circle cx="58" cy="63" r="3" fill="#ffe19b"/><circle cx="110" cy="28" r="3" fill="#ffe19b"/>` : ""}
+      ${lines ? far : ""}
     </g>
   </svg>`;
 }
 
 function seasonalGolfBag(id) {
-  return `<g class="seasonal-held-accessory" transform="translate(4 14) rotate(-20 69 154)">
-    <path d="M43 114V48m14 70V38m14 77V58" stroke="#bac3c0" stroke-width="4" fill="none"/>
-    <path d="M43 48q-13-3-15-11q1-6 12-2q6 4 4 11ZM57 38q4-11 15-10q7 4-2 10Z
-      M71 58q2-9 12-9q6 1 3 6q-4 5-15 3Z" fill="#d5dcd7" stroke="#495e60" stroke-width="2"/>
-    <path d="M33 94q24-12 51 0l-5 103q-18 12-40 4Z" fill="url(#${id}bag)" stroke="#1f3937" stroke-width="2.4"/>
-    <ellipse cx="58" cy="94" rx="25" ry="6" fill="#263c3c" stroke="#adb8a2" stroke-width="2"/>
-    <path d="M45 134q13-6 27-2l-1 46q-12 6-24 1Z" fill="#52736e" stroke="#97a98f" stroke-width="1.5"/>
-    <path d="M37 104q18 7 43 0m-39 89q19 5 36-2" fill="none" stroke="#c7af78" stroke-width="3"/>
+  return `<g class="seasonal-held-accessory">
+    <path d="M34 102L15 52M42 100L31 41M48 98L46 58M53 98L58 29M60 97L71 51M65 101L86 45"
+      stroke="#9eadae" stroke-width="3.4" fill="none"/>
+    <path d="M16 54Q6 53 3 46Q5 40 12 43Q19 47 16 54Z
+      M31 43Q20 39 22 31Q26 26 32 31Q37 35 31 43Z
+      M45 60L39 56Q38 51 43 50L51 54L48 59Z
+      M58 32Q53 25 59 19Q69 12 74 17Q77 23 67 29Z
+      M70 53Q68 48 72 45L82 45L81 50Z
+      M85 47L81 42Q85 36 93 37L95 43Z"
+      fill="#adc2c2" stroke="#354c50" stroke-width="2"/>
+    <path d="M25 98Q46 87 67 92L84 193Q67 208 48 202Z" fill="url(#${id}bag)" stroke="#1f3937" stroke-width="2.4"/>
+    <ellipse cx="46" cy="96" rx="22" ry="5.5" transform="rotate(-8 46 96)"
+      fill="#263c3c" stroke="#adb8a2" stroke-width="2"/>
+    <path d="M48 135Q59 128 70 130L78 181Q68 189 58 185Z" fill="#52736e" stroke="#97a98f" stroke-width="1.5"/>
+    <path d="M28 109Q45 111 66 102M47 192Q62 198 80 188" fill="none" stroke="#c7af78" stroke-width="3"/>
+    <circle cx="61" cy="106" r="3" fill="#c7af78"/><circle cx="74" cy="174" r="3" fill="#c7af78"/>
   </g>`;
 }
 
@@ -157,10 +220,7 @@ function seasonalHeldProp(id, prop) {
     <path d="M-19-34h38l-4 27q-14 9-30 0Z" fill="url(#${id}trim)" stroke="#7b3231" stroke-width="1.7"/>
     <ellipse cy="-34" rx="19" ry="5" fill="#543023" stroke="#f5c1a6" stroke-width="1.8"/>
     <path d="M-9-33q5-2 9 0m5-1 4-1" fill="none" stroke="#fbe4b9" stroke-width="1.7"/>
-    <g fill="none" stroke="#fff8f0" stroke-width="2.8" stroke-linecap="round" style="filter:drop-shadow(0 0 1.4px #706663)">
-      <path class="seasonal-steam" d="M-8-39q7-6 2-12q-4-5 2-11"/>
-      <path class="seasonal-steam" d="M7-41q5-5 0-10q-5-7 0-13"/>
-    </g>
+    <g class="cocoa-steam-source" transform="translate(0 -40)"/>
   </g>`;
   if (prop === "book") return `<g class="seasonal-held-accessory" transform="translate(18 -55) rotate(-9 0 58)">
     <title>Santa's Diet Plan</title>
@@ -188,17 +248,19 @@ function seasonalHeldProp(id, prop) {
 
 function seasonalDeerArt(rudolph, partyHat) {
   const id = `seasonalDeer${++seasonalArtId}`;
-  const coat = `url(#${id}coat)`;
-  const leg = (kind, near) => `<g class="seasonal-deer-leg" data-leg="${kind}" data-near="${near}" ${near ? "" : 'filter="brightness(.72)"'}>
-    <path class="upper" stroke="${coat}" stroke-width="${kind === "front" ? 16 : 21}" stroke-linecap="round" fill="none"/>
-    <path class="lower" stroke="#aa7046" stroke-width="9" stroke-linecap="round" fill="none"/>
-    <path class="hoof" d="M-6 -7 Q0 -10 6 -5 L8 0 Q1 3 -7 1Z" fill="#493027"/>
+  const leg = (kind, near) => `<g class="seasonal-deer-leg" data-leg="${kind}" data-near="${near}">
+    <path class="upper" stroke="url(#${id}${near ? "nearLeg" : "farLeg"})" stroke-width="${kind === "front" ? 16 : 21}" stroke-linecap="round" fill="none"/>
+    <path class="lower" stroke="url(#${id}${near ? "nearLeg" : "farLeg"})" stroke-width="${near ? 9 : 8}" stroke-linecap="round" fill="none"/>
+    <path class="hoof" d="M-6 -7 Q0 -10 6 -5 L8 0 Q1 3 -7 1Z" fill="${near ? "#493027" : "#614537"}"/>
   </g>`;
   return `<svg viewBox="0 0 260 275" width="100%" aria-hidden="true">
     <defs>
-      <radialGradient id="${id}coat" cx=".48" cy=".31" r=".77">
-        <stop stop-color="#d7a16c"/><stop offset=".66" stop-color="#b67b4d"/><stop offset="1" stop-color="#894f32"/>
-      </radialGradient>
+      <linearGradient id="${id}nearLeg" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="174" y2="264">
+        <stop stop-color="#b98154"/><stop offset=".57" stop-color="#bc895c"/><stop offset="1" stop-color="#98704c"/>
+      </linearGradient>
+      <linearGradient id="${id}farLeg" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="174" y2="264">
+        <stop stop-color="#935c38"/><stop offset=".62" stop-color="#936139"/><stop offset="1" stop-color="#785133"/>
+      </linearGradient>
       <linearGradient id="${id}neck" x1="0" y1=".42" x2="1" y2=".63">
         <stop stop-color="#a4653d"/><stop offset=".65" stop-color="#b57d4d"/><stop offset="1" stop-color="#dcb583"/>
       </linearGradient>
@@ -220,15 +282,16 @@ function seasonalDeerArt(rudolph, partyHat) {
     </defs>
     <g class="seasonal-deer-hit">
     ${leg("hind", false)}${leg("front", false)}
-    <g class="seasonal-deer-tail" style="transform-origin:63px 145px">
-      <use href="#${id}deer" clip-path="url(#${id}tail)"/>
-    </g>
     <path class="seasonal-deer-neck" fill="url(#${id}neck)"/>
     <path class="seasonal-deer-throat" fill="none" stroke="#f0cda1" stroke-width="4" stroke-linecap="round" opacity=".30"/>
-    <path d="M60 142Q78 130 113 134Q138 130 160 144Q174 154 170 173Q163 188 141 193
-      Q118 194 103 185Q91 190 72 191Q50 184 50 167Q49 152 60 142Z" fill="${coat}" stroke="#a86b41" stroke-width="1.2"/>
-    <path d="M62 153Q86 142 119 146" fill="none" stroke="#f3be87" stroke-opacity=".35" stroke-width="5" stroke-linecap="round"/>
     ${leg("hind", true)}${leg("front", true)}
+    <g class="seasonal-deer-body">
+      <g class="seasonal-deer-tail" style="transform-origin:63px 145px">
+        <use href="#${id}deer" clip-path="url(#${id}tail)"/>
+      </g>
+      <image class="seasonal-deer-barrel" href="${url("images/reindeer-grazing-body.webp")}"
+        x="49" y="131" width="125" height="63" preserveAspectRatio="none"/>
+    </g>
     <g class="seasonal-deer-head">
       <g class="seasonal-deer-ear" style="transform-origin:147px 76px">
         <use href="#${id}deer" clip-path="url(#${id}ear)"/>
@@ -240,6 +303,15 @@ function seasonalDeerArt(rudolph, partyHat) {
       ${rudolph ? `<ellipse cx="213" cy="93" rx="7.2" ry="6.6" fill="url(#${id}nose)"/>` : ""}
       ${partyHat ? `<g transform="translate(166 65) rotate(14) scale(.68)">${seasonalPartyHat()}</g>` : ""}
     </g>
+    </g>
+  </svg>`;
+}
+
+function seasonalSnowmobileArt() {
+  return `<svg viewBox="0 0 540 360" width="100%" aria-hidden="true">
+    <g class="snowmobile-suspension">
+      <image class="seasonal-painted" href="${url("images/santa-snowmobile.webp")}" width="540" height="360"/>
+      <g class="snow-track-source" transform="translate(37 340)"/>
     </g>
   </svg>`;
 }

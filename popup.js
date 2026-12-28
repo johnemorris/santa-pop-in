@@ -30,6 +30,7 @@ const advancedGroups = [
   ]],
   ["advanced-off-season", "Off-season Santa activities", ["cocoa", "golf", "vacation", "casual", "humor", "farewell"]
     .map((id) => [id, SANTA_SEASONAL_ACTS[id], id])],
+  ["advanced-winter", "Winter activities", [[null, "Snowmobile Santa", "snowmobile"]]],
   ["advanced-reindeer", "Reindeer activities", [
     ["grazing", SANTA_SEASONAL_ACTS.grazing, "grazing"], [null, "Grazing group", "grazing-group"],
     [null, "Grazing Rudolph", "grazing-rudolph"],
@@ -641,7 +642,7 @@ tryButtons.forEach((btn) =>
       btn.textContent = "Santa's coming…";
     }
     const payload = { type: "santa-summon", act: btn.dataset.try };
-    if (btn.closest("#advancedActivities") && Object.hasOwn(SANTA_SEASONAL_ACTS, payload.act)) {
+    if (btn.closest("#advancedActivities") && (Object.hasOwn(SANTA_SEASONAL_ACTS, payload.act) || payload.act === "snowmobile")) {
       const previewState = await chrome.tabs.sendMessage(tab.id, {
         type: "santa-ping", previewAct: payload.act,
       }).catch(() => null);
