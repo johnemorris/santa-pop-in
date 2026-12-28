@@ -77,28 +77,40 @@ const SEASONAL_WARDROBES = {
   casual: { sleeve: "short-sleeve", shoulder: [84, 102], farShoulder: [172, 107],
     shirt: "M0 0H260V158H190Q188 175 162 175Q111 177 66 158H0Z",
     pelvis: "M0 0H260V169H193Q186 190 168 194Q117 204 83 184L67 172H0Z",
-    overlap: "M71 167H182Q180 190 173 203Q160 208 147 218Q123 221 88 216Q72 215 66 208Q73 196 71 167Z",
+    overlapDepth: 43,
     inseam: "M164 159Q162 209 121 234L116 305",
     hips: [[97, 177], [151, 179]] },
   golf: { sleeve: "short-sleeve", shoulder: [83, 104], farShoulder: [171, 111],
     shirt: "M0 0H260V154H188Q183 178 152 179Q106 177 69 160H0Z",
     pelvis: "M0 0H260V170H189Q182 195 148 198Q95 201 76 181L68 170H0Z",
-    overlap: "M72 163H182Q181 190 172 207Q154 214 144 214Q127 224 110 223Q88 222 73 215Q67 212 70 201Q73 186 72 163Z",
+    overlapDepth: 44,
     inseam: "M157 161Q161 207 126 224L118 305",
     hips: [[97, 177], [147, 181]] },
   vacation: { sleeve: "hawaiian-sleeve", shoulder: [88, 108], farShoulder: [175, 119],
     shirt: "M0 0H260V193H194Q174 211 135 208Q100 207 54 191H0Z",
     pelvis: "M0 0H260V196H193Q176 214 144 219Q94 221 69 201L58 193H0Z",
-    overlap: "M69 188Q124 197 181 193Q183 212 175 219Q154 222 141 227Q117 229 93 224Q78 222 74 216Z",
+    overlapDepth: 26,
     inseam: "M156 184Q144 225 128 224L115 305",
     hips: [[98, 198], [151, 204]] },
   party: { sleeve: "tuxedo-sleeve", shoulder: [84, 110], farShoulder: [171, 116],
     shirt: "M0 0H260V198H193Q171 209 156 204Q145 221 89 212L63 201H0Z",
     pelvis: "M0 0H260V203H192Q173 220 148 225Q100 229 76 213L64 201H0Z",
-    overlap: "M75 191H180Q181 216 173 225Q157 226 140 231Q117 233 94 229Q77 227 73 221Z",
+    overlapDepth: 24,
     inseam: "M158 192Q153 221 123 224L117 305",
     hips: [[98, 204], [147, 210]] },
 };
+
+// The overlap is a seat of fabric behind both legs. Taper it inside the
+// hips below the waistband so a passing thigh cannot expose an extra hem.
+function seasonalHipOverlap({ hips: [[backX, backY], [frontX, frontY]], overlapDepth }) {
+  const top = Math.min(backY, frontY) - 15;
+  const center = (backX + frontX) / 2;
+  const bottom = (backY + frontY) / 2 + overlapDepth;
+  return `M${backX - 26} ${top}H${frontX + 23}
+    C${frontX + 21} ${bottom - 17} ${frontX + 6} ${bottom - 9} ${frontX - 7} ${bottom - 7}
+    Q${center + 10} ${bottom + 1} ${center} ${bottom}
+    C${backX - 13} ${bottom - 1} ${backX - 21} ${bottom - 10} ${backX - 26} ${top}Z`;
+}
 
 function seasonalSantaArt(outfit, prop, lines) {
   const id = `seasonalSanta${++seasonalArtId}`;
@@ -179,7 +191,7 @@ function seasonalSantaArt(outfit, prop, lines) {
         <image id="${id}wardrobe" href="${url(`images/santa-${outfit}.webp`)}" width="260" height="305"/>
         ${clip("torso", wardrobe.pelvis + (outfit === "party"
           ? "M89 0H143V34Q116 34 94 53L89 50Z" : ""))}
-        ${clip("hipOverlap", wardrobe.overlap)}
+        ${clip("hipOverlap", seasonalHipOverlap(wardrobe))}
         ${clip("trousers", "M0 0H260V305H0Z" + wardrobe.shirt)}
         ${clip("backLeg", wardrobe.inseam + "H0V158Z")}
         ${clip("frontLeg", wardrobe.inseam + "H260V157Z")}
