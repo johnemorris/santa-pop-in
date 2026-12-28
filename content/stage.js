@@ -54,19 +54,31 @@ const CSS = `
     0%, 100% { transform: rotate(-1.6deg); }
     50%      { transform: rotate(1.6deg); }
   }
-  .seasonal-santa svg { overflow: visible; }
-  .seasonal-santa svg .rig-part { transform-box: view-box; }
-  .seasonal-held-sign { position: absolute; left: 78%; top: 9%; width: 65%;
-                        transform-origin: 25% 100%; }
-  .seasonal-held-sign svg { width: 100%; height: auto; }
-  .waddle .seasonal-free-arm, .waddle .seasonal-cocoa-arm, .waddle .seasonal-suitcase {
-    animation: seasonalArm .72s ease-in-out infinite alternate;
+  .santa-hit-area {
+    position: absolute; inset: 0; z-index: 6; pointer-events: auto; cursor: pointer;
+    clip-path: polygon(1% 43%, 33% 17%, 50% 0, 80% 0, 85% 28%, 85% 41%, 100% 57%,
+                       99% 67%, 78% 77%, 96% 93%, 79% 97%, 61% 88%, 51% 99%, 29% 99%, 24% 73%, 1% 64%);
   }
-  .seasonal-free-arm, .seasonal-cocoa-arm { transform-origin: 197px 134px; }
-  .seasonal-suitcase { transform-origin: 105px 176px; }
-  .waddle .seasonal-cocoa-arm { animation-name: seasonalCarry; }
-  @keyframes seasonalArm { from { transform: rotate(-8deg); } to { transform: rotate(8deg); } }
-  @keyframes seasonalCarry { from { transform: rotate(-3deg); } to { transform: rotate(5deg); } }
+  .rig-carry > .santa-hit-area {
+    clip-path: polygon(27% 11%, 38% 0, 60% 0, 66% 24%, 84% 50%, 83% 55%, 68% 56%,
+                       70% 74%, 80% 89%, 78% 95%, 58% 94%, 47% 77%, 35% 81%,
+                       38% 95%, 18% 95%, 15% 85%, 19% 63%, 23% 31%, 15% 27%);
+  }
+  .rig-blower > .santa-hit-area { clip-path: polygon(10% 0, 75% 0, 76% 31%, 95% 69%, 87% 100%, 18% 100%, 7% 55%); }
+  .ground-sleigh > .santa-hit-area { inset: 0 1% 0 61%; clip-path: polygon(10% 13%, 48% 0, 75% 9%, 89% 32%, 100% 65%, 89% 88%, 20% 100%, 9% 77%, 1% 48%); }
+  .peek-hit-area { clip-path: polygon(12% 12%, 37% 2%, 61% 0, 100% 5%, 100% 83%, 74% 85%,
+                                      70% 99%, 37% 99%, 30% 93%, 36% 77%, 32% 69%, 8% 66%, 0 56%, 1% 38%, 9% 37%, 18% 42%, 21% 31%, 10% 19%); }
+  .seasonal-santa svg { overflow: visible; }
+  .santa-dismiss-hit .seasonal-painted,
+  .grazing-hit .seasonal-deer-hit { pointer-events: visiblePainted; cursor: pointer; }
+  .seasonal-santa svg .rig-part { transform-box: view-box; }
+  .seasonal-santa svg .leg-back { transform-origin: 30% 68%; }
+  .seasonal-santa svg .leg-front { transform-origin: 51% 68%; }
+  .seasonal-held-sign { position: absolute; left: 62.5%; top: 4%; width: 65%;
+                        transform-origin: 25% 96%; }
+  .seasonal-held-sign svg { width: 100%; height: auto; }
+  .waddle .seasonal-cooler-wheel { animation: coolerRoll .48s linear infinite; }
+  @keyframes coolerRoll { to { transform: rotate(360deg); } }
   .seasonal-steam { animation: cocoaSteam 2s ease-out infinite; }
   .seasonal-steam + .seasonal-steam { animation-delay: -1s; }
   @keyframes cocoaSteam {

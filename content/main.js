@@ -393,14 +393,6 @@ function summonAct(msg, reply) {
   else if (msg.act === "fingers") { fingersPreview = santaFingerPreviewCount(msg.count); run("fingers"); }
   else if (msg.act === "sleigh-team") { sleighTeamPreview = "team"; run("sleigh"); }
   else if (msg.act === "sleigh-rudolph") { sleighTeamPreview = "rudolph"; run("sleigh"); }
-  else if (msg.act === "advent-preview" || msg.act === "christmas-wave") {
-    const now = new Date();
-    const inSeason = msg.act === "advent-preview" ? Boolean(santaAdventDay(now)) : santaAdventChristmas(now);
-    if (!santaSeasonAvailable(settings, inSeason)) {
-      return reply({ ok: false, message: "Turn on Override seasonal restrictions to try this outside its dates." });
-    }
-    run(msg.act);
-  }
   else if (msg.act === "dismantle" && advent()) {
     if (msg.preview) { if (advent().summonDismantle()) run("advent"); reply({ ok: true }); return; }
     advent().dismantleNow().then((r) => {
@@ -442,11 +434,19 @@ function summonAct(msg, reply) {
     return;
   }
   else if (Object.hasOwn(ACTS, msg.act)) run(msg.act);
+  else return reply({ ok: false, message: "This page doesn't have that activity yet. Reload it and try again." });
   reply({ ok: true });
 }
 try {
   globalThis.chrome?.runtime?.onMessage?.addListener((msg, _sender, reply) => {
-    if (msg?.type === "santa-ping") { reply({ ok: true, active: isActiveHere() }); return; }
+    if (msg?.type === "santa-ping") {
+      reply({
+        ok: true,
+        active: isActiveHere(),
+        previewReady: typeof msg.previewAct === "string" && Object.hasOwn(ACTS, msg.previewAct),
+      });
+      return;
+    }
     if (msg?.type === "santa-activity") { applyActivity(msg); reply({ ok: true }); return; }
     if (msg?.type !== "santa-summon") return;
     // A popup/worker preview may arrive before the tab's first ownership snapshot.

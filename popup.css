@@ -130,3 +130,8 @@ footer a { text-decoration: none; }
 #treeMsg { min-height: 16px; margin-top: 6px; font-size: 12px; font-weight: 600; color: #b45309; }
 #treeMsg:empty { display: none; }
 #resetTreeBtn.armed { background: #fef2f2; color: #991b1b; font-weight: 600; }
+
+.diagnostics { background: none; border: 0; padding: 0; color: #475569;
+               font: inherit; font-size: 11px; cursor: pointer; }
+.diagnostics:hover { text-decoration: underline; }
+#extensionVersion { font-size: 10px; }

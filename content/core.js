@@ -94,6 +94,7 @@ const Sound = (() => {
   const cache = {};
   const playing = new Set();
   let loop = null;
+  let chuckle = null;
 
   function audio(name) {
     if (!cache[name]) {
@@ -123,6 +124,7 @@ const Sound = (() => {
       signal?.removeEventListener("abort", abort);
       playing.delete(me);
       if (loop === me) loop = null;
+      if (chuckle === me) chuckle = null;
     };
     const me = { stop(immediate = false) {
       if (immediate) {
@@ -168,6 +170,12 @@ const Sound = (() => {
   return {
     canePop: () => play("cane-pop", 0.8),
     dance: () => play("dance", 1),
+    chuckle: (signal) => {
+      if (!settings.santaSound || signal.aborted) return;
+      loop?.stop(true);
+      chuckle?.stop(true);
+      try { chuckle = track("chuckle", .82, signal); } catch { /* audio is optional */ }
+    },
     sleigh: (signal) => loopFor("sleigh-bells", 0.35, signal),
     walk: (signal) => loopFor("walk-bells", 0.225, signal),
     sign: () => play("sign", 0.7),

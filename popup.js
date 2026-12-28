@@ -15,26 +15,31 @@ const lightMode = $("#lightMode");
 const constantSnow = $("#constantSnow");
 const snowHint = $("#snowHint");
 const seasonalOverride = $("#seasonalOverride");
+const advanced = $('[data-group="advanced"]');
+$("#extensionVersion").textContent = `v${chrome.runtime.getManifest().version}`;
+chrome.management?.getSelf?.().then((info) => {
+  advanced.hidden = info.installType !== "development";
+}).catch(() => {});
 
 const advancedGroups = [
-  ["Christmas activities", [
+  ["advanced-christmas", "Christmas activities", [
     ["peek", "Side peek and finger countdown", "peek"], ["walk", "Christmas stroll", "walk"],
     ["sleigh", "Reindeer sleigh ride", "sleigh"], ["sign", "Christmas countdown sign", "sign"],
     ["drop", "Candy-cane hang", "drop"], ["advent", "Advent tree and deliveries"],
     [null, "Advent delivery preview", "advent-preview"], [null, "Christmas Day wave", "christmas-wave"],
   ]],
-  ["Off-season Santa activities", ["cocoa", "golf", "vacation", "casual", "humor", "farewell"]
+  ["advanced-off-season", "Off-season Santa activities", ["cocoa", "golf", "vacation", "casual", "humor", "farewell"]
     .map((id) => [id, SANTA_SEASONAL_ACTS[id], id])],
-  ["Reindeer activities", [
+  ["advanced-reindeer", "Reindeer activities", [
     ["grazing", SANTA_SEASONAL_ACTS.grazing, "grazing"], [null, "Grazing group", "grazing-group"],
     [null, "Grazing Rudolph", "grazing-rudolph"],
   ]],
-  ["New Year's activities", [
+  ["advanced-new-year", "New Year's activities", [
     ["newYear", SANTA_SEASONAL_ACTS.newYear],
     [null, "Before New Year", "new-year-before"], [null, "After New Year", "new-year-after"],
     ["partyDeer", SANTA_SEASONAL_ACTS.partyDeer, "party-deer"],
   ]],
-  ["Decorations and effects", [
+  ["advanced-effects", "Decorations and effects", [
     ["cloud", "Snow cloud", "cloud"], ["santaConstantSnow", "Constant snow"],
     ["cardSnow", "Snow on boxes"], ["elves", "Snow swept clean"], ["blower", "Leaf blower", "blower"],
     ["canes", "Candy canes", "cane"], ["dance", "Click to dance"], ["quotes", "Festive speech bubbles"],
@@ -43,9 +48,10 @@ const advancedGroups = [
     ["decor:trees", "Snowy pines"], ["decor:ornaments", "Pine ornaments"],
   ]],
 ];
-for (const [title, activities] of advancedGroups) {
+for (const [key, title, activities] of advancedGroups) {
   const group = document.createElement("details");
   group.className = "advanced-activities acts";
+  group.dataset.group = key;
   const heading = document.createElement("summary");
   heading.textContent = title;
   group.append(heading);
@@ -82,39 +88,41 @@ const actBoxes = [...document.querySelectorAll("[data-act]")];
 const decorBoxes = [...document.querySelectorAll("[data-decor]")];
 const constantSnowBoxes = [constantSnow, $("[data-constant-snow]")];
 
-// Accordion groups: collapsible sections that remember how the user left
-// them. The open/closed state is a per-device UI preference, so it lives
-// in local storage rather than sync settings. All groups start collapsed
-// for new users; saved state wins for returning users.
+// Popup layout is a per-device preference, independent of activity settings.
 const groupEls = [...document.querySelectorAll("[data-group]")];
 const groupState = {};
-function applyGroup(groupEl) {
-  const open = Boolean(groupState[groupEl.dataset.group]);
-  groupEl.classList.toggle("open", open);
-  const head = groupEl.querySelector(".group-head");
-  if (head) head.setAttribute("aria-expanded", String(open));
-  const groupBody = groupEl.querySelector(".group-body");
-  if (groupBody) groupBody.inert = !open;
-}
-groupEls.forEach((groupEl) => {
-  applyGroup(groupEl);
-  groupEl.querySelector(".group-head")?.addEventListener("click", () => {
-    const key = groupEl.dataset.group;
-    groupState[key] = !groupState[key];
-    applyGroup(groupEl);
-    if (key !== "advanced") {
-      const { advanced, ...remembered } = groupState;
-      chrome.storage.local?.set({ santaPopupGroups: remembered });
+chrome.storage.local.get({ santaPopupGroups: {} }, (data) => {
+  if (!chrome.runtime.lastError) Object.assign(groupState, data?.santaPopupGroups);
+  const remember = (key, open) => {
+    groupState[key] = open;
+    chrome.storage.local.set({ santaPopupGroups: groupState }, () => {
+      void chrome.runtime.lastError;
+    });
+  };
+  for (const group of groupEls) {
+    const key = group.dataset.group;
+    if (group.localName === "details") {
+      group.open = groupState[key] === true;
+      group.querySelector("summary").addEventListener("click", (event) => {
+        event.preventDefault();
+        group.open = !group.open;
+        remember(key, group.open);
+      });
+      continue;
     }
-  });
-});
-chrome.storage.local?.get({ santaPopupGroups: null }, (data) => {
-  if (chrome.runtime.lastError) return;
-  const saved = data?.santaPopupGroups;
-  if (saved && typeof saved === "object") {
-    const { advanced, ...remembered } = saved;
-    Object.assign(groupState, remembered);
-    groupEls.forEach(applyGroup);
+    const head = group.querySelector(".group-head");
+    const content = group.querySelector(".group-body");
+    const render = () => {
+      const open = groupState[key] === true;
+      group.classList.toggle("open", open);
+      head.setAttribute("aria-expanded", String(open));
+      content.inert = !open;
+    };
+    render();
+    head.addEventListener("click", () => {
+      remember(key, groupState[key] !== true);
+      render();
+    });
   }
 });
 
@@ -403,14 +411,10 @@ resetTreeBtn?.addEventListener("click", () => {
 
 function setTryEnabled(on) {
   pageReachable = on;
-  const now = new Date();
   tryButtons.forEach((b) => {
     if (b === giftDropBtn) return;
-    const dateGate = b.dataset.try === "christmas-wave" || b.dataset.try === "advent-preview";
-    const inSeason = b.dataset.try === "christmas-wave" ? santaAdventChristmas(now) : Boolean(santaAdventDay(now));
-    const allowed = !dateGate || santaSeasonAvailable({ santaSeasonalOverride: seasonalOverride.checked }, inSeason);
-    b.disabled = !on || !allowed;
-    b.title = !on ? "Santa can't run on this page" : allowed ? "" : "Turn on Override seasonal restrictions to preview this outside its dates";
+    b.disabled = !on;
+    b.title = on ? "" : "Santa can't run on this page";
   });
   renderGiftButton();
   renderTreeControls();
@@ -526,7 +530,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "sync") return;
   if (changes.santaSeasonalOverride) {
     seasonalOverride.checked = changes.santaSeasonalOverride.newValue === true;
-    setTryEnabled(pageReachable);
   }
   if (changes.santaCanesCaught) renderCanes(changes.santaCanesCaught.newValue);
   if (changes.santaSnoozeUntil) {
@@ -599,7 +602,6 @@ constantSnowBoxes.forEach((box) => box.addEventListener("change", () => {
 
 seasonalOverride.addEventListener("change", () => {
   saveSettings({ santaSeasonalOverride: seasonalOverride.checked });
-  setTryEnabled(pageReachable);
 });
 
 decorBoxes.forEach((b) =>
@@ -639,6 +641,15 @@ tryButtons.forEach((btn) =>
       btn.textContent = "Santa's coming…";
     }
     const payload = { type: "santa-summon", act: btn.dataset.try };
+    if (btn.closest("#advancedActivities") && Object.hasOwn(SANTA_SEASONAL_ACTS, payload.act)) {
+      const previewState = await chrome.tabs.sendMessage(tab.id, {
+        type: "santa-ping", previewAct: payload.act,
+      }).catch(() => null);
+      if (!previewState?.previewReady) {
+        showPageBanner("Reload this tab to use the current Santa activity previews.", { reload: true });
+        return;
+      }
+    }
     if (payload.act === "fingers") payload.count = Number($("#fingersPreviewCount").value);
     chrome.tabs.sendMessage(tab.id, payload, (resp) => {
       if (chrome.runtime.lastError) {
@@ -650,15 +661,18 @@ tryButtons.forEach((btn) =>
       } else if (resp?.message) {
         msg.textContent = resp.message;
         renderGiftButton();
-      } else {
+      } else if (resp?.ok) {
         window.close();
+      } else {
+        msg.textContent = "Santa did not start. Reload this tab and try again.";
       }
     });
   })
 );
 
 $("#copyDiagnostics").addEventListener("click", async () => {
-  const status = $("#advancedMsg");
+  const status = $("#diagnosticsMsg");
+  status.hidden = false;
   try {
     const data = mergeSantaSettings(await chrome.storage.sync.get(null));
     const diagnostics = {
