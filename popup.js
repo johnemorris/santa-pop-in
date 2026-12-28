@@ -74,8 +74,8 @@ for (const [key, title, activities] of advancedGroups) {
       button.type = "button";
       button.className = "try-mini";
       button.dataset.try = preview;
-      button.textContent = "Try It Now";
-      button.setAttribute("aria-label", `Try It Now — ${name}`);
+      button.textContent = "Try";
+      button.setAttribute("aria-label", `Try — ${name}`);
       row.append(button);
     }
     group.append(row);

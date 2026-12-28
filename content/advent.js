@@ -1145,7 +1145,7 @@ const Advent = (() => {
     // The open palms support today's actual present. Keep it in the rig so
     // it follows his hands through every phase of the existing waddle.
     const rigH = Math.round(width * 305 / 260);
-    let carried = null, carryArt = null, carryF = 0;
+    let carried = null, carryArt = null, carryF = 0, giftShadow = null;
     if (spotIt) {
       carryF = Math.max(ADVENT_PRESENT_MIN_F, tree.u * spotIt.s);
       carryArt = adventPresentSVG(job.day, { f: carryF, tilt: spotIt.tilt, bow: spotIt.bow, look: spotIt.look, nx: spotIt.nx || 0 });
@@ -1158,6 +1158,8 @@ const Advent = (() => {
       const palmY = rigH * 0.54 + Math.abs(Math.sin(spotIt.tilt * Math.PI / 180)) * width * 0.055;
       carried.style.left = `${palmX - carryArt.ox}px`;
       carried.style.top = `${palmY - carryArt.oy}px`;
+      giftShadow = addShadow(actor, "seasonal-projection");
+      giftShadow.style.cssText = `left:${palmX - carryF * .45}px;width:${carryF * .9}px;bottom:${bootInset - 5}px;`;
     }
     const from = -width - 10;
     const exitX = W + 10;
@@ -1239,6 +1241,10 @@ const Advent = (() => {
         ],
         { duration: 1250, easing: "ease-in-out", fill: "forwards" }
       );
+      giftShadow?.animate(
+        [{ transform: "none", opacity: .55 }, { transform: `translateX(${dx}px)`, opacity: .72, offset: .6 }, { transform: `translateX(${dx}px)`, opacity: .72 }],
+        { duration: 1250, easing: "ease-in-out", fill: "forwards" }
+      );
       await Promise.all([played(bend, signal), lower ? played(lower, signal) : Promise.resolve()]);
       if (signal.aborted) return;
       if (demoJob && target) {
@@ -1257,6 +1263,7 @@ const Advent = (() => {
         placedNoDrop = 0;
       }
       carried?.remove();
+      giftShadow?.remove();
       carried = null;
       // The newly placed gift stays in front of Santa throughout the exit;
       // the older gifts remain behind him.

@@ -221,6 +221,10 @@ async function actSleigh(signal) {
 
   const bottomOff = 6 + Snow.heightAt(W / 2) * 0.5;
   const actor = el("div", { className: "actor", style: `bottom:${bottomOff}px;` });
+  if (pose.ground) {
+    addShadow(actor, "sleigh-contact");
+    addShadow(actor, "sleigh-puller-contact");
+  }
   const body = teamFlight
     ? buildTeamSleigh(actor, team, width)
     : pose.animation

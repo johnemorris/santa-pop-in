@@ -68,7 +68,11 @@ const CSS = `
   .ground-sleigh > .santa-hit-area { inset: 0 1% 0 61%; clip-path: polygon(10% 13%, 48% 0, 75% 9%, 89% 32%, 100% 65%, 89% 88%, 20% 100%, 9% 77%, 1% 48%); }
   .peek-hit-area { clip-path: polygon(12% 12%, 37% 2%, 61% 0, 100% 5%, 100% 83%, 74% 85%,
                                       70% 99%, 37% 99%, 30% 93%, 36% 77%, 32% 69%, 8% 66%, 0 56%, 1% 38%, 9% 37%, 18% 42%, 21% 31%, 10% 19%); }
-  .seasonal-santa svg, .grazing-hit { overflow: visible; }
+  .seasonal-santa svg, .ground-accessory svg, .grazing-hit { overflow: visible; }
+  .ground-accessory { position: absolute; inset: 0; }
+  .ground-accessory .rolling-art { pointer-events: visiblePainted; cursor: pointer; }
+  .ground-accessory svg { height: 100%; }
+  .seasonal-santa { z-index: 1; }
   .grazing-ground { position: fixed; inset: auto 0 0; z-index: 1; pointer-events: none;
                     background: linear-gradient(to top, #e8efeb99, #edf3efaa 45%, transparent);
                     animation: grazingReveal .8s ease-out; }
@@ -85,13 +89,12 @@ const CSS = `
   .waddle .seasonal-arm { animation: seasonalArmSwing var(--walk-cycle) ease-in-out infinite; }
   .waddle .seasonal-arm.far { animation-delay: calc(var(--walk-cycle) / -2); }
   .waddle .seasonal-arm.holding { animation-name: seasonalCarrySwing; }
-  .waddle .seasonal-arm.towing { animation: none; }
+  .waddle .seasonal-arm.towing { animation-name: seasonalTowSwing; }
   .seasonal-arm.waving { animation: seasonalWave 1.05s ease-in-out infinite; }
-  @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(11deg); } 50% { transform: rotate(-11deg); } }
+  @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(7deg); } 50% { transform: rotate(-7deg); } }
   @keyframes seasonalCarrySwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-3deg); } }
   @keyframes seasonalWave { 0%, 100% { transform: rotate(8deg); } 50% { transform: rotate(-10deg); } }
-  .waddle .seasonal-cooler-wheel { animation: coolerRoll .48s linear infinite; }
-  @keyframes coolerRoll { to { transform: rotate(360deg); } }
+  @keyframes seasonalTowSwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-2deg); } }
   .seasonal-steam { animation: cocoaSteam 2s ease-out infinite; }
   .seasonal-steam + .seasonal-steam { animation-delay: -1s; }
   @keyframes cocoaSteam {
@@ -105,6 +108,14 @@ const CSS = `
   .shadow { position: absolute; left: 12%; right: 12%; bottom: -5px; height: 10px;
             border-radius: 50%; background: radial-gradient(closest-side, rgba(20,30,50,.28), transparent);
             pointer-events: none; }
+  .shadow.seasonal-contact { left: 17%; right: 19%; bottom: 2.5%; height: 8%; }
+  .shadow.seasonal-projection { left: 50%; right: 8%; bottom: 3%; height: 7%; opacity: .55; }
+  .shadow.seasonal-projection.golf { left: 2%; right: 63%; }
+  .shadow.seasonal-projection.groceries, .shadow.seasonal-projection.trash { left: 23%; right: 51%; }
+  .shadow.seasonal-projection.sign, .shadow.seasonal-projection.farewell { left: 61%; right: -25%; opacity: .43; }
+  .shadow.sleigh-contact { left: 8%; right: 56%; }
+  .shadow.sleigh-puller-contact { left: 68%; right: 9%; }
+  .shadow.cooler-contact { left: -30%; right: 89%; bottom: 2.6%; height: 7%; }
   .note { position: fixed; font: 700 20px/1 system-ui, sans-serif; color: #c1121f;
           text-shadow: 0 1px 2px rgba(0,0,0,.25); pointer-events: none; z-index: 4; }
   .spark { position: fixed; width: 6px; height: 6px; pointer-events: none; z-index: 1;
@@ -675,7 +686,7 @@ function played(anim, signal) {
 }
 
 // A soft contact shadow so walkers feel planted on the ground.
-const addShadow = (actor) => el("div", { className: "shadow" }, actor);
+const addShadow = (actor, ...classes) => el("div", { className: ["shadow", ...classes].join(" ") }, actor);
 
 // Moves an actor straight across the window, entering and leaving just off
 // screen (pad px), optionally running overrun px further out on the far side.

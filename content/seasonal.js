@@ -23,27 +23,33 @@ function seasonalWrap(message) {
   const lines = [""];
   for (const word of message.split(" ")) {
     const last = lines.at(-1);
-    if (last.length + word.length + 1 > 18) lines.push(word);
+    if (last && last.length + word.length + 1 > 15) lines.push(word);
     else lines[lines.length - 1] = last ? `${last} ${word}` : word;
   }
   return lines;
 }
 
-// Mount the board by its left-side handle so it clears Santa's face.
+// The pole sits behind the painted fingers, with the board offset from the face.
 function seasonalSignSVG(lines, party = false) {
   const fill = party ? "#24212f" : "#fff4d9";
   const trim = party ? "#eac873" : "#783f27";
-  const ink = party ? "#fff5cb" : "#462d29";
-  const top = 58 - (lines.length - 1) * 10;
+  const ink = party ? "#fff5cb" : "#2f1b18";
+  const height = lines.length * 24 + 15;
+  const top = -height + 3;
+  const measure = document.createElement("canvas").getContext("2d");
   return `<g class="sign-board" role="img">
     <title>${lines.join(" ")}</title>
-    <rect x="13" y="88" width="12" height="60" rx="4" fill="#865934" stroke="#533523" stroke-width="2"/>
-    <rect x="4" y="10" width="146" height="94" rx="13" fill="${trim}"/>
-    <rect x="9" y="15" width="136" height="84" rx="10" fill="${fill}"/>
-    <path d="M19 23h13m90 0h13M19 91h13m90 0h13" fill="none" stroke="${trim}" stroke-width="2" stroke-linecap="round"/>
-    ${lines.map((text, i) => `<text x="77" y="${top + i * 20}" dominant-baseline="middle" text-anchor="middle"
-      fill="${ink}" font-family="system-ui,sans-serif" font-size="${party && i === 2 ? 23 : 13}"
-      font-weight="800">${text}</text>`).join("")}
+    <path d="M14 24V${top + 17}H72" fill="none" stroke="#503321" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M12 23V${top + 15}H72" fill="none" stroke="#b98958" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="62" y="${top}" width="172" height="${height}" rx="8" fill="${trim}"/>
+    <rect x="66" y="${top + 4}" width="164" height="${height - 8}" rx="5" fill="${fill}"/>
+    ${lines.map((text, i) => {
+      const fontSize = party && i === 2 ? 26 : 22;
+      measure.font = `800 ${fontSize}px system-ui, sans-serif`;
+      const fit = measure.measureText(text).width > 152 ? 'textLength="152" lengthAdjust="spacingAndGlyphs"' : "";
+      return `<text x="148" y="${top + 25 + i * 24}" text-anchor="middle" ${fit}
+        fill="${ink}" font-family="system-ui,sans-serif" font-size="${fontSize}" font-weight="800">${text}</text>`;
+    }).join("")}
   </g>`;
 }
 
@@ -77,20 +83,57 @@ function protectSeasonalTextbox(actor, parts = [actor]) {
   return () => cancelAnimationFrame(frame);
 }
 
+// A wheeled prop shares the actor's travel transform. Its rolling art and
+// contact shadow sit outside the animated body, with a link to the moving wrist.
+function mountRollingAccessory(actor, wrist, { artwork, contact, hitch, grip }) {
+  addShadow(actor, contact);
+  const ground = el("div", { className: "ground-accessory" }, actor);
+  ground.innerHTML = artwork;
+  const svg = ground.firstElementChild;
+  const wheels = [...svg.querySelectorAll("[data-wheel-radius]")];
+  const handle = svg.querySelector(".rolling-handle");
+  let origin;
+  let frame;
+  const update = () => {
+    const plane = svg.getScreenCTM();
+    const hand = wrist.getScreenCTM();
+    if (plane?.a && hand) {
+      const point = new DOMPoint(...grip).matrixTransform(hand).matrixTransform(plane.inverse());
+      handle.setAttribute("d", `M${hitch.join(" ")} L${point.x} ${point.y}`);
+      origin ??= plane.e;
+      const distance = (plane.e - origin) / plane.a;
+      for (const wheel of wheels) {
+        const angle = distance * 180 / (Math.PI * Number(wheel.dataset.wheelRadius));
+        wheel.style.transform = `rotate(${angle % 360}deg)`;
+      }
+    }
+    frame = requestAnimationFrame(update);
+  };
+  update();
+  return { art: svg.querySelector(".rolling-art"), stop: () => cancelAnimationFrame(frame) };
+}
+
 async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } = {}) {
   const W = window.innerWidth;
   const width = Math.round(Math.min(145 * sizeScale(), W * (lines ? .62 : .85)));
   const calm = reducedMotion?.matches;
   const actor = el("div", { className: "actor", style: `width:${width}px;bottom:${4 + Snow.heightAt(W / 2) * .5}px;` });
-  addShadow(actor);
+  addShadow(actor, "seasonal-contact");
   const body = el("div", { className: "rig seasonal-santa", style: "aspect-ratio:260 / 305;" }, actor);
   body.innerHTML = seasonalSantaArt(outfit, prop, lines);
 
   const accessory = body.querySelector(".seasonal-held-accessory");
-  const stopProtecting = protectSeasonalTextbox(actor, accessory ? [actor, accessory] : [actor]);
+  if (accessory) addShadow(actor, "seasonal-projection", prop);
+  const rolling = prop === "cooler"
+    ? mountRollingAccessory(actor, body.querySelector(".seasonal-wrist"), {
+      artwork: seasonalCooler(), contact: "cooler-contact", hitch: [12, 241], grip: [10, 5],
+    })
+    : null;
+  const visibleParts = [actor, accessory, rolling?.art].filter(Boolean);
+  const stopProtecting = protectSeasonalTextbox(actor, visibleParts);
   const dismissal = dismissibleSanta(actor, body, actSignal);
   const { signal } = dismissal;
-  const center = Math.max(4, W * .5 - width * (lines ? .68 : .5));
+  const center = Math.max(4, W * .5 - width * (lines ? .75 : rolling ? .25 : .5));
   const speed = 85 * sizeScale();
   try {
     if (calm) {
@@ -101,11 +144,12 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } 
     body.classList.add("waddle");
     if (!lines) {
       const ltr = prop === "book" || prop === "cooler" || Math.random() < .5;
-      const { trip } = crossScreen(actor, ltr, width, { speed, pad: 12, overrun: accessory ? width * .18 : 0 });
+      const tail = rolling ? width * .32 : 0;
+      const { trip } = crossScreen(actor, ltr, width, { speed, pad: 12, overrun: tail });
       await played(trip, signal);
       return;
     }
-    await played(travelActor(actor, -width * 1.14 - 12, center, true, speed).trip, signal);
+    await played(travelActor(actor, -width * 1.46 - 12, center, true, speed).trip, signal);
     if (signal.aborted) return;
     body.classList.remove("waddle");
     if (outfit === "party" && settings.santaActs.newYearConfetti) seasonalConfetti(actor);
@@ -114,6 +158,7 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } 
     body.classList.add("waddle");
     await played(travelActor(actor, center, W + 16, true, speed).trip, signal);
   } finally {
+    rolling?.stop();
     await dismissal.finish();
     stopProtecting();
     actor.remove();
@@ -232,20 +277,21 @@ async function actGrazing(signal, { count = 1, partyHat = false, rudolph = false
   const flip = ltr ? "" : " scaleX(-1)";
   const rudolphIndex = rudolph ? 0 : count > 1 && Math.random() < .08 ? Math.floor(rand(0, count)) : -1;
   const lanes = Math.min(3, count);
-  const baseWidth = Math.min(135 * scale, W / (count === 1 ? 1.6 : Math.max(3.2, Math.ceil(count / lanes) * 1.4)));
+  const baseWidth = Math.min(135 * scale, W / (count === 1 ? 1.6 : Math.max(3.2, count * .76 + 1.35)));
   const bottom = 4 + Snow.heightAt(W / 2) * .5;
-  const baselines = Array.from({ length: lanes }, (_, lane) => bottom + 4 + lane * baseWidth * .22);
+  const laneDepth = baseWidth * .22;
+  const baselines = Array.from({ length: lanes }, (_, lane) => bottom + 4 + lane * laneDepth);
   const ground = grazingGround(W, Math.ceil(baselines.at(-1) + 16), baselines);
   const stopProtectingGround = protectSeasonalTextbox(ground);
+  const spacing = Math.min(baseWidth * .96, (W * .9 - baseWidth) / Math.max(1, count - 1));
   const herd = Array.from({ length: count }, (_, i) => {
-    const lane = i % lanes;
+    const lane = (i + Math.floor(i / lanes)) % lanes;
     const width = Math.round(baseWidth * rand(.90, 1.06));
-    const deer = buildGrazingDeer(width, baselines[lane] - 4, lane, { partyHat, rudolph: i === rudolphIndex });
-    const spacing = baseWidth * .63;
+    const hoofLine = baselines[lane] - 4 + rand(-.02, .02) * baseWidth;
+    const deer = buildGrazingDeer(width, hoofLine, lane, { partyHat, rudolph: i === rudolphIndex });
     return {
       ...deer, width, lane,
-      distance: calm ? W / 2 + (i - (count - 1) / 2) * Math.min(spacing, W / (count + 1)) - width * .5
-        : -baseWidth * 1.15 - i * spacing - 10,
+      distance: W / 2 + ((count - 1) / 2 - i) * spacing - width * .5 + rand(-.14, .14) * spacing,
       speed: rand(42, 51) * scale,
       period: rand(8, 11),
       offset: i * 2.4 + rand(0, 1.8),
@@ -268,8 +314,8 @@ async function actGrazing(signal, { count = 1, partyHat = false, rudolph = false
       spooked = true;
       const now = (performance.now() - started) / 1000;
       const ordered = [...herd].sort((a, b) =>
-        Math.hypot(a.distance - deer.distance, (a.lane - deer.lane) * baseWidth * .22)
-        - Math.hypot(b.distance - deer.distance, (b.lane - deer.lane) * baseWidth * .22));
+        Math.hypot(a.distance - deer.distance, (a.lane - deer.lane) * laneDepth)
+        - Math.hypot(b.distance - deer.distance, (b.lane - deer.lane) * laneDepth));
       ordered.forEach((other, i) => {
         other.runAt = now + i * .15 + (i ? rand(.02, .14) : 0);
       });
@@ -284,9 +330,12 @@ async function actGrazing(signal, { count = 1, partyHat = false, rudolph = false
         resolve();
       };
       const draw = (now) => {
-        const time = (now - started) / 1000;
-        const dt = Math.min(.05, (now - last) / 1000);
-        last = now;
+        // The first frame timestamp can precede performance.now() sampled at
+        // dispatch. Negative dt turns an unbounded leader gap into -Infinity.
+        const clock = Math.max(last, now);
+        const time = (clock - started) / 1000;
+        const dt = Math.min(.05, (clock - last) / 1000);
+        last = clock;
         let remaining = false;
         const leaders = new Map();
         for (const deer of herd) {
@@ -303,18 +352,19 @@ async function actGrazing(signal, { count = 1, partyHat = false, rudolph = false
           const alert = seasonalEase(seasonalClamp(startledFor / .17));
           const running = seasonalEase(seasonalClamp((startledFor - .12) / .55));
           const startle = alert * (1 - running);
-          const crawl = calm ? 0 : (1 - .97 * rest) * (1 - .55 * survey);
-          const runSpeed = Math.max(2.05 * width, calm ? W * .8 : 0);
-          const desiredPace = seasonalMix(speed * crawl * (1 - startle), runSpeed, running);
+          const leaving = calm ? 0 : seasonalEase(seasonalClamp((time - 10 - deer.lane * .4) / .9));
+          const crawl = calm ? 0 : (.12 + .88 * leaving) * (1 - .82 * rest * (1 - leaving));
+          const runSpeed = Math.max(2.25 * width, W * .36);
+          const desiredPace = seasonalMix(speed * (crawl * (1 - startle) + leaving * .75), runSpeed, running);
           const leader = leaders.get(lane);
           const gap = leader ? Math.max(0, leader.distance - deer.distance - baseWidth * 1.05) : Infinity;
-          const pace = dt ? Math.min(desiredPace, gap / dt) : 0;
+          const pace = dt > 0 && leader ? Math.min(desiredPace, gap / dt) : desiredPace;
           deer.distance += pace * dt;
           leaders.set(lane, deer);
           deer.stridePhase = (deer.stridePhase + pace * dt / (width * (.36 + .24 * running))) % 1;
           const x = deer.distance;
           deer.actor.style.transform = `translateX(${ltr ? x : W - width - x}px)${flip}`;
-          const grazing = (1 - survey) * (1 - alert);
+          const grazing = (1 - survey) * (1 - alert) * (1 - leaving);
           const look = Math.sin(elapsed * 3.8) * survey * (1 - alert);
           const stride = desiredPace ? seasonalMix(crawl, 1, running) * (pace / desiredPace) * (1 - startle) : 0;
           poseGrazingDeer(deer, calm && !spooked ? 0 : elapsed, deer.stridePhase, stride, grazing, look, running, startle);
