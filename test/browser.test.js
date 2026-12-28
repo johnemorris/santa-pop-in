@@ -1702,11 +1702,29 @@ async function verifyBrowser(t, { nativeWindows = false } = {}) {
       // Reload destroys the execution context; its evaluate promise need not settle.
       void worker.evaluate(() => chrome.runtime.reload()).catch(() => {});
       await page.locator("santa-pop-in").waitFor({ state: "detached" });
+      // Chrome re-registers manifest content scripts asynchronously after an
+      // extension reload; reloading the page before that finishes leaves it
+      // without a content script. Reuse the upgrade scenario's readiness
+      // synchronization: wake the lazy MV3 worker from an extension page and
+      // wait for its serviceworker event, which only fires once the reloaded
+      // extension (content scripts included) is registered again.
+      const wake = await context.newPage();
+      // Extension pages stay blocked until re-registration completes, so
+      // poll the observable condition (popup page loads) instead of sleeping.
+      const wakeUntil = Date.now() + 15000;
+      for (;;) {
+        try { await wake.goto(`chrome-extension://${extensionId}/popup.html`); break; }
+        catch (error) {
+          if (Date.now() > wakeUntil) throw error;
+          await wake.waitForTimeout(100);
+        }
+      }
+      await wake.evaluate(() => chrome.runtime.sendMessage({ type: "audit-wake" })).catch(() => {});
+      worker = await nextWorker;
+      await wake.close();
       await page.reload();
       await connectWorld();
-      // A reloaded MV3 worker is lazy; an actual content message wakes it.
       await world("void mayShow()");
-      worker = await nextWorker;
       assert.equal((await worker.evaluate(() => chrome.storage.sync.get("santaCanesCaught"))).santaCanesCaught, 1);
       await page.waitForTimeout(150);
       assert.equal(await page.locator("santa-pop-in").count(), 1);
