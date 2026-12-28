@@ -1172,7 +1172,7 @@ test("dismantle show: elves pause to grab; Santa's glitter travels to the tree",
   assert.match(src, /santaAdventStripEntry\(\)/, "each trip rolls its own traffic plan");
   assert.match(src, /await sleep\(grabPause, signal\)/, "the elf pauses at the tree before the ornament lifts");
   assert.match(src, /async function glitterStreak\(signal, x0, y0, x1, y1\)/, "the glitter streak travels hand to tree");
-  assert.match(src, /await glitterStreak\(signal, handX, handY, tx, ty\)/, "the streak lands before the tree fades");
+  assert.match(src, /if \(!walkSignal\.aborted\) await glitterStreak\(walkSignal, handX, handY, tx, ty\)/, "dismissing Santa cancels his streak");
   // Wind-down (John, Dec 10): after landing, glitter winds top to
   // bottom; the fade starts only when it reaches the bottom.
   assert.match(src, /async function glitterWindDown\(signal, r\)/, "the wind-down runs after the streak lands");

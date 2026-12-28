@@ -101,7 +101,7 @@ async function claimReview(now) {
 // share the screen. Claiming marks it done, so it is never shown twice.
 async function claimJingle(now, jingleOk) {
   try {
-    if (!jingleOk || new Date(now).getMonth() !== 11) return false;
+    if (!jingleOk || !santaAutomaticActEligible("jingle", new Date(now))) return false;
     const { santaJingle: j } = await chrome.storage.local.get({ santaJingle: null });
     if (!j || j.done || typeof j.after !== "number" || !Number.isFinite(j.after) || now < j.after) return false;
     await chrome.storage.local.set({ santaJingle: { ...j, done: true, shownAt: now } });
@@ -291,8 +291,7 @@ async function appearanceClock(reset = false) {
   const freq = mergeSantaSettings(values).santaFreq;
   const { santaAppearanceClock: saved } = await chrome.storage.session.get("santaAppearanceClock");
   if (!reset && saved?.freq === freq && Number.isFinite(saved.due)) return saved;
-  const ranges = { 1: [10,20], 2: [5,10], 3: [3,6], 4: [1.5,3], 5: [.66,1.5] };
-  const [lo, hi] = ranges[freq];
+  const [lo, hi] = FREQ_MINUTES[freq];
   const clock = { freq, due: Date.now() + (lo + Math.random() * (hi-lo)) * 60000 };
   await chrome.storage.session.set({ santaAppearanceClock: clock });
   return clock;
@@ -371,7 +370,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const state = await refreshOwnership();
         const active = state.owner === sender.tab.id;
         const selected = active || (await chrome.tabs.get(sender.tab.id)).active;
-        reply({ ok: true, active, selected, revision: state.revision, due: state.due });
+        reply({ ok: true, active, selected, revision: state.revision, due: state.due, development: await santaIsDevelopment() });
       } catch { reply({ ok: false, active: false }); }
     });
     return true;

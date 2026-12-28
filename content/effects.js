@@ -46,6 +46,7 @@ function spawnSpeechBubble(target, customText) {
       { duration: 2400, easing: "ease-out", fill: "forwards" }
     )
     .onfinish = () => bubble.remove();
+  return bubble;
 }
 
 // Layered sprite rig: splits legs behind torso/coat using CSS clip-path
@@ -147,6 +148,74 @@ function makeDanceable(actor, body, getTrip, signal, frames = DANCE_FRAMES, dura
     if (trip && trip.playState === "paused" && !signal?.aborted) trip.play();
     dancing = false;
   });
+}
+
+// Cancel the walk's work immediately but hold the stage through the exit effect.
+function dismissibleSanta(actor, target, actSignal, { retreat, onDismiss } = {}) {
+  const motion = new AbortController();
+  const abort = () => motion.abort();
+  if (actSignal.aborted) abort();
+  else actSignal.addEventListener("abort", abort, { once: true, signal: motion.signal });
+  let dismissal = null;
+  target.classList.add("santa-dismiss-hit");
+  if (!target.classList.contains("seasonal-santa")) {
+    const hit = el("div", { className: "santa-hit-area", title: "Dismiss Santa" },
+      target.localName === "img" ? actor : target);
+    if (target.localName === "img") hit.classList.add("peek-hit-area");
+  } else {
+    target.title = "Dismiss Santa";
+  }
+  actor.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (motion.signal.aborted) return;
+    const transform = getComputedStyle(actor).transform;
+    const rect = target.getBoundingClientRect();
+    actor.style.transform = transform;
+    motion.abort();
+    for (const animation of actor.getAnimations()) animation.cancel();
+    for (const animation of target.getAnimations({ subtree: true })) animation.pause();
+    onDismiss?.();
+    Sound.chuckle(actSignal);
+
+    const calm = reducedMotion?.matches;
+    dismissal = (async () => {
+      const sparks = [];
+      try {
+        await sleep(85, actSignal);
+        if (actSignal.aborted) return;
+        if (retreat) {
+          await played(actor.animate(
+            [{ transform }, { transform: retreat }],
+            { duration: calm ? 1 : 710, easing: "cubic-bezier(.45,.02,.85,.43)", fill: "forwards" },
+          ), actSignal);
+          return;
+        }
+        for (let i = 0; i < (calm ? 5 : 18); i++) {
+          sparks.push(sparkle(
+            rect.left + rect.width * rand(.23, .82),
+            rect.top + rect.height * rand(.15, .87), true,
+          ));
+        }
+        await played(actor.animate(
+          [{ opacity: 1 }, { opacity: .9, offset: .23 }, { opacity: 0 }],
+          { duration: calm ? 280 : 650, easing: "ease-in", fill: "forwards" },
+        ), actSignal);
+        await sleep(calm ? 50 : 270, actSignal);
+      } finally {
+        for (const node of [actor, ...sparks]) {
+          for (const animation of node.getAnimations({ subtree: true })) animation.cancel();
+          node.remove();
+        }
+      }
+    })();
+  });
+  return {
+    signal: motion.signal,
+    async finish() {
+      abort();
+      if (dismissal) await dismissal;
+    },
+  };
 }
 
 // ------------------------------------------------ candy canes & glitter pop

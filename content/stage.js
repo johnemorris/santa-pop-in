@@ -54,9 +54,75 @@ const CSS = `
     0%, 100% { transform: rotate(-1.6deg); }
     50%      { transform: rotate(1.6deg); }
   }
+  .santa-hit-area {
+    position: absolute; inset: 0; z-index: 6; pointer-events: auto; cursor: pointer;
+    clip-path: polygon(1% 43%, 33% 17%, 50% 0, 80% 0, 85% 28%, 85% 41%, 100% 57%,
+                       99% 67%, 78% 77%, 96% 93%, 79% 97%, 61% 88%, 51% 99%, 29% 99%, 24% 73%, 1% 64%);
+  }
+  .rig-carry > .santa-hit-area {
+    clip-path: polygon(27% 11%, 38% 0, 60% 0, 66% 24%, 84% 50%, 83% 55%, 68% 56%,
+                       70% 74%, 80% 89%, 78% 95%, 58% 94%, 47% 77%, 35% 81%,
+                       38% 95%, 18% 95%, 15% 85%, 19% 63%, 23% 31%, 15% 27%);
+  }
+  .rig-blower > .santa-hit-area { clip-path: polygon(10% 0, 75% 0, 76% 31%, 95% 69%, 87% 100%, 18% 100%, 7% 55%); }
+  .ground-sleigh > .santa-hit-area { inset: 0 1% 0 61%; clip-path: polygon(10% 13%, 48% 0, 75% 9%, 89% 32%, 100% 65%, 89% 88%, 20% 100%, 9% 77%, 1% 48%); }
+  .peek-hit-area { clip-path: polygon(12% 12%, 37% 2%, 61% 0, 100% 5%, 100% 83%, 74% 85%,
+                                      70% 99%, 37% 99%, 30% 93%, 36% 77%, 32% 69%, 8% 66%, 0 56%, 1% 38%, 9% 37%, 18% 42%, 21% 31%, 10% 19%); }
+  .seasonal-santa svg, .ground-accessory svg, .grazing-hit { overflow: visible; }
+  .ground-accessory { position: absolute; inset: 0; }
+  .ground-accessory .rolling-art { pointer-events: visiblePainted; cursor: pointer; }
+  .ground-accessory svg { height: 100%; }
+  .seasonal-santa { z-index: 1; }
+  .santa-dismiss-hit .seasonal-painted,
+  .grazing-hit .seasonal-deer-hit { pointer-events: visiblePainted; cursor: pointer; }
+  .seasonal-santa .leg-back { transform-origin: 30% 70%; }
+  .seasonal-santa .leg-front { transform-origin: 54% 70%; }
+  .seasonal-santa .leg-back, .seasonal-santa .leg-front,
+  .seasonal-arm { transform-box: view-box; }
+  .waddle .seasonal-arm { animation: seasonalArmSwing var(--walk-cycle) ease-in-out infinite; }
+  .waddle .seasonal-arm.far { animation-delay: calc(var(--walk-cycle) / -2); }
+  .waddle .seasonal-arm.holding { animation-name: seasonalCarrySwing; }
+  .waddle .seasonal-arm.sign-hold { animation: none; }
+  .waddle .seasonal-arm.towing { animation-name: seasonalTowSwing; }
+  .seasonal-arm.waving { animation: seasonalWave 1.05s ease-in-out infinite; }
+  @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(7deg); } 50% { transform: rotate(-7deg); } }
+  @keyframes seasonalCarrySwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-3deg); } }
+  @keyframes seasonalWave { 0%, 100% { transform: rotate(8deg); } 50% { transform: rotate(-10deg); } }
+  @keyframes seasonalTowSwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-2deg); } }
+  .seasonal-trail { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+  .seasonal-trail i { position: absolute; top: 0; left: 0; border-radius: 50%; }
+  .seasonal-trail.steam { z-index: 3; }
+  .seasonal-trail.steam i {
+    background: radial-gradient(ellipse at 52% 42%, #fffdf6 24%, #f9f6eccc 48%, #7f77744d 65%, transparent 76%);
+  }
+  .seasonal-trail.snow i {
+    background: radial-gradient(ellipse at 48% 43%, #fff 14%, #f0f9ffe0 29%, #dbeaf384 49%, transparent 72%);
+  }
+  .seasonal-trail.snow .snow-clump {
+    border-radius: 45% 58% 47% 53%;
+    background: radial-gradient(ellipse at 42% 35%, #fff 21%, #f2faff 48%, #9ab7cbbb 65%, transparent 76%);
+  }
+  .snowmobile-suspension { transform-box: view-box; transform-origin: 50% 96%;
+    animation: snowmobileSuspension .64s ease-in-out infinite alternate; }
+  @keyframes snowmobileSuspension {
+    from { transform: scaleY(.986) rotate(-.4deg); }
+    to { transform: scaleY(1) rotate(.25deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .seasonal-arm, .snowmobile-suspension { animation: none !important; }
+  }
   .shadow { position: absolute; left: 12%; right: 12%; bottom: -5px; height: 10px;
             border-radius: 50%; background: radial-gradient(closest-side, rgba(20,30,50,.28), transparent);
             pointer-events: none; }
+  .shadow.seasonal-contact { left: 17%; right: 19%; bottom: 2.5%; height: 8%; }
+  .shadow.seasonal-projection { left: 50%; right: 8%; bottom: 3%; height: 7%; opacity: .55; }
+  .shadow.seasonal-projection.golf { left: 2%; right: 63%; }
+  .shadow.seasonal-projection.groceries, .shadow.seasonal-projection.trash { left: 23%; right: 51%; }
+  .shadow.seasonal-projection.sign, .shadow.seasonal-projection.farewell { left: 61%; right: -25%; opacity: .43; }
+  .shadow.sleigh-contact { left: 8%; right: 56%; }
+  .shadow.sleigh-puller-contact { left: 68%; right: 9%; }
+  .shadow.snowmobile-contact { left: 4%; right: 2%; bottom: -2%; height: 12%; }
+  .shadow.cooler-contact { left: -30%; right: 89%; bottom: 2.6%; height: 7%; }
   .note { position: fixed; font: 700 20px/1 system-ui, sans-serif; color: #c1121f;
           text-shadow: 0 1px 2px rgba(0,0,0,.25); pointer-events: none; z-index: 4; }
   .spark { position: fixed; width: 6px; height: 6px; pointer-events: none; z-index: 1;
@@ -72,7 +138,7 @@ const CSS = `
     border-radius: 2px;
     background: repeating-linear-gradient(45deg, #ffffff 0 3px, #d62828 3px 6px);
   }
-  .rig { position: relative; display: block; }
+  .rig { position: relative; display: block; --walk-cycle: .72s; }
   .rig-sizer { width: 100%; height: auto; visibility: hidden; pointer-events: none; }
   .rig-part { position: absolute; inset: 0; width: 100%; height: 100%; will-change: transform; }
 
@@ -88,9 +154,11 @@ const CSS = `
   .rig-walk .torso {
     clip-path: polygon(0% 0%, 100% 0%, 100% 75.5%, 80% 76%, 58% 74%, 28% 72%, 0% 72%);
   }
-  .rig-walk.waddle { animation-duration: 0.72s; }
-  .rig-walk.waddle .leg-back  { animation: walkBackToFront 0.72s linear infinite; }
-  .rig-walk.waddle .leg-front { animation: walkFrontToBack 0.72s linear infinite; }
+  /* Both HTML and SVG walking rigs animate full-plate layers, so the
+     production translations are relative to the whole sprite in either rig. */
+  :is(.rig-walk, .rig-carry, .seasonal-santa).waddle { animation-duration: var(--walk-cycle); }
+  :is(.rig-walk, .rig-carry, .seasonal-santa).waddle .leg-back { animation: walkBackToFront var(--walk-cycle) linear infinite; }
+  :is(.rig-walk, .rig-carry, .seasonal-santa).waddle .leg-front { animation: walkFrontToBack var(--walk-cycle) linear infinite; }
 
   /* Santa hanging on the candy cane: legs dangle and kick back and forth */
   .rig-hang .leg-back {
@@ -124,10 +192,6 @@ const CSS = `
   .rig-carry .torso {
     clip-path: polygon(0% 0%, 100% 0%, 100% 78%, 60% 76%, 30% 74%, 0% 74%);
   }
-  .rig-carry.waddle { animation-duration: 0.72s; }
-  .rig-carry.waddle .leg-back  { animation: walkBackToFront 0.72s linear infinite; }
-  .rig-carry.waddle .leg-front { animation: walkFrontToBack 0.72s linear infinite; }
-
   /* The same illustrated arms remain in place until the box is down. Then
      the near forearm lowers and the far arm rises from its shoulder to wave.
      The restored coat replaces the torso underneath those moving layers. */
@@ -631,16 +695,20 @@ function played(anim, signal) {
 }
 
 // A soft contact shadow so walkers feel planted on the ground.
-const addShadow = (actor) => el("div", { className: "shadow" }, actor);
+const addShadow = (actor, ...classes) => el("div", { className: ["shadow", ...classes].join(" ") }, actor);
 
 // Moves an actor straight across the window, entering and leaving just off
 // screen (pad px), optionally running overrun px further out on the far side.
 // Facing follows the direction of travel. speed is in px per second.
 function crossScreen(actor, ltr, width, { speed, pad = 10, overrun = 0 }) {
   const W = window.innerWidth;
-  const flip = ltr ? "" : " scaleX(-1)";
   const from = ltr ? -width - pad : W + pad;
   const to = ltr ? W + pad + overrun : -width - pad - overrun;
+  return travelActor(actor, from, to, ltr, speed);
+}
+
+function travelActor(actor, from, to, ltr, speed) {
+  const flip = ltr ? "" : " scaleX(-1)";
   const duration = (Math.abs(to - from) / speed) * 1000;
   const trip = actor.animate(
     [{ transform: `translateX(${from}px)${flip}` }, { transform: `translateX(${to}px)${flip}` }],

@@ -36,9 +36,10 @@ async function actPeek(signal) {
     ],
     { duration: 7000, fill: "forwards" }
   );
+  const dismissal = dismissibleSanta(actor, body, signal, { retreat: `translateX(${hidden}px)${flip}` });
   // A little curious head-tilt while he's out.
-  sleep(3000, signal).then(() => {
-    if (signal.aborted || !body.isConnected || body.getAnimations().length) return;
+  sleep(3000, dismissal.signal).then(() => {
+    if (dismissal.signal.aborted || !body.isConnected || body.getAnimations().length) return;
     body.animate(
       [
         { transform: "rotate(0)" },
@@ -49,9 +50,12 @@ async function actPeek(signal) {
       { duration: 1400, easing: "ease-in-out" }
     );
   });
-  makeDanceable(actor, body, () => trip, signal, HOP_FRAMES, 1300);
-  await played(trip, signal);
-  actor.remove();
+  try {
+    await played(trip, dismissal.signal);
+  } finally {
+    await dismissal.finish();
+    actor.remove();
+  }
 }
 
 async function actWalk(signal) {
@@ -63,14 +67,15 @@ async function actWalk(signal) {
   addShadow(actor);
   const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
   const { trip, duration } = crossScreen(actor, ltr, width, { speed: 85 }); // ~85 px/s stroll
-  makeDanceable(actor, body, () => trip, signal);
+  const dismissal = dismissibleSanta(actor, body, signal);
   // The sack is on Santa's back: left side when walking right.
-  scheduleCanes(actor, () => (ltr ? 0.18 : 0.82), duration, signal, Math.floor(rand(1, 4)));
-  const stopBells = Sound.walk(signal);
+  scheduleCanes(actor, () => (ltr ? 0.18 : 0.82), duration, dismissal.signal, Math.floor(rand(1, 4)));
+  const stopBells = Sound.walk(dismissal.signal);
   try {
-    await played(trip, signal);
+    await played(trip, dismissal.signal);
   } finally {
     stopBells();
+    await dismissal.finish();
     actor.remove();
   }
 }
@@ -85,6 +90,7 @@ function sparkle(x, y, golden = false) {
     ],
     { duration: rand(700, 1250), easing: "ease-out" }
   ).onfinish = () => s.remove();
+  return s;
 }
 
 // Santa doesn't always ride the same way: the classic, a lounge with a wave,
@@ -178,7 +184,6 @@ function buildTeamSleigh(actor, variant, width) {
   return body;
 }
 
-// TODO: temporary preview drawer — remove after Dec 24 season.
 // One-shot team override set by the Advanced preview buttons; consumed by
 // the next sleigh flight and never persisted.
 let sleighTeamPreview = null;
@@ -216,6 +221,10 @@ async function actSleigh(signal) {
 
   const bottomOff = 6 + Snow.heightAt(W / 2) * 0.5;
   const actor = el("div", { className: "actor", style: `bottom:${bottomOff}px;` });
+  if (pose.ground) {
+    addShadow(actor, "sleigh-contact");
+    addShadow(actor, "sleigh-puller-contact");
+  }
   const body = teamFlight
     ? buildTeamSleigh(actor, team, width)
     : pose.animation
@@ -236,12 +245,15 @@ async function actSleigh(signal) {
     });
   }
   const trip = actor.animate(frames, { duration, easing: "linear", fill: "forwards" });
-  const stopBells = Sound.sleigh(signal);
-  makeDanceable(actor, body, () => trip, signal, HOP_FRAMES, 1100);
+  if (pose.ground) body.classList.add("ground-sleigh");
+  const dismissal = pose.ground ? dismissibleSanta(actor, body, signal) : null;
+  const motionSignal = dismissal?.signal || signal;
+  const stopBells = Sound.sleigh(motionSignal);
+  if (!dismissal) makeDanceable(actor, body, () => trip, signal, HOP_FRAMES, 1100);
   const caneX = pose.pocket
     ? () => { const f = rand(pose.pocket[0], pose.pocket[1]); return ltr ? f : 1 - f; } // out of his upside-down pockets
     : () => (ltr ? 0.08 : 0.92);
-  scheduleCanes(actor, caneX, duration, signal, pose.canes || (holiday ? 2 : Math.random() < 0.5 ? 1 : 0), pose.pocket ? pose.pocket[2] : 0.45);
+  scheduleCanes(actor, caneX, duration, motionSignal, pose.canes || (holiday ? 2 : Math.random() < 0.5 ? 1 : 0), pose.pocket ? pose.pocket[2] : 0.45);
 
   // Runner anchor: the rear of the runners, where both trails spawn.
   // Computed analytically from the flight keyframes — position, arc,
@@ -298,11 +310,12 @@ async function actSleigh(signal) {
     if (n > 0) Snow.trail(a.x, a.y - 2, a.vx, a.vy, Math.min(n, 10), dir);
   }, 30);
   try {
-    await played(trip, signal);
+    await played(trip, motionSignal);
   } finally {
     stopBells();
     clearInterval(trail);
     clearInterval(powder);
+    await dismissal?.finish();
     actor.remove();
   }
 }
@@ -1201,9 +1214,9 @@ async function actBlower(signal, fromX) {
     addShadow(actor);
     const shaker = el("div", { className: "rumble" }, actor);
     const body = createRiggedSprite(url("images/santa-blower.webp"), width, "rig-blower", "waddle", shaker);
-    const { trip, duration } = crossScreen(actor, ltr, width, { speed: 120, overrun: 30 });
-    const stopHum = Sound.blower(signal);
-    makeDanceable(actor, body, () => trip, signal, HOP_FRAMES, 1200);
+    const { trip } = crossScreen(actor, ltr, width, { speed: 120, overrun: 30 });
+    const dismissal = dismissibleSanta(actor, body, signal);
+    const stopHum = Sound.blower(dismissal.signal);
 
     // The nozzle points ahead of him (image's right edge, 84% down when facing right),
     // so he pushes the snow and any resting candy canes away in front of him.
@@ -1213,9 +1226,10 @@ async function actBlower(signal, fromX) {
       return { x: ltr ? r.right : r.left, y: r.top + r.height * 0.84, dir: ltr ? 1 : -1 };
     });
     try {
-      await played(trip, signal);
+      await played(trip, dismissal.signal);
     } finally {
       stopHum();
+      await dismissal.finish();
       if (blowerOwner === signal) {
         Snow.setBlower(null);
         if (!signal.aborted) Snow.fadePile(); // tidy any crumbs he missed

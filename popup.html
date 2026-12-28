@@ -61,7 +61,7 @@
                 <label><input type="checkbox" data-act="canes" /> Candy canes (click to glitter-pop!)</label>
                 <button type="button" class="try-mini" data-try="cane">Try</button>
               </div>
-              <label><input type="checkbox" data-act="dance" /> Dances when you click him</label>
+              <label><input type="checkbox" data-act="dance" /> Dances when you click certain activities</label>
               <label><input type="checkbox" data-act="quotes" /> Festive speech bubbles</label>
               <div class="act-row">
                 <label><input type="checkbox" data-act="blower" /> Leaf blower clears snow &amp; canes</label>
@@ -69,12 +69,16 @@
               </div>
               <label><input type="checkbox" data-act="elves" /> Snow swept clean</label>
             </div>
+            <details class="advanced-activities acts" data-group="seasonal">
+              <summary>Seasonal activities</summary>
+              <div id="seasonalActivities"></div>
+            </details>
 
             <div class="label row">
               <label for="freq">How often</label>
               <span id="freqText" class="muted"></span>
             </div>
-            <input id="freq" type="range" min="1" max="5" step="1" />
+            <input id="freq" type="range" min="0" max="5" step="1" />
             <div class="row muted small"><span>Rare</span><span>Often</span></div>
 
             <div class="row compact-bar">
@@ -103,7 +107,7 @@
         <div class="group-body" id="group-advent">
           <div class="group-inner">
             <div class="acts">
-              <label class="advent-toggle"><input type="checkbox" data-act="advent" /> <b>Tree (Dec 1–24)</b></label>
+              <label class="advent-toggle"><input type="checkbox" data-act="advent" /> <b>Tree (Dec 1–25)</b></label>
               <button type="button" class="action-row" id="giftDropBtn" data-try="gift">Gift drop-off</button>
               <button type="button" class="action-row" id="dismantleBtn">Take down tree</button>
               <button type="button" class="action-row" id="resetTreeBtn">Refresh tree</button>
@@ -164,35 +168,41 @@
       </div>
 
 
-      <!-- TODO: temporary preview drawer — remove after Dec 24 season -->
-      <div class="group" data-group="advanced" hidden>
-        <button type="button" class="group-head" aria-expanded="false" aria-controls="group-advanced">
-          <span>Advanced</span>
-          <span class="chev" aria-hidden="true"></span>
-        </button>
-        <div class="group-body" id="group-advanced">
-          <div class="group-inner">
-            <div class="label">Early previews</div>
-            <div class="try">
-              <select id="fingersPreviewCount" class="preview-count" aria-label="Finger countdown preview count">
-                <option value="10">10 fingers</option>
-                <option value="9">9 fingers</option>
-                <option value="8">8 fingers</option>
-                <option value="7">7 fingers</option>
-                <option value="6">6 fingers</option>
-                <option value="5">5 fingers</option>
-                <option value="4">4 fingers</option>
-                <option value="3">3 fingers</option>
-                <option value="2">2 fingers</option>
-                <option value="1">1 finger</option>
-              </select>
-              <button type="button" class="action-row" id="previewFingersBtn">Preview finger countdown</button>
-              <button type="button" class="action-row" id="previewTeamBtn">Preview full sleigh</button>
-              <button type="button" class="action-row" id="previewRudolphBtn">Preview Rudolph (Dec 24)</button>
+      <template id="advancedTemplate">
+        <div class="group" data-group="advanced">
+          <button type="button" class="group-head" aria-expanded="false" aria-controls="group-advanced">
+            <span>Advanced</span>
+            <span class="chev" aria-hidden="true"></span>
+          </button>
+          <div class="group-body" id="group-advanced">
+            <div class="group-inner">
+              <div class="acts">
+                <label><input type="checkbox" id="seasonalOverride" /> Override seasonal restrictions</label>
+              </div>
+              <p class="group-note muted small">Checkboxes save activity preferences. Try plays once, even when the activity is off. Manual previews work year-round.</p>
+              <div id="advancedActivities"></div>
+              <details class="advanced-activities" data-group="advanced-sleigh">
+                <summary>Christmas countdown and sleigh previews</summary>
+                <select id="fingersPreviewCount" class="preview-count" aria-label="Finger countdown preview count">
+                  <option value="10">10 fingers</option>
+                  <option value="9">9 fingers</option>
+                  <option value="8">8 fingers</option>
+                  <option value="7">7 fingers</option>
+                  <option value="6">6 fingers</option>
+                  <option value="5">5 fingers</option>
+                  <option value="4">4 fingers</option>
+                  <option value="3">3 fingers</option>
+                  <option value="2">2 fingers</option>
+                  <option value="1">1 finger</option>
+                </select>
+                <button type="button" class="action-row" data-try="fingers">Preview finger countdown</button>
+                <button type="button" class="action-row" data-try="sleigh-team">Preview full sleigh</button>
+                <button type="button" class="action-row" data-try="sleigh-rudolph">Preview Rudolph (Dec 24)</button>
+              </details>
             </div>
           </div>
         </div>
-      </div>
+      </template>
     </section>
 
     <div id="caneStat" class="cane-stat" hidden></div>
@@ -205,9 +215,12 @@
         <img src="images/jem6-mark.svg" alt="" width="16" height="16" />
         <span>Built by <b>jem6</b></span>
       </a>
+      <button type="button" id="copyDiagnostics" class="diagnostics">Copy Diagnostics</button>
+      <div id="diagnosticsMsg" class="muted small" role="status" hidden></div>
+      <div id="extensionVersion" class="muted small"></div>
     </footer>
 
     <script src="settings.js"></script>
-    <script src="popup.js"></script>
+    <script type="module" src="popup.js"></script>
   </body>
 </html>

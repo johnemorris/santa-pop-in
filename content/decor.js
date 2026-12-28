@@ -8,7 +8,7 @@
 // is never more often than every few minutes.
 const GUST_MIN_MS = 4 * 60 * 1000;
 function gustDelay(freq, r = Math.random()) {
-  const [lo, hi] = FREQ_MINUTES[freq] || FREQ_MINUTES[3];
+  const [lo, hi] = FREQ_MINUTES[freq] || FREQ_MINUTES[SANTA_DEFAULTS.santaFreq];
   return Math.max(GUST_MIN_MS, (lo + (hi - lo) * r) * 3 * 60 * 1000);
 }
 
@@ -249,12 +249,13 @@ const Decor = (() => {
     return wrap;
   }
 
-  function render() {
+  function render(dateChanged = false) {
     const active = isActiveHere() && !document.fullscreenElement;
-    const want = active && (settings.santaDecor.lights || settings.santaDecor.trees || settings.santaDecor.garland);
+    const want = active && santaSeasonAvailable(settings, "decor", new Date(), developmentInstall)
+      && (settings.santaDecor.lights || settings.santaDecor.trees || settings.santaDecor.garland);
     const key = JSON.stringify([settings.santaDecor, window.innerWidth, window.innerHeight]);
     if (want && box?.isConnected && renderKey === key) {
-      if (typeof Advent !== "undefined") Advent.sync(active);
+      if (typeof Advent !== "undefined") Advent.sync(active, dateChanged);
       activity(canAnimateHere());
       return;
     }
@@ -263,7 +264,7 @@ const Decor = (() => {
     if (!settings.santaDecor.trees) gustDue = 0;
     // The Advent calendar's own tree (content/advent.js) stands in front of all of this; it is not
     // one of the decorations and the Trees setting never touches it.
-    if (typeof Advent !== "undefined") Advent.sync(active);
+    if (typeof Advent !== "undefined") Advent.sync(active, dateChanged);
     if (!want) return;
     ensureStage();
     box = el("div", { className: "decor" });
@@ -290,13 +291,13 @@ const Decor = (() => {
   // the trees lean a hair. Silent, click-through, never under reduced motion.
   function armGust() {
     if (gustFreq !== settings.santaFreq) { clearTimeout(gustTimer); gustTimer = null; gustDue = 0; gustFreq = settings.santaFreq; }
-    if (gustTimer || !trees.length || !canAnimateHere() || reducedMotion?.matches) return;
+    if (gustTimer || !trees.length || !canAnimateHere() || reducedMotion?.matches || !snowInSeason()) return;
     const now = Date.now();
     if (!gustDue || gustDue <= now) gustDue = now + gustDelay(settings.santaFreq);
     gustTimer = setTimeout(() => {
       gustTimer = null;
       gustDue = 0;
-      gust();
+      if (snowInSeason()) gust();
       armGust();
     }, gustDue - now);
   }
@@ -428,6 +429,6 @@ const Decor = (() => {
     clearTimeout(resizeT);
     resizeT = setTimeout(render, 200);
   });
-  document.addEventListener("fullscreenchange", render);
+  document.addEventListener("fullscreenchange", () => render());
   return { render, clear, gust, activity };
 })();

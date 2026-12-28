@@ -1,9 +1,9 @@
 {
   "name": "santa-pop-in",
-  "version": "1.7.4",
+  "version": "1.8.6",
   "description": "Santa Pop-In Chrome extension",
   "scripts": {
-    "lint": "for f in settings.js content/*.js background.js popup.js scripts/*.js test/*.js; do node --check \"$f\" || exit 1; done",
+    "lint": "for f in settings.js content/*.js background.js scripts/*.js test/*.js; do node --check \"$f\" || exit 1; done && node --input-type=module --check < popup.js",
     "test": "node --test --test-timeout=15000 test/extension.test.js test/regressions.test.js test/advent.test.js",
     "test:browser": "node --test --test-timeout=450000 test/browser.test.js",
     "zip": "bash scripts/build-zip.sh"

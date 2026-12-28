@@ -5,20 +5,15 @@
 // ---------------------------------------------------------------- settings
 // SANTA_DEFAULTS, mergeSantaSettings, and santaDaysUntilChristmas are loaded from settings.js.
 
-// Minutes of *visible* tab time between appearances, per slider step.
-const FREQ_MINUTES = {
-  1: [10, 20],
-  2: [5, 10],
-  3: [3, 6],
-  4: [1.5, 3],
-  5: [0.66, 1.5],
-};
-
 const SIZE_SCALES = { 1: 0.78, 2: 1.0, 3: 1.28 };
 
 // How often each scheduled act is picked (among the ones switched on).
 // Countdown sign and top-edge rope drop are occasional treats.
-const ACT_WEIGHTS = { peek: 44, walk: 22, sleigh: 11, cloud: 12, sign: 6, drop: 5 };
+const ACT_WEIGHTS = {
+  peek: 44, walk: 22, sleigh: 11, cloud: 12, sign: 6, drop: 5, farewell: 5,
+  cocoa: 5, snowmobile: 5, golf: 5, vacation: 5, casual: 5, humor: 5,
+  grazing: 5, "new-year-before": 5, "new-year-after": 5, "party-deer": 5,
+};
 
 let settings = mergeSantaSettings();
 
@@ -94,6 +89,7 @@ const Sound = (() => {
   const cache = {};
   const playing = new Set();
   let loop = null;
+  let chuckle = null;
 
   function audio(name) {
     if (!cache[name]) {
@@ -123,6 +119,7 @@ const Sound = (() => {
       signal?.removeEventListener("abort", abort);
       playing.delete(me);
       if (loop === me) loop = null;
+      if (chuckle === me) chuckle = null;
     };
     const me = { stop(immediate = false) {
       if (immediate) {
@@ -168,6 +165,12 @@ const Sound = (() => {
   return {
     canePop: () => play("cane-pop", 0.8),
     dance: () => play("dance", 1),
+    chuckle: (signal) => {
+      if (!settings.santaSound || signal.aborted) return;
+      loop?.stop(true);
+      chuckle?.stop(true);
+      try { chuckle = track("chuckle", .82, signal); } catch { /* audio is optional */ }
+    },
     sleigh: (signal) => loopFor("sleigh-bells", 0.35, signal),
     walk: (signal) => loopFor("walk-bells", 0.225, signal),
     sign: () => play("sign", 0.7),

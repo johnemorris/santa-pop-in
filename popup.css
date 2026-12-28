@@ -124,6 +124,14 @@ footer a { text-decoration: none; }
 .sub-hint { padding: 1px 0 5px 22px; line-height: 1.35; }
 
 .group-note { margin-top: 5px; line-height: 1.35; }
+.advanced-activities { margin: 6px 0; padding: 5px 0; border-bottom: 1px solid #f3f4f6; }
+.advanced-activities summary { font-size: 12px; font-weight: 600; cursor: pointer; }
+.advanced-activities[open] summary { margin-bottom: 5px; }
 #treeMsg { min-height: 16px; margin-top: 6px; font-size: 12px; font-weight: 600; color: #b45309; }
 #treeMsg:empty { display: none; }
 #resetTreeBtn.armed { background: #fef2f2; color: #991b1b; font-weight: 600; }
+
+.diagnostics { background: none; border: 0; padding: 0; color: #475569;
+               font: inherit; font-size: 11px; cursor: pointer; }
+.diagnostics:hover { text-decoration: underline; }
+#extensionVersion { font-size: 10px; }

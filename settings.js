@@ -1,7 +1,22 @@
+// Preview IDs also name the activity preferences, except for variations of an activity.
+const SANTA_SEASONAL_ACTS = {
+  cocoa: "Hot Cocoa Santa",
+  snowmobile: "Snowmobile Santa",
+  golf: "Golfing Santa",
+  vacation: "Vacation Santa",
+  casual: "Casual Santa",
+  humor: "Humorous signs",
+  farewell: "Santa farewell",
+  grazing: "Grazing reindeer",
+  newYear: "New Year's Santa",
+  partyDeer: "Party-hat reindeer",
+};
+
 // Shared defaults for the popup, content script, and background worker.
 const SANTA_DEFAULTS = {
   santaEnabled: true,
-  santaFreq: 3,
+  santaSeasonalOverride: false,
+  santaFreq: 6,
   santaSize: 2, // 1 = Small, 2 = Normal, 3 = Large
   santaSound: false,
   santaConstantSnow: false, // gentle snow falling all the time, no clouds
@@ -25,6 +40,8 @@ const SANTA_DEFAULTS = {
     cardSnow: true,
     elves: true,
     advent: true, // Advent calendar: a present a day, Dec 1–24
+    newYearConfetti: true,
+    ...Object.fromEntries(Object.keys(SANTA_SEASONAL_ACTS).map((id) => [id, true])),
     // No fingers toggle: the Dec 15–24 finger countdown is part of the
     // side-peek act and rides on the peek toggle.
   },
@@ -39,13 +56,26 @@ const SANTA_DEFAULTS = {
   },
 };
 
-// Popup wording for each slider step (minutes of visible tab time).
+// Keep the original stored IDs for explicit preferences. The new default
+// belongs between the two slowest choices on the slider.
+const SANTA_FREQ_ORDER = [1, 6, 2, 3, 4, 5];
+const FREQ_MINUTES = {
+  1: [10, 20],
+  2: [5, 10],
+  3: [3, 6],
+  4: [1.5, 3],
+  5: [.66, 1.5],
+  6: [8, 10],
+};
+
+// Popup wording for each frequency.
 const SANTA_FREQ_TEXT = {
   1: "every 10–20 min",
   2: "every 5–10 min",
   3: "every 3–6 min",
   4: "every 1–3 min",
   5: "about every minute",
+  6: "every 8–10 min",
 };
 
 // Constant snow: the in-page slider level (0..1) maps to flakes per second
@@ -149,7 +179,7 @@ function mergeSantaSettings(data = {}) {
   // The finger countdown lost its own toggle (it rides on peek now); drop
   // the stale key so old saves never resurrect it.
   delete merged.santaActs.fingers;
-  for (const key of ["santaEnabled", "santaSound", "santaConstantSnow"]) {
+  for (const key of ["santaEnabled", "santaSound", "santaConstantSnow", "santaSeasonalOverride"]) {
     if (typeof merged[key] !== "boolean") merged[key] = SANTA_DEFAULTS[key];
   }
   merged.santaSnowLevel = santaSnowClamp01(merged.santaSnowLevel, SANTA_DEFAULTS.santaSnowLevel);
@@ -162,7 +192,7 @@ function mergeSantaSettings(data = {}) {
   // The right-edge slider bar is gone (a snowflake icon at the top-right
   // opens the slider now); drop its saved position so it never resurrects.
   delete merged.santaSnowBarY;
-  for (const [key, max] of [["santaFreq", 5], ["santaSize", 3]]) {
+  for (const [key, max] of [["santaFreq", 6], ["santaSize", 3]]) {
     if (!Number.isInteger(merged[key]) || merged[key] < 1 || merged[key] > max) merged[key] = SANTA_DEFAULTS[key];
   }
   for (const key of ["santaSnoozeUntil", "santaCanesCaught"]) {
@@ -181,6 +211,7 @@ function mergeSantaSettings(data = {}) {
 
 // The popup header's countdown: "21 days until Christmas", "Christmas Eve!", "Merry Christmas!".
 function santaCountdownText(now = new Date()) {
+  if (!santaAutomaticActEligible("sign", now)) return "";
   const days = santaDaysUntilChristmas(now);
   if (days === 0) return "Merry Christmas!";
   if (days === 1) return "Christmas Eve!";
@@ -198,7 +229,76 @@ function santaSleighTeam(now = new Date()) {
   return "normal";
 }
 
-// TODO: temporary preview drawer — remove after Dec 24 season.
+// Month/day pairs are one-based and may span the end of the calendar year.
+function santaAnnualWindow(now, [startMonth, startDay], [endMonth, endDay]) {
+  const day = (now.getMonth() + 1) * 100 + now.getDate();
+  const start = startMonth * 100 + startDay;
+  const end = endMonth * 100 + endDay;
+  return start <= end ? day >= start && day <= end : day >= start || day <= end;
+}
+
+const SANTA_CHRISTMAS = [[11, 25], [12, 25]];
+const SANTA_OFF_SEASON = [[12, 26], [11, 24]];
+// February 29 also represents the end of February in years without that date.
+const SANTA_WINTER = [[12, 1], [2, 29]];
+const SANTA_ADVENT = [[12, 1], [12, 25]];
+const SANTA_ADVENT_CLEANUP = [[1, 1], [1, 7]];
+const SANTA_AUTOMATIC_WINDOWS = {
+  peek: SANTA_CHRISTMAS,
+  walk: SANTA_CHRISTMAS,
+  sleigh: SANTA_CHRISTMAS,
+  drop: SANTA_CHRISTMAS,
+  decor: SANTA_CHRISTMAS,
+  sign: [[10, 26], [12, 25]],
+  cloud: SANTA_WINTER,
+  snowmobile: SANTA_WINTER,
+  cocoa: [[12, 26], SANTA_WINTER[1]],
+  golf: [[3, 1], [10, 31]],
+  vacation: [[6, 1], [8, 31]],
+  casual: SANTA_OFF_SEASON,
+  humor: SANTA_OFF_SEASON,
+  grazing: SANTA_OFF_SEASON,
+  farewell: [[12, 26], [12, 30]],
+  "new-year-before": [[12, 31], [12, 31]],
+  "new-year-after": [[1, 1], [1, 3]],
+  "party-deer": [[12, 31], [1, 3]],
+  jingle: SANTA_ADVENT,
+};
+const SANTA_ACTIVITY_PREFERENCES = {
+  "new-year-before": "newYear",
+  "new-year-after": "newYear",
+  "party-deer": "partyDeer",
+  fingers: "peek",
+};
+
+function santaActEnabled(settings, name) {
+  const key = SANTA_ACTIVITY_PREFERENCES[name] || name;
+  return settings.santaActs[key] !== false;
+}
+
+function santaAutomaticActEligible(name, now = new Date()) {
+  if (!Object.hasOwn(SANTA_AUTOMATIC_WINDOWS, name)) return true;
+  return santaAnnualWindow(now, ...SANTA_AUTOMATIC_WINDOWS[name]);
+}
+
+// Shared date gate for seasonal access. Manual previews can choose to skip
+// this gate. Automatic callers must also check ownership and page safety.
+function santaSeasonAvailable(settings, name, now, development) {
+  return (development === true && settings.santaSeasonalOverride) || santaAutomaticActEligible(name, now);
+}
+
+async function santaIsDevelopment() {
+  try {
+    return (await chrome.management.getSelf()).installType === "development";
+  } catch {
+    return false;
+  }
+}
+
+function santaNextLocalDay(now = new Date()) {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+}
+
 // Preview count for the Advanced drawer's finger-countdown preview: the
 // requested count clamped to 1..10, or today's real count (10 outside the
 // Dec 15-24 window) when no valid count was requested. Preview only —
@@ -374,7 +474,7 @@ function santaAdventPos(state, day) {
 
 // Advent day 1..24 for a local date, else 0 (Dec 25 has no present).
 function santaAdventDay(now = new Date()) {
-  return now.getMonth() === 11 && now.getDate() <= SANTA_ADVENT_DAYS ? now.getDate() : 0;
+  return santaAnnualWindow(now, SANTA_ADVENT[0], [12, SANTA_ADVENT_DAYS]) ? now.getDate() : 0;
 }
 
 // Finger countdown: fingers Santa holds up for a local date — days left
@@ -388,13 +488,13 @@ function santaFingerCount(now = new Date()) {
 
 // Christmas Day: no present, Santa waves once.
 function santaAdventChristmas(now = new Date()) {
-  return now.getMonth() === 11 && now.getDate() === 25;
+  return santaAnnualWindow(now, SANTA_ADVENT[1], SANTA_ADVENT[1]);
 }
 
 // Jan 1–7: the dismantle window. The show runs on the first approved
 // appearance in the window; after Jan 7 the season closes without it.
 function santaAdventDismantleWindow(now = new Date()) {
-  return now.getMonth() === 0 && now.getDate() <= 7;
+  return santaAnnualWindow(now, ...SANTA_ADVENT_CLEANUP);
 }
 
 // The tree is up when ornaments (or the star, or user-hung candy canes) are on it.
@@ -545,7 +645,7 @@ function santaAdventReplayCommit(state, now, day) {
 // The tree stays up all of December and into the first week of January, when
 // Santa dismantles it. After Jan 7 the season closes quietly (no show).
 function santaAdventSeason(now = new Date()) {
-  return now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 7);
+  return santaAnnualWindow(now, SANTA_ADVENT[0], SANTA_ADVENT_CLEANUP[1]);
 }
 
 // The December a date belongs to: January still belongs to last December.
