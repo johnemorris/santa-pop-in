@@ -1,3 +1,4 @@
+const controlledDate = require("./controlled-date");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -322,7 +323,7 @@ test("reindeer gallop: team legs run in sync", () => {
 
 test("team sleigh draws one trace per row, with a lead connection for Rudolph", () => {
   const acts = read("content/acts.js");
-  const build = acts.slice(acts.indexOf("function addSleighAnimation"), acts.indexOf("// TODO: temporary preview drawer"));
+  const build = acts.slice(acts.indexOf("function addSleighAnimation"), acts.indexOf("async function actSleigh"));
   const makeNode = (tag, props, parent) => {
     const node = {
       tag, ...props, children: [], style: { cssText: props?.style || "" },
@@ -680,15 +681,9 @@ test("popup.js page banner: stale tab offers reload, browser page explains up fr
 
 test("popup.js gift drop-off button: forces today's delivery, and replays it after delivery", async () => {
   const fakeNow = new Date(2026, 11, 7, 10).getTime();
-  class FakeDate extends Date {
-    constructor(...a) { super(...(a.length ? a : [fakeNow])); }
-    static now() { return fakeNow; }
-  }
+  const FakeDate = controlledDate(() => fakeNow);
   async function popupWith({ adventState = null, adventOn = true, giftReply = { ok: true }, nowMs = fakeNow } = {}) {
-    class PopupDate extends Date {
-      constructor(...a) { super(...(a.length ? a : [nowMs])); }
-      static now() { return nowMs; }
-    }
+    const PopupDate = controlledDate(() => nowMs);
     const elements = new Map();
     const makeEl = (id, extra = {}) => {
       const classes = new Set(); const listeners = {};
@@ -915,8 +910,10 @@ test("content scripts lifecycle: stopAll during blower, hover translucency, clou
   };
   Object.assign(win, { document: doc, window: win });
 
+  const season = new Date(2026, 11, 10, 12).getTime();
   const ctx = {
     ...win,
+    Date: controlledDate(() => season),
     document: doc,
     window: win,
     performance,

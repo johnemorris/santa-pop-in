@@ -40,6 +40,8 @@ function seasonalPartyHat(id, [x, y, angle, scaleX, scaleY]) {
 const SEASONAL_HANDS = {
   handle: { x: 0, angle: 17 },
   pole: { x: 0, angle: 0 },
+  // Follow the extended cuff while keeping the thumb above the fingers on the pole.
+  farewellPole: { x: 0, angle: -27 },
   book: { x: 3, angle: -12 },
 };
 
@@ -68,7 +70,7 @@ const SEASONAL_ARM_POSES = {
   book: { hand: "book", angle: -6, motion: "holding" },
   groceries: { hand: "handle", angle: 39, motion: "holding" },
   trash: { hand: "handle", angle: 39, motion: "holding" },
-  farewell: { wave: true },
+  farewell: { wave: true, signGrip: "farewellPole" },
 };
 
 // The shirt clip excludes upper garments from the moving legs. At full
@@ -164,7 +166,7 @@ function seasonalSantaArt(outfit, prop, lines) {
   const signAngle = wardrobe ? -48 : -64;
   const far = lines
     ? arm("far", farShoulder, signAngle, "sign-hold", sleeveAndWrist("far", farShoulder, farWrist,
-      accessory + hand("pole"), ` rotate(${-signAngle})`))
+      accessory + hand(pose.signGrip ?? "pole"), ` rotate(${-signAngle})`))
     : arm("far", farShoulder, wardrobe ? -19 : 23, "", sleeveAndWrist("far", farShoulder, farWrist,
       hand("relaxed", wardrobe ? 4 : 12, true)));
   // The tuxedo's far shoulder is hidden by the lapel. Bend at the painted

@@ -1,3 +1,4 @@
+const controlledDate = require("./controlled-date");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -51,21 +52,25 @@ test("sound off stops one-shots, loops and pending fades immediately, even witho
   assert.equal(tracks.length, 2, "A pre-aborted act must not start sound");
 });
 
+const christmasTime = new Date(2026, 11, 20, 12).getTime();
+const christmasDate = controlledDate(() => christmasTime);
+const testAppearanceDue = christmasTime + 9 * 60000;
+
 function scheduler() {
   let approval;
   const tasks = new Map();
   let id = 0, starts = 0;
   const ctx = vm.createContext({
     setTimeout: (fn) => { tasks.set(++id, fn); return id; }, clearTimeout: (id) => tasks.delete(id),
-    performance, AbortController, Object,
+    performance, AbortController, Object, Date: christmasDate,
     window: { addEventListener() {}, matchMedia: () => ({ matches: false }) },
     document: { visibilityState: "visible", fullscreenElement: null, hasFocus: () => true, addEventListener() {} },
-    FREQ_MINUTES: { 3: [3, 6] }, ACT_WEIGHTS: { walk: 1 }, rand: (a) => a,
+    ACT_WEIGHTS: { walk: 1 }, rand: (a) => a,
     isActiveHere() { return ctx.enabled; }, isSitePaused: () => false, enabled: true,
     Decor: { render() {}, clear() {}, activity() {} }, Sound: { stop() {} }, Snow: { clear() {}, suspend() {}, setConstant() {}, evaporate() {} }, SnowControl: { sync() {} }, activeCanes: [],
     ACTS: { walk: async () => { starts++; } },
     chrome: {
-      runtime: { id: "test-extension", sendMessage(m, cb) { if (m.type === "santa-may-show") approval = cb; else cb({ok:true,active:true,revision:1,due:Date.now()+180000}); }, onMessage: { addListener() {} } },
+      runtime: { id: "test-extension", sendMessage(m, cb) { if (m.type === "santa-may-show") approval = cb; else cb({ok:true,active:true,revision:1,due:testAppearanceDue}); }, onMessage: { addListener() {} } },
       storage: { sync: { get(_d, cb) { cb({}); } }, onChanged: { addListener() {} } },
     },
   });
@@ -101,7 +106,8 @@ test("normal worker approval starts one act and leaves one scheduled timer", asy
   s.approve();
   await pending;
   assert.equal(s.starts(), 1);
-  assert.equal(s.tasks.size, 1);
+  assert.deepEqual([...s.tasks.values()].filter((task) => task === s.ctx.fire), [s.ctx.fire]);
+  assert.equal(s.tasks.size, 2, "the calendar wake is separate from the single appearance timer");
 });
 
 test("simultaneous multi-tab worker requests reserve only one appearance", async () => {
@@ -138,15 +144,17 @@ test("multi-tab candy clicks increment from stored state without losing updates"
 
 test("aborted blower cleanup cannot clear the replacement blower's ownership", async () => {
   let nozzle, fades = 0;
-  const actor = () => ({ remove() {} });
+  const classList = { add() {}, contains() { return false; } };
+  const actor = () => ({ classList, addEventListener() {}, remove() {} });
   const ctx = vm.createContext({
+    AbortController,
     window: { innerWidth: 1000 }, sizeScale: () => 1, rand: (a) => a, url: (p) => p,
     el: actor, addShadow() {}, createRiggedSprite: actor,
-    crossScreen: () => ({ trip: {}, duration: 1 }), makeDanceable() {}, HOP_FRAMES: [],
+    crossScreen: () => ({ trip: {}, duration: 1 }),
     Sound: { blower: () => () => {} }, Snow: { setBlower(fn) { nozzle = fn; }, fadePile() { fades++; } },
     played: (_trip, signal) => new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true })),
   });
-  vm.runInContext(read("content/acts.js"), ctx);
+  vm.runInContext(read("content/effects.js") + read("content/acts.js"), ctx);
   const first = new AbortController(), second = new AbortController();
   const oldAct = ctx.actBlower(first.signal);
   first.abort();
@@ -280,7 +288,7 @@ test("corrupt settings normalize without enabling invalid toggles or unbounded s
   const s = ctx.mergeSantaSettings({santaEnabled:'false',santaSound:1,santaFreq:Infinity,santaSize:-1,santaSnoozeUntil:Infinity,santaCanesCaught:-4,santaPausedSites:[null,3,' Example.COM ','example.com'],santaActs:{advent:false,walk:'yes'},santaDecor:{lightStyle:'invalid',lightMode:'invalid',trees:'false'}});
   assert.equal(s.santaEnabled,true);
   assert.equal(s.santaSound,false);
-  assert.equal(s.santaFreq,3);
+  assert.equal(s.santaFreq,6);
   assert.equal(s.santaSize,2);
   assert.equal(s.santaSnoozeUntil,0);
   assert.equal(s.santaCanesCaught,0);
@@ -290,7 +298,8 @@ test("corrupt settings normalize without enabling invalid toggles or unbounded s
   assert.equal(s.santaDecor.trees,false);
   assert.equal(s.santaDecor.lightStyle,'classic');
   assert.equal(s.santaDecor.lightMode,'twinkle');
-  assert.equal(ctx.mergeSantaSettings(null).santaFreq,3);
+  assert.equal(ctx.mergeSantaSettings(null).santaFreq,6);
+  assert.equal(ctx.mergeSantaSettings({santaFreq:3}).santaFreq,3);
 });
 
 function reviewWorker(store = {}) {
@@ -763,7 +772,8 @@ test("snowflake placement helpers: Y clamp, tree snap radius, ornament validatio
 });
 
 test("gust scheduling tracks frequency and cancels pending powder and detached tree animations", () => {
-  let now=1000,id=0, enabled=true, powder=0;const timers=new Map(), animations=[];
+  const now=christmasTime;
+  let id=0, enabled=true, powder=0;const timers=new Map(), animations=[];
   class Node {
     constructor(cls=''){this.className=cls;this.children=[];this.style={};this.isConnected=true;this.classList={contains:c=>this.className.split(' ').includes(c),toggle(){}};}
     append(...ns){this.children.push(...ns);} prepend(n){this.children.unshift(n);}setAttribute(){} remove(){this.isConnected=false;}
@@ -773,9 +783,9 @@ test("gust scheduling tracks frequency and cancels pending powder and detached t
   const layer=new Node();const motion={matches:false};
   const ctx=vm.createContext({
     window:{innerWidth:1000,innerHeight:800,addEventListener(){}},document:{visibilityState:'visible',hasFocus:()=>true,fullscreenElement:null,addEventListener(){},createElementNS:()=>new Node()},
-    Date:class extends Date{static now(){return now;}},reducedMotion:motion,FREQ_MINUTES:{1:[10,20],3:[3,6],5:[0.66,1.5]},
+    Date:controlledDate(() => now),reducedMotion:motion,developmentInstall:false,
     setTimeout(fn,ms){timers.set(++id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);},requestAnimationFrame:()=>1,cancelAnimationFrame(){},
-    ensureStage(){},layer,url:p=>p,isActiveHere:()=>enabled,canAnimateHere:()=>enabled,Snow:{gust(){powder++;},hasPile:()=>false},
+    ensureStage(){},layer,url:p=>p,snowInSeason:()=>ctx.santaAutomaticActEligible("cloud"),isActiveHere:()=>enabled,canAnimateHere:()=>enabled,Snow:{gust(){powder++;},hasPile:()=>false},
     el(_tag,p={},parent=layer){const n=new Node(p.className);parent.append(n);return n;},
   });
   vm.runInContext(read('settings.js')+'\nlet settings=mergeSantaSettings({santaDecor:{trees:true,ornaments:false}});\n'+read('content/decor.js'),ctx);
@@ -1058,18 +1068,18 @@ function stageHarness() {
     gates[name].release = res;
     signal?.addEventListener?.("abort", () => res(), { once: true });
   });
-  for (const n of ["walk", "peek", "fingers", "advent", "sleigh"]) gates[n] = { started: 0, release: null };
+  for (const n of ["walk", "peek", "fingers", "advent", "sleigh", "cloud"]) gates[n] = { started: 0, release: null };
   const ctx = vm.createContext({
-    setTimeout: () => 1, clearTimeout() {}, performance, AbortController, Object, Promise,
+    setTimeout: () => 1, clearTimeout() {}, performance, AbortController, Object, Promise, Date: christmasDate,
     window: { addEventListener() {}, matchMedia: () => ({ matches: false }) },
     document: { visibilityState: "visible", fullscreenElement: null, hasFocus: () => true, addEventListener() {} },
-    FREQ_MINUTES: { 3: [3, 6] }, ACT_WEIGHTS: { walk: 1 }, rand: (a) => a,
+    ACT_WEIGHTS: { walk: 1 }, rand: (a) => a,
     isActiveHere() { return ctx.enabled; }, isSitePaused: () => false, enabled: true,
     Decor: { render() {}, clear() {}, activity() {} }, Sound: { stop() {} },
     Snow: { clear() {}, suspend() {}, setConstant() {}, evaporate() {} }, SnowControl: { sync() {} }, activeCanes: [],
-    ACTS: { walk: mkAct("walk"), peek: mkAct("peek"), fingers: mkAct("fingers"), advent: mkAct("advent"), sleigh: mkAct("sleigh"), cloud: async () => {} },
+    ACTS: { walk: mkAct("walk"), peek: mkAct("peek"), fingers: mkAct("fingers"), advent: mkAct("advent"), sleigh: mkAct("sleigh"), cloud: mkAct("cloud") },
     chrome: {
-      runtime: { id: "test-extension", sendMessage(m, cb) { sent.push(m); if (m.type === "santa-may-show") approval = cb; else cb({ ok: true, active: true, revision: 1, due: Date.now() + 180000 }); }, onMessage: { addListener() {} } },
+      runtime: { id: "test-extension", sendMessage(m, cb) { sent.push(m); if (m.type === "santa-may-show") approval = cb; else cb({ ok: true, active: true, revision: 1, due: testAppearanceDue }); }, onMessage: { addListener() {} } },
       storage: { sync: { get(_d, cb) { cb({}); } }, onChanged: { addListener() {} } },
     },
   });
@@ -1162,5 +1172,9 @@ test("stage: out-of-band actor events claim the stage (blower, sweep, gift carry
   assert.match(read("content/ledges.js"), /Stage\.request\("small", 5/, "elf sweep session claims the stage");
   assert.match(read("content/advent.js"), /Stage\.wait\("small", 5, signal\)/, "gift carry and sign elf wait for the stage");
   assert.match(read("content/main.js"), /const SIDE_ACTS = new Set\(\["peek", "fingers"\]\)/, "side acts are peek and the countdown");
-  assert.match(read("content/main.js"), /if \(name === "cloud"\) return runCloud\(\);/, "the ambient cloud never claims the stage");
+  const h = stageHarness();
+  h.ctx.run("cloud", { automatic: true });
+  assert.equal(h.gates.cloud.started, 1, "an eligible ambient cloud starts");
+  assert.equal(h.Stage.busy(), false, "the ambient cloud never claims the stage");
+  h.gates.cloud.release();
 });
