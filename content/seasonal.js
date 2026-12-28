@@ -117,14 +117,17 @@ function mountRollingAccessory(actor, wrist, { artwork, contact, hitch, grip }) 
 const SEASONAL_TRAILS = {
   steam: { interval: 85, limit: 18, burst: 1, life: [660, 1260], size: [7, 12],
     speed: [5, 19], rise: [19, 32], gravity: -4, expansion: 2.5, opacity: .80 },
-  snow: { interval: 26, limit: 96, burst: 4, life: [590, 980], size: [3, 10],
-    speed: [95, 210], rise: [112, 205], gravity: 365, expansion: 1.45, opacity: .96 },
+  // Snow speeds, sizes and gravity are in the snowmobile plate's viewBox units.
+  snow: { interval: 26, limit: 96, burst: 4, life: [930, 1190], size: [10, 27],
+    speed: [190, 385], rise: [680, 910], gravity: 1500, expansion: 2.2, opacity: .96,
+    clump: { life: [360, 570], size: [15, 28], speed: [130, 240], rise: [375, 570] } },
 };
 
 // The emitter inherits the moving sprite's position and facing; each
 // particle keeps its own viewport coordinates after it leaves the source.
 function mountSeasonalTrail(actor, source, kind) {
   const config = SEASONAL_TRAILS[kind];
+  const snow = kind === "snow";
   const trail = el("div", { className: `seasonal-trail ${kind}` });
   const particles = [];
   let frame, emittedAt = -Infinity;
@@ -134,18 +137,22 @@ function mountSeasonalTrail(actor, source, kind) {
     if (matrix?.a && now - emittedAt >= config.interval && actor.style.visibility !== "hidden"
         && matrix.e > -16 && matrix.e < window.innerWidth + 16) {
       emittedAt = now;
-      const scale = sizeScale();
-      const spray = kind === "snow";
+      const scale = snow ? Math.abs(matrix.a) : sizeScale();
+      const gravity = config.gravity * (snow ? scale : 1);
       for (let i = 0; i < config.burst && particles.length < config.limit; i++) {
-        // Packed clumps peel off the track below the longer, finer arc.
-        const clump = spray && i < 2;
+        // One packed clump peels off the track below the finer powder arc.
+        const launch = i === 0 ? config.clump ?? config : config;
+        const rise = rand(...launch.rise);
+        const lifetime = rand(...launch.life);
+        // Fade out by ground contact on the falling side of the arc.
+        const life = snow ? Math.min(lifetime, 2000 * rise / config.gravity) : lifetime;
         particles.push({
-          node: el("i", {}, trail), born: now, life: clump ? rand(235, 435) : rand(...config.life),
+          node: el("i", { className: launch === config.clump ? "snow-clump" : "" }, trail), born: now, life,
           x: matrix.e + rand(-3, 3) * scale, y: matrix.f + rand(-2, 2) * scale,
-          vx: -Math.sign(matrix.a) * (clump ? rand(48, 112) : rand(...config.speed)) * scale,
-          vy: -(clump ? rand(52, 110) : rand(...config.rise)) * scale,
-          size: (clump ? rand(7, 13) : rand(...config.size)) * scale,
-          gravity: config.gravity * (spray ? scale : 1),
+          vx: -Math.sign(matrix.a) * rand(...launch.speed) * scale,
+          vy: -rise * scale,
+          size: rand(...launch.size) * scale,
+          gravity,
         });
       }
     }
@@ -164,8 +171,9 @@ function mountSeasonalTrail(actor, source, kind) {
       const width = size * seasonalMix(1, config.expansion, progress);
       const radius = width / 2;
       const bounds = { left: left - radius, top: top - radius, right: left + radius, bottom: top + radius };
-      const birth = kind === "snow" ? 1 : Math.min(1, progress * 8 + .22);
-      const opacity = config.opacity * birth * (1 - progress) ** 1.35;
+      const birth = snow ? 1 : Math.min(1, progress * 8 + .22);
+      const fade = snow ? (1 - progress ** 2) ** 2 : (1 - progress) ** 1.35;
+      const opacity = config.opacity * birth * fade;
       node.style.cssText = `width:${width}px;height:${width}px;transform:translate(${bounds.left}px,${bounds.top}px);
         opacity:${focused && santaRectsIntersect(focused, bounds) ? 0 : opacity};`;
     }

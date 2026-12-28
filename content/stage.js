@@ -82,35 +82,10 @@ const CSS = `
   .waddle .seasonal-arm { animation: seasonalArmSwing var(--walk-cycle) ease-in-out infinite; }
   .waddle .seasonal-arm.far { animation-delay: calc(var(--walk-cycle) / -2); }
   .waddle .seasonal-arm.holding { animation-name: seasonalCarrySwing; }
-  .seasonal-santa .wardrobe {
-    --arm-swing: 22deg;
-  }
-  .seasonal-santa.waddle:has(.wardrobe) {
-    --walk-cycle: .64s;
-    animation-name: wardrobeWalk;
-  }
-  .seasonal-santa.waddle .wardrobe .leg-back,
-  .seasonal-santa.waddle .wardrobe .leg-front {
-    animation: wardrobeStep var(--walk-cycle) linear infinite;
-  }
-  .wardrobe .leg-back { --step-ahead: 23deg; --step-behind: -2deg; --step-pass: 10deg; }
-  .wardrobe .leg-front { --step-ahead: 2deg; --step-behind: -27deg; --step-pass: -13deg; }
-  .seasonal-santa.waddle .wardrobe .leg-front { animation-delay: calc(var(--walk-cycle) / -2); }
-  /* Keep the hips fixed. Shear moves the planted foot level with the ground.
-     The shorter swing phase lifts it under the knee before the next contact. */
-  @keyframes wardrobeStep {
-    0%, 100% { transform: skewX(var(--step-ahead)) scaleY(1); }
-    58%      { transform: skewX(var(--step-behind)) scaleY(1); animation-timing-function: ease-in-out; }
-    79%      { transform: skewX(var(--step-pass)) scaleY(.87); animation-timing-function: ease-in-out; }
-  }
-  @keyframes wardrobeWalk {
-    0%, 50%, 100% { transform: translateY(0); }
-    25%, 75%      { transform: translateY(-1.6%); }
-  }
   .waddle .seasonal-arm.sign-hold { animation: none; }
   .waddle .seasonal-arm.towing { animation-name: seasonalTowSwing; }
   .seasonal-arm.waving { animation: seasonalWave 1.05s ease-in-out infinite; }
-  @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(var(--arm-swing, 7deg)); } 50% { transform: rotate(calc(-1 * var(--arm-swing, 7deg))); } }
+  @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(7deg); } 50% { transform: rotate(-7deg); } }
   @keyframes seasonalCarrySwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-3deg); } }
   @keyframes seasonalWave { 0%, 100% { transform: rotate(8deg); } 50% { transform: rotate(-10deg); } }
   @keyframes seasonalTowSwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-2deg); } }
@@ -121,7 +96,11 @@ const CSS = `
     background: radial-gradient(ellipse at 52% 42%, #fffdf6 24%, #f9f6eccc 48%, #7f77744d 65%, transparent 76%);
   }
   .seasonal-trail.snow i {
-    background: radial-gradient(ellipse at 49% 41%, white 24%, #f2fbff 51%, #8aacc79c 69%, transparent 75%);
+    background: radial-gradient(ellipse at 48% 43%, #fff 14%, #f0f9ffe0 29%, #dbeaf384 49%, transparent 72%);
+  }
+  .seasonal-trail.snow .snow-clump {
+    border-radius: 45% 58% 47% 53%;
+    background: radial-gradient(ellipse at 42% 35%, #fff 21%, #f2faff 48%, #9ab7cbbb 65%, transparent 76%);
   }
   .snowmobile-suspension { transform-box: view-box; transform-origin: 50% 96%;
     animation: snowmobileSuspension .64s ease-in-out infinite alternate; }
@@ -175,6 +154,8 @@ const CSS = `
   .rig-walk .torso {
     clip-path: polygon(0% 0%, 100% 0%, 100% 75.5%, 80% 76%, 58% 74%, 28% 72%, 0% 72%);
   }
+  /* Both HTML and SVG walking rigs animate full-plate layers, so the
+     production translations are relative to the whole sprite in either rig. */
   :is(.rig-walk, .rig-carry, .seasonal-santa).waddle { animation-duration: var(--walk-cycle); }
   :is(.rig-walk, .rig-carry, .seasonal-santa).waddle .leg-back { animation: walkBackToFront var(--walk-cycle) linear infinite; }
   :is(.rig-walk, .rig-carry, .seasonal-santa).waddle .leg-front { animation: walkFrontToBack var(--walk-cycle) linear infinite; }
@@ -327,16 +308,16 @@ const CSS = `
   /* Santa walk cycle: back leg starts behind -> lifts & passes center -> lands in front -> pushes back */
   @keyframes walkBackToFront {
     0%, 100% { transform: translate(0%, 0%) rotate(4deg); }
-    25%      { transform: translate(var(--leg-quarter-slide, 9%), -4%) rotate(calc(-1 * var(--leg-quarter-turn, 21deg))); }
-    50%      { transform: translate(var(--leg-half-slide, 17%), -1%) rotate(calc(-1 * var(--leg-half-turn, 42deg))); }
-    75%      { transform: translate(var(--leg-quarter-slide, 8%), 1%) rotate(calc(-1 * var(--leg-quarter-turn, 19deg))); }
+    25%      { transform: translate(9%, -4%) rotate(-21deg); }
+    50%      { transform: translate(17%, -1%) rotate(-42deg); }
+    75%      { transform: translate(8%, 1%) rotate(-19deg); }
   }
   /* Front leg starts ahead -> pushes back along ground -> trails behind -> lifts & passes forward */
   @keyframes walkFrontToBack {
     0%, 100% { transform: translate(0%, -1%) rotate(-4deg); }
-    25%      { transform: translate(calc(-1 * var(--leg-quarter-slide, 8%)), 1%) rotate(var(--leg-quarter-turn, 19deg)); }
-    50%      { transform: translate(calc(-1 * var(--leg-half-slide, 17%)), 0%) rotate(var(--leg-half-turn, 42deg)); }
-    75%      { transform: translate(calc(-1 * var(--leg-quarter-slide, 9%)), -4%) rotate(var(--leg-quarter-turn, 21deg)); }
+    25%      { transform: translate(-8%, 1%) rotate(19deg); }
+    50%      { transform: translate(-17%, 0%) rotate(42deg); }
+    75%      { transform: translate(-9%, -4%) rotate(21deg); }
   }
 
   @keyframes blowerBackToFront {
