@@ -834,9 +834,13 @@ const Advent = (() => {
     if (typeof SnowControl !== "undefined") SnowControl.treeChanged?.();
   }
   // Show the tree when the calendar wants it here, take it down when not. Called by Decor.render.
-  function sync(active = activeHere()) {
+  function sync(active = activeHere(), dateChanged = false) {
     if (!active || !wantsTree()) { if (treeWrap) unmountTree(); return; }
-    if (treeWrap?.isConnected && treeWrap.parentNode === layer) { layoutTree(); return; }
+    if (treeWrap?.isConnected && treeWrap.parentNode === layer) {
+      layoutTree();
+      if (dateChanged) renderPile();
+      return;
+    }
     mountTree();
   }
 

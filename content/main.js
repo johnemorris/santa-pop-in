@@ -16,6 +16,8 @@ let remaining = 0, timerStartedAt = 0;
 let current = null;
 let scheduleEpoch = 0, activityRevision = 0, appearanceDue = 0;
 let selectedTab = true;
+let developmentInstall = false;
+let calendarWakeId = null, calendarDay = 0, winterVisuals = false;
 const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 let reviewNext = false, adventNext = null, jingleNext = false, fingersNext = 0;
 const advent = () => (typeof Advent === "undefined" ? null : Advent);
@@ -98,7 +100,14 @@ function releaseQueuedClaims(name) {
 }
 
 function canRunAutomaticAct(name, now = new Date()) {
-  return (!Object.hasOwn(ACT_WEIGHTS, name) || settings.santaActs[name]) && santaAutomaticActEligible(name, now);
+  if (!santaActEnabled(settings, name)) return false;
+  if (name === "fingers") return Boolean(fingersNext && fingersNext === santaFingerCount(now));
+  if (name === "advent") {
+    if (adventNext?.dismantle) return santaAdventDismantleWindow(now);
+    if (adventNext?.wave) return santaAdventChristmas(now);
+    return Boolean(adventNext?.day && adventNext.day === santaAdventDay(now));
+  }
+  return santaSeasonAvailable(settings, name, now, developmentInstall);
 }
 
 function pickAct() {
@@ -122,9 +131,10 @@ function pauseTimer() {
 }
 function requestLifecycle(reset = false) {
   if (!_runtimeAlive()) return invalidateExtension();
+  syncCalendarDate();
   if (!_safeSend({ type: reset ? "santa-schedule" : "santa-lifecycle" }, (r) => {
     if (!r?.ok) { if (!_runtimeAlive()) invalidateExtension(); return; }
-    applyActivity(r);
+    applyActivity(r, true);
   })) invalidateExtension();
 }
 function schedule() { scheduleEpoch++; requestLifecycle(true); }
@@ -140,7 +150,7 @@ function armSnoozeWake() {
 function mayShow(wantAdvent = false) {
   const [lo] = FREQ_MINUTES[settings.santaFreq] || FREQ_MINUTES[SANTA_DEFAULTS.santaFreq];
   return new Promise((resolve) => {
-    _safeSend({ type: "santa-may-show", gapMs: lo * 60000 * .8, advent: wantAdvent, fingersOk: Boolean(settings.santaActs.peek) && !(typeof fingerZoneBlocked === "function" && fingerZoneBlocked()), jingleOk: !advent()?.magicSignOut?.() }, (r) => {
+    _safeSend({ type: "santa-may-show", gapMs: lo * 60000 * .8, advent: wantAdvent, fingersOk: santaActEnabled(settings, "fingers") && !(typeof fingerZoneBlocked === "function" && fingerZoneBlocked()), jingleOk: !advent()?.magicSignOut?.() }, (r) => {
       if (!r) return resolve(false);
       reviewNext = Boolean(r.review); adventNext = r.advent?.day ? r.advent : null; jingleNext = Boolean(r.jingle);
       fingersNext = Number(r.fingers) || 0;
@@ -172,11 +182,12 @@ function deferFire() {
 async function fire() {
   timerId = null;
   if (!_runtimeAlive()) return invalidateExtension();
+  syncCalendarDate();
   const epoch = scheduleEpoch;
   if (!canAnimateHere() || reducedMotion?.matches || current) return;
   if (!fireFromStage && Stage.busy()) return deferFire();
   const wantAdvent = Boolean(advent()?.wantsPresent());
-  const act = pickAct() || (wantAdvent ? "advent" : settings.santaActs.peek && santaFingerCount(new Date()) ? "fingers" : null);
+  const act = pickAct() || (wantAdvent ? "advent" : santaActEnabled(settings, "fingers") && santaFingerCount() ? "fingers" : null);
   if (act && wantAdvent) advent()?.holdToday();
   const ok = act && await mayShow(wantAdvent);
   if (ok) {
@@ -193,9 +204,10 @@ async function fire() {
   if (act && wantAdvent) advent()?.setNext(null);
   if (epoch === scheduleEpoch && canAnimateHere()) schedule();
 }
-function applyActivity(state) {
+function applyActivity(state, lifecycleReply = false) {
   if (state.revision < activityRevision) return;
   activityRevision = state.revision;
+  if (lifecycleReply) developmentInstall = state.development === true;
   const active = Boolean(state.active);
   const changed = ownsActivity !== active;
   const selectionChanged = selectedTab !== (state.selected !== false);
@@ -225,7 +237,7 @@ function applyActivity(state) {
 // stopTransient()/stopAll() suspend the snow system, so every resume
 // and every ownership change re-syncs the emitter.
 function syncConstantSnow() {
-  const on = settings.santaConstantSnow && selectedTab && isActiveHere() && document.visibilityState === "visible" && !document.fullscreenElement && !reducedMotion?.matches;
+  const on = settings.santaConstantSnow && snowInSeason() && selectedTab && isActiveHere() && document.visibilityState === "visible" && !document.fullscreenElement && !reducedMotion?.matches;
   SnowControl.sync(on);
   if (on) {
     const { rate, vyScale, depositScale } = santaSnowRate(settings.santaSnowLevel);
@@ -234,6 +246,32 @@ function syncConstantSnow() {
     Snow.setConstant(0);
     Snow.evaporate(true); // the constant flakes fade without disturbing a cloud
   }
+}
+function snowInSeason(now = new Date()) {
+  return santaSeasonAvailable(settings, "cloud", now, developmentInstall);
+}
+// A single local-day wake for persistent visuals, including sessions with
+// reduced motion or no automatic acts enabled. It never starts an appearance.
+function syncCalendarDate() {
+  clearTimeout(calendarWakeId); calendarWakeId = null;
+  if (document.visibilityState !== "visible") return;
+  const now = new Date();
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const nextWinter = snowInSeason(now);
+  if (winterVisuals && !nextWinter) {
+    cloudCtl?.abort(); cloudCtl = null;
+    Snow.clear();
+  }
+  winterVisuals = nextWinter;
+  if (midnight !== calendarDay) {
+    calendarDay = midnight;
+    Decor.render(true);
+    syncConstantSnow();
+  }
+  calendarWakeId = setTimeout(() => {
+    if (!_runtimeAlive()) return invalidateExtension();
+    syncCalendarDate();
+  }, santaNextLocalDay(now) - now);
 }
 function resume() {
   if (!_runtimeAlive()) return invalidateExtension();
@@ -263,7 +301,7 @@ function startAct(name, token, automatic) {
   const ctl = new AbortController();
   current = ctl; currentKind = SIDE_ACTS.has(name) ? "side" : "small"; currentToken = token;
   (async () => {
-    try { await ACTS[name](ctl.signal); } catch {} finally {
+    try { await ACTS[name](ctl.signal, automatic); } catch {} finally {
       if (current === ctl) {
         current = null; currentKind = null;
         const t = currentToken; currentToken = null;
@@ -288,7 +326,11 @@ function runCloud() {
 }
 function run(name, { automatic = false } = {}) {
   if (!Object.hasOwn(ACTS, name) || !canAnimateHere()) return;
-  if (name === "cloud") return runCloud();
+  if (name === "cloud") {
+    if (!automatic || canRunAutomaticAct(name)) return runCloud();
+    schedule();
+    return;
+  }
   const kind = SIDE_ACTS.has(name) ? "side" : "small";
   const start = (token) => startAct(name, token, automatic);
   if (current && currentKind === "small" && kind === "small") {
@@ -343,6 +385,7 @@ function invalidateExtension() {
   if (typeof contextInvalidated !== "undefined") contextInvalidated = true;
   lifecycleCtl.abort();
   clearTimeout(snoozeWakeId); snoozeWakeId = null;
+  clearTimeout(calendarWakeId); calendarWakeId = null;
   stopAll();
 }
 // Keyboard focus (omnibox, toolbar, DevTools) is not browser-window ownership.
@@ -350,13 +393,13 @@ window.addEventListener("focus", () => { if (!_runtimeAlive()) invalidateExtensi
 document.addEventListener("visibilitychange", () => {
   if (!_runtimeAlive()) return invalidateExtension();
   if (document.visibilityState === "visible") requestLifecycle();
-  else { stopTransient(); SnowControl.sync(false); }
+  else { clearTimeout(calendarWakeId); calendarWakeId = null; stopTransient(); SnowControl.sync(false); }
 }, { signal: lifecycleCtl.signal });
 document.addEventListener("fullscreenchange", () => {
   if (!_runtimeAlive()) return invalidateExtension();
   if (document.fullscreenElement) stopAll(); else requestLifecycle();
 }, { signal: lifecycleCtl.signal });
-window.addEventListener("pagehide", () => { advent()?.forget(); stopAll(); }, { signal: lifecycleCtl.signal });
+window.addEventListener("pagehide", () => { clearTimeout(calendarWakeId); calendarWakeId = null; advent()?.forget(); stopAll(); }, { signal: lifecycleCtl.signal });
 window.addEventListener("pageshow", () => { if (!_runtimeAlive()) invalidateExtension(); else requestLifecycle(); }, { signal: lifecycleCtl.signal });
 reducedMotion?.addEventListener?.("change", () => {
   if (!_runtimeAlive()) return invalidateExtension();
@@ -391,7 +434,13 @@ try {
     });
   });
 } catch { invalidateExtension(); }
-function summonAct(msg, reply) {
+// Public popup actions include ordinary Try buttons and the real Advent
+// actions, which keep their own date and state checks.
+const PUBLIC_SUMMONS = new Set(["peek", "walk", "sleigh", "sign", "drop", "cane", "blower", "cloud", "gift", "dismantle", "reset-tree"]);
+function summonAct(msg, reply, development) {
+  if (development !== true && (!PUBLIC_SUMMONS.has(msg.act) || (msg.act === "dismantle" && msg.preview))) {
+    return reply({ ok: false, message: "This preview requires an unpacked development installation." });
+  }
   if (!isActiveHere() || document.fullscreenElement || !canAnimateHere()) return reply({ ok: false, paused: true });
   if (msg.act === "blower") { if (!Snow.hasPile()) Snow.seed(); onPileClick(null); }
   else if (msg.act === "cane") { ensureStage(); dropCane(rand(window.innerWidth * .25, window.innerWidth * .75), rand(60,140)); }
@@ -459,8 +508,8 @@ try {
     // Revalidate with Chrome rather than requiring a click to focus the document.
     if (!_safeSend({ type: "santa-lifecycle" }, (state) => {
       if (!state?.ok) return reply({ ok: false, paused: true });
-      applyActivity(state);
-      summonAct(msg, reply);
+      applyActivity(state, true);
+      summonAct(msg, reply, state.development);
     })) {
       invalidateExtension();
       reply({ ok: false, paused: true });

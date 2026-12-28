@@ -801,7 +801,7 @@ const SnowControl = (() => {
 
   function treeChanged() {
     if (!wrap) return;
-    if (treeRect()) {
+    if (treeRect() || !santaAdventSeason()) {
       clearTimeout(snapTimer); snapTimer = null;
       place();
       return;
@@ -809,7 +809,7 @@ const SnowControl = (() => {
     if (!orn || snapTimer) return;
     snapTimer = setTimeout(() => {
       snapTimer = null;
-      if (!wrap || !orn || treeRect()) { place(); return; }
+      if (!wrap || !orn || treeRect() || !santaAdventSeason()) { place(); return; }
       snapRightNow();
     }, SNAP_BACK_MS);
   }

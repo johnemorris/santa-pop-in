@@ -565,10 +565,14 @@ Object.assign(ACTS, {
   farewell: (signal) => playSeasonalSanta(signal, "traditional", {
     prop: "farewell", lines: ["See you next", "Christmas! I'm", "going golfing."],
   }),
-  grazing: (signal) => actGrazing(signal),
-  "grazing-group": (signal) => actGrazing(signal, { count: Math.floor(rand(3, 10)) }),
+  grazing: (signal, automatic) => automatic && Math.random() < .5 ? actGrazingGroup(signal) : actGrazing(signal),
+  "grazing-group": actGrazingGroup,
   "grazing-rudolph": (signal) => actGrazing(signal, { rudolph: true }),
   "new-year-before": actNewYear,
   "new-year-after": (signal) => playSeasonalSanta(signal, "party", { prop: "book" }),
   "party-deer": (signal) => actGrazing(signal, { partyHat: true }),
 });
+
+function actGrazingGroup(signal) {
+  return actGrazing(signal, { count: Math.floor(rand(3, 10)) });
+}

@@ -508,7 +508,7 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await clean();
     });
 
-    await check("Advanced is visible only for unpacked installs and starts hidden", async () => {
+    await check("Advanced install gating and public previews", async () => {
       const popupUrl = `chrome-extension://${extensionId}/popup.html`;
       const developer = await context.newPage();
       developer.setDefaultTimeout(5000);
@@ -517,21 +517,23 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
         installType: (await chrome.management.getSelf()).installType,
         usesManagementPermission: chrome.runtime.getManifest().permissions.includes("management"),
       })), { installType: "development", usesManagementPermission: false });
+      assert.equal(await developer.locator("#extensionVersion").textContent(), `v${JSON.parse(fs.readFileSync(path.join(EXTENSION_ROOT, "manifest.json"))).version}`);
       const devGroup = developer.locator('[data-group="advanced"]');
-      const devHead = devGroup.locator(".group-head");
-      if (await devHead.getAttribute("aria-expanded") !== "true") await devHead.click();
-      await devGroup.getByText("Early previews", { exact: true }).waitFor();
+      await devGroup.locator(".group-head").click();
+      await devGroup.locator('[data-group="advanced-sleigh"] summary').click();
       await devGroup.locator("#fingersPreviewCount").waitFor();
-      for (const [id, label] of [
-        ["previewFingersBtn", "Preview finger countdown"],
-        ["previewTeamBtn", "Preview full sleigh"],
-        ["previewRudolphBtn", "Preview Rudolph (Dec 24)"],
-      ]) {
-        const button = devGroup.locator(`#${id}`);
-        await button.waitFor();
-        assert.equal(await button.textContent(), label);
+      for (const act of ["fingers", "sleigh-team", "sleigh-rudolph", "snowmobile", "grazing-rudolph"]) {
+        assert.equal(await devGroup.locator(`[data-try="${act}"]`).count(), 1, act);
       }
       await developer.close();
+      await page.bringToFront();
+      await clock(new Date(2028, 6, 15, 12).getTime());
+      await settings({ santaSeasonalOverride: true, santaActs: { cocoa: false } });
+      assert.equal((await summon("cocoa")).ok, true, "an unpacked preview bypasses date and activity preference");
+      await page.locator(".seasonal-santa").waitFor();
+      assert.equal(await world('canRunAutomaticAct("snowmobile")'), true, "development override bypasses date");
+      assert.equal(await world('canRunAutomaticAct("cocoa")'), false, "override respects preference");
+      await clean();
 
       for (const outcome of ["normal", "unknown", "failure"]) {
         const popup = await context.newPage();
@@ -546,14 +548,34 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
         }, outcome);
         await popup.goto(popupUrl);
         const advanced = popup.locator('[data-group="advanced"]');
-        const layout = () => advanced.evaluate((group) => ({ hidden: group.hidden, height: group.offsetHeight }));
-        assert.deepEqual(await layout(), { hidden: true, height: 0 }, `${outcome}: pending detection`);
+        assert.equal(await advanced.count(), 0, `${outcome}: pending detection`);
         await popup.evaluate(() => window.completeInstallDetection());
-        assert.deepEqual(await layout(), { hidden: true, height: 0 }, `${outcome}: completed detection`);
+        await popup.locator('#seasonalActivities [data-act="snowmobile"]').waitFor({ state: "attached" });
+        assert.equal(await advanced.count(), 0, `${outcome}: completed detection`);
         const actsHead = popup.locator('[data-group="acts"] .group-head');
         if (await actsHead.getAttribute("aria-expanded") !== "true") await actsHead.click();
         await popup.locator('[data-try="walk"]').waitFor();
         await popup.close();
+      }
+
+      await page.bringToFront();
+      await worker.evaluate(() => {
+        self.nativeGetSelf = chrome.management.getSelf;
+        chrome.management.getSelf = async () => ({ installType: "normal" });
+      });
+      try {
+        for (const act of ["snowmobile", "cocoa", "fingers", "sleigh-rudolph", "grazing-group", "advent-preview", "review"]) {
+          const result = await summon(act);
+          assert.equal(result.ok, false, act);
+          assert.match(result.message, /unpacked development/, act);
+        }
+        assert.equal((await summon("dismantle", { preview: true })).ok, false);
+        assert.equal(await world('canRunAutomaticAct("snowmobile")'), false, "production ignores stored override");
+        assert.equal((await summon("walk")).ok, true, "production keeps public year-round Try");
+        await page.locator(".rig-part.leg-front").first().waitFor();
+        await clean();
+      } finally {
+        await worker.evaluate(() => { chrome.management.getSelf = self.nativeGetSelf; });
       }
     });
 
@@ -571,6 +593,67 @@ test("unpacked extension release browser verification", { timeout: 420000 }, asy
       await worker.evaluate(async()=>{const {santaFreq=3}=await chrome.storage.sync.get('santaFreq');await chrome.storage.session.set({santaAppearanceClock:{freq:santaFreq,due:Date.now()+600000}});});
       await world("new Promise(resolve=>chrome.runtime.sendMessage({type:'santa-lifecycle'},resolve))");
     }
+
+    await check("Annual calendar transitions, persistent visuals and queued appearances", async () => {
+      const at = (month, day) => clock(new Date(2028, month - 1, day, 12).getTime());
+      const refreshDate = () => world("syncCalendarDate()");
+      const saved = { santaFreq: 5, santaConstantSnow: true, santaDecor: { lights: true }, santaActs: { walk: false, snowmobile: true } };
+      await settings(saved);
+      await at(11, 24);
+      await refreshDate();
+      assert.equal(await page.locator(".decor").count(), 0);
+      await at(11, 25);
+      await refreshDate();
+      await page.locator(".decor").waitFor();
+      assert.equal(await world('canRunAutomaticAct("walk")'), false);
+      assert.equal(await page.locator(".snowctl").count(), 0);
+      await at(12, 1);
+      await refreshDate();
+      await page.locator(".advent-tree").waitFor();
+      await page.locator(".snowctl").waitFor();
+      assert.equal(await world('canRunAutomaticAct("snowmobile")'), true);
+
+      await at(12, 25);
+      await refreshDate();
+      const token = await world(`(() => {
+        globalThis.queuedStage = Stage.claim("side");
+        run("sleigh", { automatic: true });
+        return Stage.queued();
+      })()`);
+      assert.equal(token, 1);
+      await at(12, 26);
+      await refreshDate();
+      await page.locator(".decor").waitFor({ state: "detached" });
+      const queued = await world(`(() => {
+        let started = false;
+        const original = ACTS.sleigh;
+        ACTS.sleigh = () => { started = true; };
+        Stage.release(queuedStage);
+        ACTS.sleigh = original;
+        return { started, queued: Stage.queued() };
+      })()`);
+      assert.deepEqual(queued, { started: false, queued: 0 });
+
+      await at(2, 29);
+      await refreshDate();
+      assert.equal(await world('canRunAutomaticAct("snowmobile") && canRunAutomaticAct("cocoa")'), true);
+      await at(3, 1);
+      await refreshDate();
+      await page.locator(".snowctl").waitFor({ state: "detached" });
+      assert.equal(await world('canRunAutomaticAct("snowmobile") || canRunAutomaticAct("cocoa")'), false);
+      assert.deepEqual(await worker.evaluate((keys) => chrome.storage.sync.get(keys), Object.keys(saved)), saved);
+
+      const popup = await context.newPage();
+      const popupTime = new Date(2028, 11, 24, 23, 59, 59, 500);
+      await popup.clock.install({ time: new Date(popupTime.getTime() - 60000) });
+      await popup.clock.pauseAt(popupTime);
+      await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+      assert.equal(await popup.locator("#countdown").textContent(), "Christmas Eve!");
+      await popup.clock.fastForward(1000);
+      assert.equal(await popup.locator("#countdown").textContent(), "Merry Christmas!");
+      await popup.close();
+      await page.bringToFront();
+    });
 
     await check("Advent delivery: all daily gifts rest on open palms through the stride and land without a snap", async () => {
       await settings({ santaEnabled: true, santaActs: { advent: true, elves: false } });

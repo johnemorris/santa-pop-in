@@ -101,7 +101,7 @@ async function claimReview(now) {
 // share the screen. Claiming marks it done, so it is never shown twice.
 async function claimJingle(now, jingleOk) {
   try {
-    if (!jingleOk || new Date(now).getMonth() !== 11) return false;
+    if (!jingleOk || !santaAutomaticActEligible("jingle", new Date(now))) return false;
     const { santaJingle: j } = await chrome.storage.local.get({ santaJingle: null });
     if (!j || j.done || typeof j.after !== "number" || !Number.isFinite(j.after) || now < j.after) return false;
     await chrome.storage.local.set({ santaJingle: { ...j, done: true, shownAt: now } });
@@ -370,7 +370,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const state = await refreshOwnership();
         const active = state.owner === sender.tab.id;
         const selected = active || (await chrome.tabs.get(sender.tab.id)).active;
-        reply({ ok: true, active, selected, revision: state.revision, due: state.due });
+        reply({ ok: true, active, selected, revision: state.revision, due: state.due, development: await santaIsDevelopment() });
       } catch { reply({ ok: false, active: false }); }
     });
     return true;

@@ -1,3 +1,6 @@
+document.querySelector("#extensionVersion").textContent = `v${chrome.runtime.getManifest().version}`;
+const development = await santaIsDevelopment();
+
 const $ = (s) => document.querySelector(s);
 const enabled = $("#enabled");
 const freq = $("#freq");
@@ -14,12 +17,11 @@ const lightStyle = $("#lightStyle");
 const lightMode = $("#lightMode");
 const constantSnow = $("#constantSnow");
 const snowHint = $("#snowHint");
+if (development) {
+  const template = $("#advancedTemplate");
+  template.replaceWith(template.content);
+}
 const seasonalOverride = $("#seasonalOverride");
-const advanced = $('[data-group="advanced"]');
-$("#extensionVersion").textContent = `v${chrome.runtime.getManifest().version}`;
-chrome.management?.getSelf?.().then((info) => {
-  advanced.hidden = info.installType !== "development";
-}).catch(() => {});
 
 const advancedGroups = [
   ["advanced-christmas", "Christmas activities", [
@@ -30,7 +32,7 @@ const advancedGroups = [
   ]],
   ["advanced-off-season", "Off-season Santa activities", ["cocoa", "golf", "vacation", "casual", "humor", "farewell"]
     .map((id) => [id, SANTA_SEASONAL_ACTS[id], id])],
-  ["advanced-winter", "Winter activities", [[null, "Snowmobile Santa", "snowmobile"]]],
+  ["advanced-winter", "Winter activities", [["snowmobile", SANTA_SEASONAL_ACTS.snowmobile, "snowmobile"]]],
   ["advanced-reindeer", "Reindeer activities", [
     ["grazing", SANTA_SEASONAL_ACTS.grazing, "grazing"], [null, "Grazing group", "grazing-group"],
     [null, "Grazing Rudolph", "grazing-rudolph"],
@@ -49,7 +51,16 @@ const advancedGroups = [
     ["decor:trees", "Snowy pines"], ["decor:ornaments", "Pine ornaments"],
   ]],
 ];
-for (const [key, title, activities] of advancedGroups) {
+for (const [id, label] of Object.entries(SANTA_SEASONAL_ACTS)) {
+  const row = document.createElement("label");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.dataset.act = id;
+  row.append(box, ` ${label}`);
+  $("#seasonalActivities").append(row);
+}
+
+for (const [key, title, activities] of development ? advancedGroups : []) {
   const group = document.createElement("details");
   group.className = "advanced-activities acts";
   group.dataset.group = key;
@@ -87,7 +98,7 @@ for (const [key, title, activities] of advancedGroups) {
 const sizeButtons = [...document.querySelectorAll("[data-size]")];
 const actBoxes = [...document.querySelectorAll("[data-act]")];
 const decorBoxes = [...document.querySelectorAll("[data-decor]")];
-const constantSnowBoxes = [constantSnow, $("[data-constant-snow]")];
+const constantSnowBoxes = [constantSnow, ...document.querySelectorAll("[data-constant-snow]")];
 
 // Popup layout is a per-device preference, independent of activity settings.
 const groupEls = [...document.querySelectorAll("[data-group]")];
@@ -154,10 +165,16 @@ function selectSize(size) {
   });
 }
 
-function renderCountdown() {
-  const days = santaDaysUntilChristmas();
-  countdownEl.textContent = santaCountdownText();
-  countdownEl.classList.toggle("holiday", days <= 1);
+let calendarWake;
+function renderCalendar() {
+  const now = new Date();
+  const text = santaCountdownText(now);
+  countdownEl.textContent = text;
+  countdownEl.classList.toggle("holiday", Boolean(text) && santaDaysUntilChristmas(now) <= 1);
+  renderGiftButton();
+  renderTreeControls();
+  clearTimeout(calendarWake);
+  calendarWake = setTimeout(renderCalendar, santaNextLocalDay(now) - now);
 }
 
 function renderPauseState() {
@@ -230,7 +247,7 @@ function paint(data) {
   freq.value = SANTA_FREQ_ORDER.indexOf(merged.santaFreq);
   freqText.textContent = SANTA_FREQ_TEXT[merged.santaFreq] || "";
   sound.checked = Boolean(merged.santaSound);
-  seasonalOverride.checked = merged.santaSeasonalOverride;
+  if (seasonalOverride) seasonalOverride.checked = merged.santaSeasonalOverride;
 
   const sz = Number(merged.santaSize) || 2;
   selectSize(sz);
@@ -253,8 +270,6 @@ function paint(data) {
   renderCanes(merged.santaCanesCaught);
   setTryEnabled(pageReachable);
 }
-
-renderCountdown();
 
 // Detect current tab hostname for per-site pause, and whether Santa can
 // run on this page at all. The banner shows up front — before anyone
@@ -323,7 +338,7 @@ function renderGiftButton() {
   giftDropBtn.setAttribute("aria-label", title ? `${label}: ${title}` : label);
 }
 
-// The Advanced Advent tree controls: Take down tree (the real show,
+// The Advent tree controls: Take down tree (the real show,
 // season closes) and Refresh tree (season starts over, behind a
 // two-click confirm — it clears hung ornaments). Both follow the
 // tree's actual state.
@@ -529,7 +544,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     return;
   }
   if (area !== "sync") return;
-  if (changes.santaSeasonalOverride) {
+  if (seasonalOverride && changes.santaSeasonalOverride) {
     seasonalOverride.checked = changes.santaSeasonalOverride.newValue === true;
   }
   if (changes.santaCanesCaught) renderCanes(changes.santaCanesCaught.newValue);
@@ -601,7 +616,7 @@ constantSnowBoxes.forEach((box) => box.addEventListener("change", () => {
   syncSnowOpts();
 }));
 
-seasonalOverride.addEventListener("change", () => {
+seasonalOverride?.addEventListener("change", () => {
   saveSettings({ santaSeasonalOverride: seasonalOverride.checked });
 });
 
@@ -692,6 +707,11 @@ $("#copyDiagnostics").addEventListener("click", async () => {
   } catch {
     status.textContent = "Diagnostics could not be copied.";
   }
+});
+
+renderCalendar();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) renderCalendar();
 });
 
 if (SANTA_TIP_URL) {

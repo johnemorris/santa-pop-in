@@ -6,7 +6,24 @@ const vm = require("node:vm");
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
-const CONTENT_FILES = ["core", "stage", "effects", "acts", "snow", "ledges", "decor", "carry-sprite", "full-team-sprites", "finger-sprites", "advent", "main"].map((f) => `content/${f}.js`);
+const CONTENT_FILES = ["core", "stage", "effects", "acts", "snow", "ledges", "decor", "carry-sprite", "full-team-sprites", "finger-sprites", "advent", "seasonal-art", "seasonal", "main"].map((f) => `content/${f}.js`);
+
+function runPopup(ctx) {
+  const query = ctx.document.querySelector;
+  const popupNodes = {
+    "#extensionVersion": {},
+    "#seasonalActivities": { append() {} },
+    "#copyDiagnostics": { addEventListener() {} },
+  };
+  ctx.document.querySelector = (selector) => query(selector) ?? popupNodes[selector];
+  ctx.document.createElement = () => ({ append() {}, dataset: {} });
+  ctx.document.addEventListener = () => {};
+  ctx.chrome.runtime.getManifest = () => ({ version: "test" });
+  ctx.chrome.storage.local ??= { get: (defaults, callback) => callback(defaults), set() {} };
+  ctx.setTimeout = (callback, delay) => setTimeout(callback, delay).unref();
+  ctx.clearTimeout = clearTimeout;
+  return vm.runInContext(`(async () => {\n${read("popup.js")}\n})()`, ctx);
+}
 
 test("manifest.json and package.json versions and scripts are consistent", () => {
   const manifest = JSON.parse(read("manifest.json"));
@@ -24,6 +41,53 @@ test("manifest.json and package.json versions and scripts are consistent", () =>
   for (const iconPath of Object.values(manifest.icons)) {
     assert.ok(fs.existsSync(path.join(ROOT, iconPath)), `Missing icon: ${iconPath}`);
   }
+});
+
+test("recurring Santa calendar boundaries, leap days and preferences", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(read("settings.js"), ctx);
+  const date = (year, month, day) => new Date(year, month - 1, day, 23, 59);
+  const cases = [
+    ["sign", [10, 26], [12, 25]],
+    ["peek", [11, 25], [12, 25]], ["walk", [11, 25], [12, 25]],
+    ["drop", [11, 25], [12, 25]], ["sleigh", [11, 25], [12, 25]], ["decor", [11, 25], [12, 25]],
+    ["casual", [12, 26], [11, 24]], ["humor", [12, 26], [11, 24]], ["grazing", [12, 26], [11, 24]],
+    ["farewell", [12, 26], [12, 30]],
+    ["new-year-before", [12, 31], [12, 31]],
+    ["new-year-after", [1, 1], [1, 3]], ["party-deer", [12, 31], [1, 3]],
+    ["cloud", [12, 1], [2, 29]], ["snowmobile", [12, 1], [2, 29]], ["cocoa", [12, 26], [2, 29]],
+    ["golf", [3, 1], [10, 31]], ["vacation", [6, 1], [8, 31]],
+  ];
+  for (const year of [2027, 2028]) {
+    for (const [act, [sm, sd], [em, ed]] of cases) {
+      const endDay = em === 2 ? new Date(year, 2, 0).getDate() : ed;
+      assert.equal(ctx.santaAutomaticActEligible(act, date(year, sm, sd - 1)), false, `${year} ${act} eve`);
+      assert.equal(ctx.santaAutomaticActEligible(act, date(year, sm, sd)), true, `${year} ${act} start`);
+      assert.equal(ctx.santaAutomaticActEligible(act, date(year, em, endDay)), true, `${year} ${act} end`);
+      assert.equal(ctx.santaAutomaticActEligible(act, date(year, em, endDay + 1)), false, `${year} ${act} after`);
+    }
+    assert.equal(ctx.santaCountdownText(date(year, 10, 25)), "");
+    assert.equal(ctx.santaCountdownText(date(year, 10, 26)), "60 days until Christmas");
+    assert.equal(ctx.santaCountdownText(date(year, 12, 24)), "Christmas Eve!");
+    assert.equal(ctx.santaCountdownText(date(year, 12, 25)), "Merry Christmas!");
+    assert.equal(ctx.santaCountdownText(date(year, 12, 26)), "");
+    assert.equal(ctx.santaAdventDay(date(year, 11, 30)), 0);
+    assert.equal(ctx.santaAdventDay(date(year, 12, 1)), 1);
+    assert.equal(ctx.santaAdventDay(date(year, 12, 24)), 24);
+    assert.equal(ctx.santaAdventDay(date(year, 12, 25)), 0);
+    assert.equal(ctx.santaAdventChristmas(date(year, 12, 25)), true);
+    assert.equal(ctx.santaAdventDismantleWindow(date(year + 1, 1, 7)), true);
+    assert.equal(ctx.santaAdventSeason(date(year + 1, 1, 8)), false);
+  }
+  const saved = { santaFreq: 4, santaSeasonalOverride: true, santaActs: { snowmobile: false, newYear: false, partyDeer: false } };
+  const merged = ctx.mergeSantaSettings(saved);
+  assert.equal(merged.santaFreq, 4);
+  for (const act of ["snowmobile", "new-year-before", "new-year-after", "party-deer"]) {
+    assert.equal(ctx.santaActEnabled(merged, act), false);
+  }
+  assert.equal(ctx.santaSeasonAvailable(merged, "snowmobile", date(2028, 3, 1), false), false);
+  assert.equal(ctx.santaSeasonAvailable(merged, "snowmobile", date(2028, 3, 1), true), true);
+  assert.deepEqual(saved.santaActs, { snowmobile: false, newYear: false, partyDeer: false });
 });
 
 test("settings.js mergeSantaSettings and santaDaysUntilChristmas", () => {
@@ -517,7 +581,7 @@ test("popup.js inert state, pause/snooze controls, and settings persistence", as
   };
   vm.createContext(ctx);
   vm.runInContext(read("settings.js"), ctx);
-  vm.runInContext(read("popup.js"), ctx);
+  await runPopup(ctx);
 
   await new Promise((r) => setTimeout(r, 10));
 
@@ -589,7 +653,7 @@ test("popup.js page banner: stale tab offers reload, browser page explains up fr
     };
     vm.createContext(ctx);
     vm.runInContext(read("settings.js"), ctx);
-    vm.runInContext(read("popup.js"), ctx);
+    await runPopup(ctx);
     await new Promise((r) => setTimeout(r, 30));
     return { elements, tryBtn, reloaded, runtime };
   }
@@ -635,7 +699,7 @@ test("popup.js gift drop-off button: forces today's delivery, and replays it aft
       elements.set(`#${id}`, el); return el;
     };
     for (const id of ["enabled", "freq", "freqText", "body", "sound", "countdown", "pauseSiteBtn", "snoozeBtn", "pauseNote", "caneStat", "constantSnow", "snowHint", "lightOpts", "lightStyle", "lightMode", "tryMsg", "tipLink", "brandLink", "reviewLink", "pageBanner", "pageBannerText", "reloadTabBtn"]) makeEl(id);
-    const giftBtn = makeEl("giftDropBtn", { dataset: { try: "gift" } });
+    const giftBtn = makeEl("giftDropBtn", { dataset: { try: "gift" }, closest: () => null });
     const sent = [];
     let closed = false;
     const ctx = {
@@ -659,7 +723,7 @@ test("popup.js gift drop-off button: forces today's delivery, and replays it aft
     };
     vm.createContext(ctx);
     vm.runInContext(read("settings.js"), ctx);
-    vm.runInContext(read("popup.js"), ctx);
+    await runPopup(ctx);
     await new Promise((r) => setTimeout(r, 30));
     return { elements, giftBtn, sent, closed: () => closed };
   }
@@ -1011,7 +1075,8 @@ test("popup.html accordion groups: controls land in their groups, tree controls 
   const groupSlice = (name) => {
     const start = html.indexOf(`data-group="${name}"`);
     assert.ok(start >= 0, `group ${name} exists`);
-    const next = html.indexOf('data-group="', start + 1);
+    const boundary = html.indexOf('class="group" data-group="', start);
+    const next = boundary === -1 ? html.indexOf("</template>", start) : boundary;
     return html.slice(start, next === -1 ? html.length : next);
   };
   const order = ["acts", "advent", "snow", "decor", "advanced"].map((g) => html.indexOf(`data-group="${g}"`));
@@ -1029,17 +1094,17 @@ test("popup.html accordion groups: controls land in their groups, tree controls 
 
   const advent = groupSlice("advent");
   assert.ok(advent.includes("<span>Advent tree</span>"), "group renamed to Advent tree");
-  assert.ok(advent.includes('data-act="advent"') && advent.includes("<b>Tree (Dec 1–24)</b>"), "Tree toggle in Advent tree group");
+  assert.ok(advent.includes('data-act="advent"') && advent.includes("<b>Tree (Dec 1–25)</b>"), "Tree toggle in Advent tree group");
   assert.ok(!advent.includes('data-act="fingers"') && !advent.includes('data-try="fingers"'), "no finger countdown control: it is part of the side peek");
-  assert.ok(!html.includes('data-act="fingers"') && !html.includes('data-try="fingers"'), "no finger countdown toggle or Try anywhere in the popup groups");
+  assert.ok(!html.includes('data-act="fingers"'), "finger countdown has no separate preference");
   const main = read("content/main.js");
-  assert.ok(main.includes("fingersOk: Boolean(settings.santaActs.peek)"), "finger countdown claim is gated on the peek toggle");
-  assert.ok(main.includes('settings.santaActs.peek && santaFingerCount(new Date()) ? "fingers"'), "finger fallback act is gated on the peek toggle");
+  assert.ok(main.includes('fingersOk: santaActEnabled(settings, "fingers")'), "finger countdown claim is gated on the peek toggle");
+  assert.ok(main.includes('santaActEnabled(settings, "fingers") && santaFingerCount() ? "fingers"'), "finger fallback act is gated on the peek toggle");
   assert.ok(!main.includes("santaActs.fingers"), "nothing gates on the retired fingers toggle");
   assert.ok(advent.includes('id="giftDropBtn"'), "Gift drop-off lives in the Advent group");
   // Standalone actions are full rows aligned with checkbox rows
   // (John, Dec 10) — not floating pills.
-  for (const id of ["giftDropBtn", "dismantleBtn", "resetTreeBtn", "previewFingersBtn", "previewTeamBtn", "previewRudolphBtn"]) {
+  for (const id of ["giftDropBtn", "dismantleBtn", "resetTreeBtn"]) {
     assert.ok(html.includes(`class="action-row" id="${id}"`), `${id} is an aligned action row`);
   }
   const popupCss = read("popup.css");
@@ -1064,17 +1129,14 @@ test("popup.html accordion groups: controls land in their groups, tree controls 
   assert.ok(decor.includes('id="lightStyle"') && decor.includes('id="lightMode"'), "light options in Decorations");
 
   const advanced = groupSlice("advanced");
-  assert.match(advanced, /^data-group="advanced" hidden>/, "Advanced starts hidden in the markup");
-  assert.ok(advanced.includes('id="previewFingersBtn">Preview finger countdown<'), "finger countdown preview in Advanced");
+  assert.match(html, /<template id="advancedTemplate">\s*<div class="group" data-group="advanced">/, "Advanced begins in an inert template");
+  assert.ok(advanced.includes('data-try="fingers">Preview finger countdown<'), "finger countdown preview in Advanced");
   assert.ok(advanced.includes('id="fingersPreviewCount"'), "preview count select in Advanced");
-  assert.ok(advanced.includes('id="previewTeamBtn">Preview full sleigh<'), "full sleigh preview in Advanced");
-  assert.ok(advanced.includes('id="previewRudolphBtn">Preview Rudolph (Dec 24)<'), "Rudolph preview in Advanced");
+  assert.ok(advanced.includes('data-try="sleigh-team">Preview full sleigh<'), "full sleigh preview in Advanced");
+  assert.ok(advanced.includes('data-try="sleigh-rudolph">Preview Rudolph (Dec 24)<'), "Rudolph preview in Advanced");
   assert.ok(!advanced.includes('id="dismantleBtn"') && !advanced.includes('id="resetTreeBtn"'), "tree controls moved out of Advanced");
 
-  assert.ok(!html.includes("<details"), "the old More… disclosure is gone");
   assert.ok(!html.includes("Dismantle tree") && !html.includes(">Reset tree<"), "old tree-control labels are gone");
-  assert.ok(!html.includes("group-note"), "the tree-controls explanatory note is removed");
-  assert.ok(html.includes("temporary preview drawer"), "Advanced preview drawer carries its removal TODO");
   assert.ok(html.indexOf('id="pauseSiteBtn"') < order[0], "pause/snooze stay above the accordions");
   assert.ok(html.indexOf('id="jingleLink"') > order[4], "Jingle Jinx footer link stays at the bottom");
   assert.equal((html.match(/aria-expanded=/g) || []).length, 5, "every group head carries aria-expanded");
@@ -1083,30 +1145,18 @@ test("popup.html accordion groups: controls land in their groups, tree controls 
   assert.match(read("popup.js"), /const groupState = \{\};/, "popup default state opens no group");
 });
 
-test("Advanced stays hidden until getSelf confirms a development install", async () => {
-  const popup = read("popup.js");
-  const start = popup.indexOf("async function showDevelopmentControls()");
-  const source = popup.slice(start, popup.indexOf("void showDevelopmentControls();", start));
-  const advanced = { hidden: true };
-  const controller = (management) => vm.runInNewContext(`${source}\nshowDevelopmentControls()`, {
-    $: () => advanced, chrome: { management },
-  });
-  let resolve;
-  const pending = controller({ getSelf: () => new Promise((done) => { resolve = done; }) });
-  assert.equal(advanced.hidden, true, "the panel stays hidden while detection is pending");
-  resolve({ installType: "development" });
-  await pending;
-  assert.equal(advanced.hidden, false);
-
+test("development-only detection requires Chrome to report an unpacked install", async () => {
+  const check = (management) => {
+    const ctx = vm.createContext({ chrome: { management } });
+    vm.runInContext(read("settings.js"), ctx);
+    return ctx.santaIsDevelopment();
+  };
+  assert.equal(await check({ getSelf: async () => ({ installType: "development" }) }), true);
   for (const installType of ["normal", "admin", "sideload", "other", "unknown", undefined]) {
-    advanced.hidden = true;
-    await controller({ getSelf: async () => ({ installType }) });
-    assert.equal(advanced.hidden, true, `hidden for ${String(installType)}`);
+    assert.equal(await check({ getSelf: async () => ({ installType }) }), false, String(installType));
   }
-  await controller({ getSelf: async () => { throw new Error("API unavailable"); } });
-  assert.equal(advanced.hidden, true);
-  await controller(undefined);
-  assert.equal(advanced.hidden, true);
+  assert.equal(await check({ getSelf: async () => { throw new Error("API unavailable"); } }), false);
+  assert.equal(await check(undefined), false);
   const manifest = JSON.parse(read("manifest.json"));
   assert.ok(!manifest.permissions.includes("management"));
   assert.ok(!manifest.optional_permissions?.includes("management"));
@@ -1184,7 +1234,7 @@ test("popup.js accordion groups: toggle, aria state, and remembered open/closed 
   };
   vm.createContext(ctx);
   vm.runInContext(read("settings.js"), ctx);
-  vm.runInContext(read("popup.js"), ctx);
+  await runPopup(ctx);
   await new Promise((r) => setTimeout(r, 10));
 
   // Saved state wins over the defaults: acts closed, snow open.
@@ -1229,7 +1279,7 @@ test("popup.js accordion groups: toggle, aria state, and remembered open/closed 
   };
   vm.createContext(freshCtx);
   vm.runInContext(read("settings.js"), freshCtx);
-  vm.runInContext(read("popup.js"), freshCtx);
+  await runPopup(freshCtx);
   await new Promise((r) => setTimeout(r, 10));
   for (const fresh of [freshGroups.acts, freshGroups.snow]) {
     assert.equal(fresh.group.classList.contains("open"), false, "fresh install: group starts collapsed");
