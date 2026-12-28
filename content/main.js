@@ -133,7 +133,7 @@ function armSnoozeWake() {
   }, Math.min(wait + 250, 2147483647));
 }
 function mayShow(wantAdvent = false) {
-  const [lo] = FREQ_MINUTES[settings.santaFreq] || FREQ_MINUTES[3];
+  const [lo] = FREQ_MINUTES[settings.santaFreq] || FREQ_MINUTES[SANTA_DEFAULTS.santaFreq];
   return new Promise((resolve) => {
     _safeSend({ type: "santa-may-show", gapMs: lo * 60000 * .8, advent: wantAdvent, fingersOk: Boolean(settings.santaActs.peek) && !(typeof fingerZoneBlocked === "function" && fingerZoneBlocked()), jingleOk: !advent()?.magicSignOut?.() }, (r) => {
       if (!r) return resolve(false);

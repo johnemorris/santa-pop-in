@@ -15,7 +15,7 @@ const SANTA_SEASONAL_ACTS = {
 const SANTA_DEFAULTS = {
   santaEnabled: true,
   santaSeasonalOverride: false,
-  santaFreq: 3,
+  santaFreq: 6,
   santaSize: 2, // 1 = Small, 2 = Normal, 3 = Large
   santaSound: false,
   santaConstantSnow: false, // gentle snow falling all the time, no clouds
@@ -55,13 +55,26 @@ const SANTA_DEFAULTS = {
   },
 };
 
-// Popup wording for each slider step (minutes of visible tab time).
+// Keep the original stored IDs for explicit preferences. The new default
+// belongs between the two slowest choices on the slider.
+const SANTA_FREQ_ORDER = [1, 6, 2, 3, 4, 5];
+const FREQ_MINUTES = {
+  1: [10, 20],
+  2: [5, 10],
+  3: [3, 6],
+  4: [1.5, 3],
+  5: [.66, 1.5],
+  6: [8, 10],
+};
+
+// Popup wording for each frequency.
 const SANTA_FREQ_TEXT = {
   1: "every 10–20 min",
   2: "every 5–10 min",
   3: "every 3–6 min",
   4: "every 1–3 min",
   5: "about every minute",
+  6: "every 8–10 min",
 };
 
 // Constant snow: the in-page slider level (0..1) maps to flakes per second
@@ -178,7 +191,7 @@ function mergeSantaSettings(data = {}) {
   // The right-edge slider bar is gone (a snowflake icon at the top-right
   // opens the slider now); drop its saved position so it never resurrects.
   delete merged.santaSnowBarY;
-  for (const [key, max] of [["santaFreq", 5], ["santaSize", 3]]) {
+  for (const [key, max] of [["santaFreq", 6], ["santaSize", 3]]) {
     if (!Number.isInteger(merged[key]) || merged[key] < 1 || merged[key] > max) merged[key] = SANTA_DEFAULTS[key];
   }
   for (const key of ["santaSnoozeUntil", "santaCanesCaught"]) {

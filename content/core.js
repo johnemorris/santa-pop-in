@@ -5,15 +5,6 @@
 // ---------------------------------------------------------------- settings
 // SANTA_DEFAULTS, mergeSantaSettings, and santaDaysUntilChristmas are loaded from settings.js.
 
-// Minutes of *visible* tab time between appearances, per slider step.
-const FREQ_MINUTES = {
-  1: [10, 20],
-  2: [5, 10],
-  3: [3, 6],
-  4: [1.5, 3],
-  5: [0.66, 1.5],
-};
-
 const SIZE_SCALES = { 1: 0.78, 2: 1.0, 3: 1.28 };
 
 // How often each scheduled act is picked (among the ones switched on).

@@ -291,8 +291,7 @@ async function appearanceClock(reset = false) {
   const freq = mergeSantaSettings(values).santaFreq;
   const { santaAppearanceClock: saved } = await chrome.storage.session.get("santaAppearanceClock");
   if (!reset && saved?.freq === freq && Number.isFinite(saved.due)) return saved;
-  const ranges = { 1: [10,20], 2: [5,10], 3: [3,6], 4: [1.5,3], 5: [.66,1.5] };
-  const [lo, hi] = ranges[freq];
+  const [lo, hi] = FREQ_MINUTES[freq];
   const clock = { freq, due: Date.now() + (lo + Math.random() * (hi-lo)) * 60000 };
   await chrome.storage.session.set({ santaAppearanceClock: clock });
   return clock;

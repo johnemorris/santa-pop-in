@@ -8,7 +8,7 @@
 // is never more often than every few minutes.
 const GUST_MIN_MS = 4 * 60 * 1000;
 function gustDelay(freq, r = Math.random()) {
-  const [lo, hi] = FREQ_MINUTES[freq] || FREQ_MINUTES[3];
+  const [lo, hi] = FREQ_MINUTES[freq] || FREQ_MINUTES[SANTA_DEFAULTS.santaFreq];
   return Math.max(GUST_MIN_MS, (lo + (hi - lo) * r) * 3 * 60 * 1000);
 }
 

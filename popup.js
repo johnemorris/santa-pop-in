@@ -226,7 +226,7 @@ function paint(data) {
   enabled.checked = Boolean(merged.santaEnabled);
   body.classList.toggle("off", !merged.santaEnabled);
   body.inert = !merged.santaEnabled;
-  freq.value = merged.santaFreq;
+  freq.value = SANTA_FREQ_ORDER.indexOf(merged.santaFreq);
   freqText.textContent = SANTA_FREQ_TEXT[merged.santaFreq] || "";
   sound.checked = Boolean(merged.santaSound);
   seasonalOverride.checked = merged.santaSeasonalOverride;
@@ -566,10 +566,10 @@ snoozeBtn.addEventListener("click", () => {
 });
 
 freq.addEventListener("input", () => {
-  freqText.textContent = SANTA_FREQ_TEXT[freq.value] || "";
+  freqText.textContent = SANTA_FREQ_TEXT[SANTA_FREQ_ORDER[freq.value]] || "";
 });
 freq.addEventListener("change", () => {
-  saveSettings({ santaFreq: Number(freq.value) });
+  saveSettings({ santaFreq: SANTA_FREQ_ORDER[freq.value] });
 });
 
 sizeButtons.forEach((btn) =>

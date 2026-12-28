@@ -68,15 +68,28 @@ const CSS = `
   .ground-sleigh > .santa-hit-area { inset: 0 1% 0 61%; clip-path: polygon(10% 13%, 48% 0, 75% 9%, 89% 32%, 100% 65%, 89% 88%, 20% 100%, 9% 77%, 1% 48%); }
   .peek-hit-area { clip-path: polygon(12% 12%, 37% 2%, 61% 0, 100% 5%, 100% 83%, 74% 85%,
                                       70% 99%, 37% 99%, 30% 93%, 36% 77%, 32% 69%, 8% 66%, 0 56%, 1% 38%, 9% 37%, 18% 42%, 21% 31%, 10% 19%); }
-  .seasonal-santa svg { overflow: visible; }
+  .seasonal-santa svg, .grazing-hit { overflow: visible; }
+  .grazing-ground { position: fixed; inset: auto 0 0; z-index: 1; pointer-events: none;
+                    background: linear-gradient(to top, #e8efeb99, #edf3efaa 45%, transparent);
+                    animation: grazingReveal .8s ease-out; }
+  @keyframes grazingReveal { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .grazing-ground { animation: none; }
+  }
   .santa-dismiss-hit .seasonal-painted,
   .grazing-hit .seasonal-deer-hit { pointer-events: visiblePainted; cursor: pointer; }
-  .seasonal-santa svg .rig-part { transform-box: view-box; }
-  .seasonal-santa svg .leg-back { transform-origin: 30% 68%; }
-  .seasonal-santa svg .leg-front { transform-origin: 51% 68%; }
-  .seasonal-held-sign { position: absolute; left: 62.5%; top: 4%; width: 65%;
-                        transform-origin: 25% 96%; }
-  .seasonal-held-sign svg { width: 100%; height: auto; }
+  .seasonal-santa .leg-back { transform-origin: 30% 70%; }
+  .seasonal-santa .leg-front { transform-origin: 54% 70%; }
+  .seasonal-santa .leg-back, .seasonal-santa .leg-front,
+  .seasonal-arm { transform-box: view-box; }
+  .waddle .seasonal-arm { animation: seasonalArmSwing var(--walk-cycle) ease-in-out infinite; }
+  .waddle .seasonal-arm.far { animation-delay: calc(var(--walk-cycle) / -2); }
+  .waddle .seasonal-arm.holding { animation-name: seasonalCarrySwing; }
+  .waddle .seasonal-arm.towing { animation: none; }
+  .seasonal-arm.waving { animation: seasonalWave 1.05s ease-in-out infinite; }
+  @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(11deg); } 50% { transform: rotate(-11deg); } }
+  @keyframes seasonalCarrySwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-3deg); } }
+  @keyframes seasonalWave { 0%, 100% { transform: rotate(8deg); } 50% { transform: rotate(-10deg); } }
   .waddle .seasonal-cooler-wheel { animation: coolerRoll .48s linear infinite; }
   @keyframes coolerRoll { to { transform: rotate(360deg); } }
   .seasonal-steam { animation: cocoaSteam 2s ease-out infinite; }
@@ -87,7 +100,7 @@ const CSS = `
     100% { opacity: 0; transform: translate(4px, -13px); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .seasonal-santa .sign-rock, .seasonal-steam { animation: none; }
+    .seasonal-arm, .seasonal-steam { animation: none !important; }
   }
   .shadow { position: absolute; left: 12%; right: 12%; bottom: -5px; height: 10px;
             border-radius: 50%; background: radial-gradient(closest-side, rgba(20,30,50,.28), transparent);
@@ -107,7 +120,7 @@ const CSS = `
     border-radius: 2px;
     background: repeating-linear-gradient(45deg, #ffffff 0 3px, #d62828 3px 6px);
   }
-  .rig { position: relative; display: block; }
+  .rig { position: relative; display: block; --walk-cycle: .72s; }
   .rig-sizer { width: 100%; height: auto; visibility: hidden; pointer-events: none; }
   .rig-part { position: absolute; inset: 0; width: 100%; height: 100%; will-change: transform; }
 
@@ -123,9 +136,9 @@ const CSS = `
   .rig-walk .torso {
     clip-path: polygon(0% 0%, 100% 0%, 100% 75.5%, 80% 76%, 58% 74%, 28% 72%, 0% 72%);
   }
-  .rig-walk.waddle { animation-duration: 0.72s; }
-  .rig-walk.waddle .leg-back  { animation: walkBackToFront 0.72s linear infinite; }
-  .rig-walk.waddle .leg-front { animation: walkFrontToBack 0.72s linear infinite; }
+  :is(.rig-walk, .rig-carry, .seasonal-santa).waddle { animation-duration: var(--walk-cycle); }
+  :is(.rig-walk, .rig-carry, .seasonal-santa).waddle .leg-back { animation: walkBackToFront var(--walk-cycle) linear infinite; }
+  :is(.rig-walk, .rig-carry, .seasonal-santa).waddle .leg-front { animation: walkFrontToBack var(--walk-cycle) linear infinite; }
 
   /* Santa hanging on the candy cane: legs dangle and kick back and forth */
   .rig-hang .leg-back {
@@ -159,10 +172,6 @@ const CSS = `
   .rig-carry .torso {
     clip-path: polygon(0% 0%, 100% 0%, 100% 78%, 60% 76%, 30% 74%, 0% 74%);
   }
-  .rig-carry.waddle { animation-duration: 0.72s; }
-  .rig-carry.waddle .leg-back  { animation: walkBackToFront 0.72s linear infinite; }
-  .rig-carry.waddle .leg-front { animation: walkFrontToBack 0.72s linear infinite; }
-
   /* The same illustrated arms remain in place until the box is down. Then
      the near forearm lowers and the far arm rises from its shoulder to wave.
      The restored coat replaces the torso underneath those moving layers. */
@@ -673,9 +682,13 @@ const addShadow = (actor) => el("div", { className: "shadow" }, actor);
 // Facing follows the direction of travel. speed is in px per second.
 function crossScreen(actor, ltr, width, { speed, pad = 10, overrun = 0 }) {
   const W = window.innerWidth;
-  const flip = ltr ? "" : " scaleX(-1)";
   const from = ltr ? -width - pad : W + pad;
   const to = ltr ? W + pad + overrun : -width - pad - overrun;
+  return travelActor(actor, from, to, ltr, speed);
+}
+
+function travelActor(actor, from, to, ltr, speed) {
+  const flip = ltr ? "" : " scaleX(-1)";
   const duration = (Math.abs(to - from) / speed) * 1000;
   const trip = actor.animate(
     [{ transform: `translateX(${from}px)${flip}` }, { transform: `translateX(${to}px)${flip}` }],
