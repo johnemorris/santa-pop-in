@@ -173,7 +173,7 @@ function seasonalSantaArt(outfit, prop, lines) {
   const far = pose.poleArm
     ? `<g class="seasonal-arm far sign-hold">
       <g transform="translate(210.13 122.42)">${accessory}</g>
-      <g transform="translate(6 2) rotate(-34 173 121)">${part("carry", "poleUpperSleeve")}</g>
+      <g transform="translate(2 4) rotate(-26 173 121)">${part("carry", "poleUpperSleeve")}</g>
       <g transform="translate(222.13 130) scale(1.1) translate(-582 -137)">
         ${part("sleighSwap", "poleArm")}
       </g>
@@ -185,8 +185,8 @@ function seasonalSantaArt(outfit, prop, lines) {
       hand("relaxed", wardrobe ? 4 : 12, true)));
   // The tuxedo's far shoulder is hidden by the lapel. Bend at the painted
   // elbow fold and counter-rotate the sign and grip together at the cuff.
-  const partyArm = (parts) => `<g transform="translate(${farShoulder.join(" ")}) rotate(-28)">${parts}</g>`;
-  const partyForearm = (parts) => `<g transform="rotate(-22 -3 29)">${parts}</g>`;
+  const partyArm = (parts) => `<g transform="translate(${farShoulder.join(" ")}) rotate(-14)">${parts}</g>`;
+  const partyForearm = (parts) => `<g transform="rotate(-72 -3 29)">${parts}</g>`;
   const partySleeve = partySign ? sleeve("far", [0, 0]) : "";
   const bodyPlate = wardrobe ? "wardrobe" : "coat";
   const leg = (className, clipName, i) => {
@@ -252,7 +252,7 @@ function seasonalSantaArt(outfit, prop, lines) {
         <path d="M61 106Q72 81 87 87Q100 94 104 116Q109 143 74 174"
           stroke="#b8af86" stroke-width="1.25" fill="none"/>` : ""}
       ${near}
-      ${partySign ? partyArm(partyForearm(`<g transform="translate(12 68) rotate(50)">
+      ${partySign ? partyArm(partyForearm(`<g transform="translate(0 65) rotate(86)">
         ${accessory}${hand("pole")}</g>`)) : lines && !pose.poleArm ? far : ""}
     </g>
   </svg>`;
