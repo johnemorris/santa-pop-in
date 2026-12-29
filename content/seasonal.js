@@ -30,7 +30,7 @@ function seasonalWrap(message) {
 }
 
 // The pole sits behind the painted fingers, with the board offset from the face.
-function seasonalSignSVG(lines, party = false) {
+function seasonalSignSVG(lines, party, ltr) {
   const fill = party ? "#24212f" : "#fff4d9";
   const trim = party ? "#eac873" : "#783f27";
   const ink = party ? "#fff5cb" : "#2f1b18";
@@ -44,6 +44,7 @@ function seasonalSignSVG(lines, party = false) {
     <rect x="2" y="${top}" width="172" height="${height}" rx="8" fill="${trim}"/>
     <rect x="6" y="${top + 4}" width="164" height="${height - 8}" rx="5" fill="${fill}"/>
     <circle cx="12" cy="${top + height - 7}" r="2" fill="#8f714f"/>
+    <g${ltr ? "" : ' transform="translate(176 0) scale(-1 1)"'}>
     ${lines.map((text, i) => {
       const fontSize = party && i === 2 ? 26 : 22;
       measure.font = `800 ${fontSize}px system-ui, sans-serif`;
@@ -51,6 +52,7 @@ function seasonalSignSVG(lines, party = false) {
       return `<text x="88" y="${top + 25 + i * 24}" text-anchor="middle" ${fit}
         fill="${ink}" font-family="system-ui,sans-serif" font-size="${fontSize}" font-weight="800">${text}</text>`;
     }).join("")}
+    </g>
   </g>`;
 }
 
@@ -221,20 +223,14 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, l
   const W = window.innerWidth;
   const width = Math.round(Math.min(145 * sizeScale(), W * (lines ? .62 : .85)));
   const calm = reducedMotion?.matches;
-  const isCasual = outfit === "casual";
-  const soleInset = isCasual ? width * 11 / 260 : 0;
+  const soleInset = SEASONAL_WARDROBES[outfit] ? width * 11 / 260 : 0;
+  const normallyFacesRight = lines || prop === "book" || prop === "cooler";
+  const dir = ltr ?? (normallyFacesRight ? true : Math.random() < .5);
   const ground = 4 + Snow.heightAt(W / 2) * .5;
   const actor = el("div", { className: "actor", style: `width:${width}px;` });
   const shadow = addShadow(actor, "seasonal-contact");
-  const body = el("div", { className: "rig seasonal-santa", style: "aspect-ratio:260 / 305;" }, actor);
-  if (isCasual) {
-    // Longer trouser legs need scaled translation/rotation to stay seated under the waistband.
-    body.style.setProperty("--walk-reach", ".34");
-    body.style.setProperty("--walk-turn", ".78");
-    body.style.setProperty("--walk-lift", ".65");
-    body.style.setProperty("--walk-rise", "-5px");
-  }
-  body.innerHTML = seasonalSantaArt(outfit, prop, lines);
+  const body = el("div", { className: `rig seasonal-santa seasonal-${outfit}`, style: "aspect-ratio:260 / 305;" }, actor);
+  body.innerHTML = seasonalSantaArt(outfit, prop, lines, dir);
 
   const accessory = body.querySelector(".seasonal-held-accessory");
   if (accessory) addShadow(actor, "seasonal-projection", prop);
@@ -247,38 +243,41 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, l
   const stopProtecting = protectSeasonalTextbox(actor, visibleParts);
   const dismissal = dismissibleSanta(actor, body, actSignal);
   const { signal } = dismissal;
-  const center = Math.max(4, W * .5 - width * (lines ? .94 : rolling ? .25 : .5));
+  const rightFacingCenter = Math.max(4, W * .5 - width * (lines ? .94 : rolling ? .25 : .5));
+  const center = lines && !dir ? W - width - rightFacingCenter : rightFacingCenter;
+  const outside = width * 1.58 + 12;
+  const signEntry = dir ? -outside : W - width + outside;
+  const signExit = dir ? W + 16 : -width - 16;
   let stopTrail;
   const speed = 85 * sizeScale();
   const walk = createHumanWalker(actor, body, dismissal, {
     width, ground, soleInset, shadow, speed,
-    strideScale: (width / 140) * (isCasual ? .80 : 1),
+    strideScale: (width / 140) * .80,
   });
   try {
     if (calm) {
       actor.style.left = `${center}px`;
+      if (lines && !dir) actor.style.transform = "scaleX(-1)";
       await sleep(lines ? 4100 : 5800, signal);
       return;
     }
     if (prop === "sign" && outfit === "traditional") {
-      // The prop is wider than the rig, and faces right to keep the type readable.
-      await walk.to(-width * 1.58 - 12, W + 16);
+      await walk.to(signEntry, signExit);
       return;
     }
     if (!lines) {
-      const dir = ltr ?? (prop === "book" || prop === "cooler" || Math.random() < .5);
       const tail = rolling || prop === "cocoa" ? width * .35 : 0;
       const { finished } = walk.across(dir, { pad: 12, overrun: tail });
       if (prop === "cocoa") stopTrail = mountSeasonalTrail(actor, body.querySelector(".cocoa-steam-source"), "steam");
       await finished;
       return;
     }
-    await walk.to(-width * 1.58 - 12, center);
+    await walk.to(signEntry, center);
     if (signal.aborted) return;
     if (outfit === "party" && settings.santaActs.newYearConfetti) seasonalConfetti(actor);
     await sleep(3800, signal);
     if (signal.aborted) return;
-    await walk.to(center, W + 16);
+    await walk.to(center, signExit);
   } finally {
     stopTrail?.();
     rolling?.stop();
@@ -288,10 +287,10 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, l
   }
 }
 
-function actNewYear(signal) {
+function actNewYear(signal, ltr) {
   const year = new Date().getFullYear() + 1;
   return playSeasonalSanta(signal, "party", {
-    prop: "sign",
+    prop: "sign", ltr,
     lines: ["Happy New Year!", "Here's to", String(year)],
   });
 }
@@ -563,11 +562,24 @@ async function actGrazing(signal, { count = 1, partyHat = false, rudolph = false
   }
 }
 
+const seasonalWalks = {
+  golf: (signal, ltr) => playSeasonalSanta(signal, "golf", { prop: "golf", ltr }),
+  vacation: (signal, ltr) => playSeasonalSanta(signal, "vacation", { prop: "cooler", ltr }),
+  farewell: (signal, ltr) => playSeasonalSanta(signal, "traditional", {
+    prop: "farewell", lines: ["See you next", "Christmas! I'm", "going golfing."], ltr,
+  }),
+  "new-year-before": actNewYear,
+};
+
+for (const [id, act] of Object.entries(seasonalWalks)) {
+  ACTS[id] = (signal) => act(signal);
+  ACTS[`${id}-right`] = (signal) => act(signal, true);
+  ACTS[`${id}-left`] = (signal) => act(signal, false);
+}
+
 Object.assign(ACTS, {
   snowmobile: actSnowmobile,
   cocoa: (signal) => playSeasonalSanta(signal, "traditional", { prop: "cocoa" }),
-  golf: (signal) => playSeasonalSanta(signal, "golf", { prop: "golf" }),
-  vacation: (signal) => playSeasonalSanta(signal, "vacation", { prop: "cooler" }),
   casual: (signal) => {
     const props = ["groceries", "trash", ""];
     return playSeasonalSanta(signal, "casual", { prop: props[Math.floor(Math.random() * props.length)] });
@@ -575,13 +587,9 @@ Object.assign(ACTS, {
   "casual-right": (signal) => playSeasonalSanta(signal, "casual", { prop: "", ltr: true }),
   "casual-left": (signal) => playSeasonalSanta(signal, "casual", { prop: "", ltr: false }),
   humor: (signal) => playSeasonalSanta(signal, "traditional", { prop: "sign", lines: seasonalJoke() }),
-  farewell: (signal) => playSeasonalSanta(signal, "traditional", {
-    prop: "farewell", lines: ["See you next", "Christmas! I'm", "going golfing."],
-  }),
   grazing: (signal, automatic) => automatic && Math.random() < .5 ? actGrazingGroup(signal) : actGrazing(signal),
   "grazing-group": actGrazingGroup,
   "grazing-rudolph": (signal) => actGrazing(signal, { rudolph: true }),
-  "new-year-before": actNewYear,
   "new-year-after": (signal) => playSeasonalSanta(signal, "party", { prop: "book" }),
   "party-deer": (signal) => actGrazing(signal, { partyHat: true }),
 });

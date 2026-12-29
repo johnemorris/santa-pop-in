@@ -25,11 +25,16 @@ const seasonalOverride = $("#seasonalOverride");
 
 const advancedGroups = [
   ["advanced-walking", "Walking previews", [
-    [null, "Toy-bag Santa (left to right)", "walk-right"],
-    [null, "Toy-bag Santa (right to left)", "walk-left"],
-    [null, "Casual Santa (left to right)", "casual-right"],
-    [null, "Casual Santa (right to left)", "casual-left"],
-  ]],
+    ["walk", "Toy-bag Santa"],
+    ["casual", "Casual Santa"],
+    ["golf", "Golf Santa"],
+    ["vacation", "Vacation Santa"],
+    ["farewell", "Farewell Santa"],
+    ["new-year-before", "New Year Santa"],
+  ].flatMap(([id, name]) => [
+    [null, `${name} (left to right)`, `${id}-right`],
+    [null, `${name} (right to left)`, `${id}-left`],
+  ])],
   ["advanced-christmas", "Christmas activities", [
     ["peek", "Side peek and finger countdown", "peek"], ["walk", "Christmas stroll", "walk"],
     ["sleigh", "Reindeer sleigh ride", "sleigh"], ["sign", "Christmas countdown sign", "sign"],
@@ -663,7 +668,8 @@ tryButtons.forEach((btn) =>
       btn.textContent = "Santa's coming…";
     }
     const payload = { type: "santa-summon", act: btn.dataset.try };
-    if (btn.closest("#advancedActivities") && (Object.hasOwn(SANTA_SEASONAL_ACTS, payload.act) || payload.act === "snowmobile")) {
+    if (btn.closest('[data-group="advanced-walking"]') ||
+        (btn.closest("#advancedActivities") && Object.hasOwn(SANTA_SEASONAL_ACTS, payload.act))) {
       const previewState = await chrome.tabs.sendMessage(tab.id, {
         type: "santa-ping", previewAct: payload.act,
       }).catch(() => null);

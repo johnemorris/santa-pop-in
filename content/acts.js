@@ -1214,12 +1214,13 @@ async function actBlower(signal, fromX) {
     // Start from the side nearest the click so that pile goes first.
     const ltr = fromX == null ? Math.random() < 0.5 : fromX < W / 2;
 
-    const actor = el("div", { className: "actor", style: "bottom:2px;" });
+    const actor = el("div", { className: "actor" });
     addShadow(actor);
     const shaker = el("div", { className: "rumble" }, actor);
-    const body = createRiggedSprite(url("images/santa-blower.webp"), width, "rig-blower", "waddle", shaker);
-    const { trip } = crossScreen(actor, ltr, width, { speed: 120, overrun: 30 });
+    const body = createRiggedSprite(url("images/santa-blower.webp"), width, "rig-blower", "", shaker);
     const dismissal = dismissibleSanta(actor, body, signal);
+    const walk = createHumanWalker(actor, body, dismissal, { width, ground: 2, speed: 120 });
+    const { trip, finished } = walk.across(ltr, { overrun: 30 });
     const stopHum = Sound.blower(dismissal.signal);
 
     // The nozzle points ahead of him (image's right edge, 84% down when facing right),
@@ -1230,7 +1231,7 @@ async function actBlower(signal, fromX) {
       return { x: ltr ? r.right : r.left, y: r.top + r.height * 0.84, dir: ltr ? 1 : -1 };
     });
     try {
-      await played(trip, dismissal.signal);
+      await finished;
     } finally {
       stopHum();
       await dismissal.finish();
