@@ -111,19 +111,25 @@ function seasonalHipOverlap({ hips: { near: [backX, backY], far: [frontX, frontY
     C${backX - 13} ${bottom - 1} ${backX - 21} ${bottom - 10} ${backX - 26} ${top}Z`;
 }
 
-// The far hand wraps an upright pole. The cuff meets the wrist at the
-// origin, the pole sits in the palm, and the thumb crosses above the fingers.
+// The far (left) hand grips an upright pole: the wrist enters from the left,
+// the palm/back of the hand sits behind the pole, the thumb crosses above
+// from the left, and the four fingers wrap around the outer edge and curl
+// inward across the front of the pole.
 function seasonalSignGrip(id, sign) {
   return `<g class="seasonal-sign-grip">
-    ${sign}
-    <path d="M-6-5Q-1-6 4-4L8-4Q9-9 13-10Q17-10 16-6
-      L14-2Q20-4 21-1Q22 1 19 3Q23 4 21 7L19 8Q21 10 18 12
-      Q15 14 11 13L6 12Q2 11 0 7L-6 6Z"
+    <path d="M-6-4.5Q1-6 8-4.5L16-3.5Q19 3 16 11L7 11.5Q1 10-1 6L-6 5.5Z"
       fill="url(#${id}skin)" stroke="#995c48" stroke-width=".9"/>
-    <path d="M9-3Q10-7 13-8Q16-9 16-6L14-2Q13 1 10 2Q8 1 9-3Z"
-      fill="url(#${id}thumb)"/>
-    <path d="M14-2Q13 1 10 2M19 3Q16 4 13 3M19 8Q16 9 13 8"
-      fill="none" stroke="#a3634e" stroke-width=".85" stroke-linecap="round"/>
+    ${sign}
+    <path d="M17.5-3.8Q19.5-1.5 17.5.6L9.5.6Q7.2.4 7.5-1.7Q7.8-3.8 10-3.8Z
+      M18 .5Q20 2.8 18 4.8L9 4.8Q6.8 4.6 7 2.6Q7.3.5 9.5.5Z
+      M17.5 4.7Q19.5 6.8 17.5 8.7L9.3 8.7Q7.2 8.5 7.5 6.6Q7.8 4.7 9.8 4.7Z
+      M16.5 8.6Q18.2 10.4 16.3 12L10 12Q8 11.8 8.3 10.2Q8.6 8.6 10.3 8.6Z"
+      fill="url(#${id}skin)" stroke="#995c48" stroke-width=".85" stroke-linejoin="round"/>
+    <path d="M14.8-2.2Q12.5-2.3 10.5-1.8M15.2 2.2Q12.5 2.1 10.2 2.6M14.8 6.4Q12.5 6.3 10.4 6.7"
+      fill="none" stroke="#f7c8a6" stroke-width=".8" stroke-linecap="round" opacity=".65"/>
+    <path d="M-1-4.5Q3-9.5 9-9.8Q14.5-9.8 15.2-6.4Q15.4-3.4 11.5-2.5Q7-1.8 3.5-3Z"
+      fill="url(#${id}thumb)" stroke="#995c48" stroke-width=".85" stroke-linejoin="round"/>
+    <path d="M5.5-6.6Q9-8.2 12.8-7" fill="none" stroke="#fde0c4" stroke-width=".9" stroke-linecap="round" opacity=".7"/>
   </g>`;
 }
 
