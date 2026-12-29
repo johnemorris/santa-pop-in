@@ -58,21 +58,25 @@ async function actPeek(signal) {
   }
 }
 
-async function actWalk(signal) {
+async function actWalk(signal, ltr = Math.random() < 0.5) {
   const W = window.innerWidth;
   const width = Math.round(140 * sizeScale() * rand(0.95, 1.1));
-  const ltr = Math.random() < 0.5;
 
-  const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(W / 2) * 0.5}px;` });
+  const actor = el("div", { className: "actor" });
   addShadow(actor);
-  const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
-  const { trip, duration } = crossScreen(actor, ltr, width, { speed: 85 }); // ~85 px/s stroll
+  const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "", actor);
   const dismissal = dismissibleSanta(actor, body, signal);
+  const walk = createHumanWalker(actor, body, dismissal, {
+    width,
+    ground: 4 + Snow.heightAt(W / 2) * 0.5,
+    strideScale: 1,
+  });
+  const { duration, finished } = walk.across(ltr);
   // The sack is on Santa's back: left side when walking right.
   scheduleCanes(actor, () => (ltr ? 0.18 : 0.82), duration, dismissal.signal, Math.floor(rand(1, 4)));
   const stopBells = Sound.walk(dismissal.signal);
   try {
-    await played(trip, dismissal.signal);
+    await finished;
   } finally {
     stopBells();
     await dismissal.finish();
@@ -1244,7 +1248,9 @@ async function actBlower(signal, fromX) {
 
 const ACTS = {
   peek: actPeek,
-  walk: actWalk,
+  walk: (signal) => actWalk(signal),
+  "walk-right": (signal) => actWalk(signal, true),
+  "walk-left": (signal) => actWalk(signal, false),
   sleigh: actSleigh,
   cloud: actCloud,
   sign: actSign,

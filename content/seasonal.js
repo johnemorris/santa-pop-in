@@ -217,13 +217,23 @@ async function actSnowmobile(actSignal) {
   }
 }
 
-async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } = {}) {
+async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, ltr = null } = {}) {
   const W = window.innerWidth;
   const width = Math.round(Math.min(145 * sizeScale(), W * (lines ? .62 : .85)));
   const calm = reducedMotion?.matches;
-  const actor = el("div", { className: "actor", style: `width:${width}px;bottom:${4 + Snow.heightAt(W / 2) * .5}px;` });
-  addShadow(actor, "seasonal-contact");
+  const isCasual = outfit === "casual";
+  const soleInset = isCasual ? width * 11 / 260 : 0;
+  const ground = 4 + Snow.heightAt(W / 2) * .5;
+  const actor = el("div", { className: "actor", style: `width:${width}px;` });
+  const shadow = addShadow(actor, "seasonal-contact");
   const body = el("div", { className: "rig seasonal-santa", style: "aspect-ratio:260 / 305;" }, actor);
+  if (isCasual) {
+    // Longer trouser legs need scaled translation/rotation to stay seated under the waistband.
+    body.style.setProperty("--walk-reach", ".34");
+    body.style.setProperty("--walk-turn", ".78");
+    body.style.setProperty("--walk-lift", ".65");
+    body.style.setProperty("--walk-rise", "-5px");
+  }
   body.innerHTML = seasonalSantaArt(outfit, prop, lines);
 
   const accessory = body.querySelector(".seasonal-held-accessory");
@@ -240,34 +250,35 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } 
   const center = Math.max(4, W * .5 - width * (lines ? .94 : rolling ? .25 : .5));
   let stopTrail;
   const speed = 85 * sizeScale();
+  const walk = createHumanWalker(actor, body, dismissal, {
+    width, ground, soleInset, shadow, speed,
+    strideScale: (width / 140) * (isCasual ? .80 : 1),
+  });
   try {
     if (calm) {
       actor.style.left = `${center}px`;
       await sleep(lines ? 4100 : 5800, signal);
       return;
     }
-    body.classList.add("waddle");
     if (prop === "sign" && outfit === "traditional") {
       // The prop is wider than the rig, and faces right to keep the type readable.
-      await played(travelActor(actor, -width * 1.58 - 12, W + 16, true, speed).trip, signal);
+      await walk.to(-width * 1.58 - 12, W + 16);
       return;
     }
     if (!lines) {
-      const ltr = prop === "book" || prop === "cooler" || Math.random() < .5;
+      const dir = ltr ?? (prop === "book" || prop === "cooler" || Math.random() < .5);
       const tail = rolling || prop === "cocoa" ? width * .35 : 0;
-      const { trip } = crossScreen(actor, ltr, width, { speed, pad: 12, overrun: tail });
+      const { finished } = walk.across(dir, { pad: 12, overrun: tail });
       if (prop === "cocoa") stopTrail = mountSeasonalTrail(actor, body.querySelector(".cocoa-steam-source"), "steam");
-      await played(trip, signal);
+      await finished;
       return;
     }
-    await played(travelActor(actor, -width * 1.58 - 12, center, true, speed).trip, signal);
+    await walk.to(-width * 1.58 - 12, center);
     if (signal.aborted) return;
-    body.classList.remove("waddle");
     if (outfit === "party" && settings.santaActs.newYearConfetti) seasonalConfetti(actor);
     await sleep(3800, signal);
     if (signal.aborted) return;
-    body.classList.add("waddle");
-    await played(travelActor(actor, center, W + 16, true, speed).trip, signal);
+    await walk.to(center, W + 16);
   } finally {
     stopTrail?.();
     rolling?.stop();
@@ -561,6 +572,8 @@ Object.assign(ACTS, {
     const props = ["groceries", "trash", ""];
     return playSeasonalSanta(signal, "casual", { prop: props[Math.floor(Math.random() * props.length)] });
   },
+  "casual-right": (signal) => playSeasonalSanta(signal, "casual", { prop: "", ltr: true }),
+  "casual-left": (signal) => playSeasonalSanta(signal, "casual", { prop: "", ltr: false }),
   humor: (signal) => playSeasonalSanta(signal, "traditional", { prop: "sign", lines: seasonalJoke() }),
   farewell: (signal) => playSeasonalSanta(signal, "traditional", {
     prop: "farewell", lines: ["See you next", "Christmas! I'm", "going golfing."],
