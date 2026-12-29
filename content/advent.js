@@ -1137,17 +1137,16 @@ const Advent = (() => {
     // Use the sign elf's ground plane, not the snow depth beneath the tree.
     // The delivery artwork has 5% transparent padding below the boot soles.
     const bootInset = Math.round(width * 305 / 260 * 0.05);
-    const actor = el("div", { className: "actor", style: `bottom:${-bootInset}px;z-index:40;` });
+    const actor = el("div", { className: "actor", style: "z-index:40;" });
     const stopProtecting = demoJob ? protectSeasonalTextbox(actor) : null;
     const shadow = addShadow(actor);
-    shadow.style.bottom = `${bootInset - 5}px`;
     // Bagless Santa for deliveries: he can't carry the sack and the gift.
-    const body = createRiggedSprite(SANTA_CARRY_SPRITE, width, "rig-carry", "waddle", actor);
+    const body = createRiggedSprite(SANTA_CARRY_SPRITE, width, "rig-carry", "", actor);
     addDeliveryArms(body);
     const dismissal = dismissibleSanta(actor, body, actSignal);
     const { signal } = dismissal;
     // The open palms support today's actual present. Keep it in the rig so
-    // it follows his hands through every phase of the existing waddle.
+    // it follows his hands through every phase of the shared gait.
     const rigH = Math.round(width * 305 / 260);
     let carried = null, carryArt = null, carryF = 0, giftShadow = null;
     if (spotIt) {
@@ -1169,44 +1168,13 @@ const Advent = (() => {
     const exitX = W + 10;
     const stopX = Math.max(8, Math.min(W - width * 0.55, cx - width + 30 * sc)); // stops short of the spot, present at his front feet
     const stopBells = Sound.walk(signal);
-    const ms = (d) => (Math.abs(d) / 110) * 1000;
+    const walk = createHumanWalker(actor, body, dismissal, {
+      width, ground: 0, soleInset: bootInset, shadow, speed: 110,
+    });
     let placed = false, demoPresent = null, farewellBubble = null;
-    // Tie the stride to his actual ground speed: as the walk eases out
-    // near the tree, the legs slow with him instead of marching in place.
-    let gaitSync = false;
-    const syncGait = () => {
-      if (gaitSync) return;
-      gaitSync = true;
-      let lastX = actor.getBoundingClientRect().left;
-      let lastT = performance.now();
-      const tick = (t) => {
-        if (!gaitSync || signal.aborted) return;
-        const x = actor.getBoundingClientRect().left;
-        const dt = Math.max(1, t - lastT);
-        const speed = Math.abs(x - lastX) / dt * 1000;
-        lastX = x; lastT = t;
-        const rate = Math.max(0, Math.min(1.15, speed / 110));
-        for (const a of body.getAnimations({ subtree: true })) {
-          if (a.animationName !== "deliveryWave") a.playbackRate = rate;
-        }
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    };
-    const stopGait = () => {
-      gaitSync = false;
-      for (const a of body.getAnimations({ subtree: true })) a.playbackRate = 1;
-    };
     try {
-      syncGait();
-      const walkIn = actor.animate(
-        [{ transform: `translateX(${from}px)` }, { transform: `translateX(${stopX}px)` }],
-        { duration: ms(stopX - from), easing: "ease-out", fill: "forwards" }
-      );
-      await played(walkIn, signal);
-      stopGait();
+      await walk.to(from, stopX, "ease-out");
       if (signal.aborted) return;
-      body.classList.remove("waddle");
       // Release the box from the rig before the existing bend/lower motion,
       // preserving its screen position so placement still meets the pile.
       if (carried) {
@@ -1286,16 +1254,8 @@ const Advent = (() => {
       farewellBubble = spawnSpeechBubble(body, job.day === SANTA_ADVENT_STAR_DAY ? "The last one, for the top!" : "A present for you!");
       await sleep(1300, signal);
       if (signal.aborted) return;
-      body.classList.add("waddle");
-      syncGait();
-      const walkOut = actor.animate(
-        [{ transform: `translateX(${stopX}px)` }, { transform: `translateX(${exitX}px)` }],
-        { duration: ms(exitX - stopX), easing: "ease-in", fill: "forwards" }
-      );
-      await played(walkOut, signal);
-      stopGait();
+      await walk.to(stopX, exitX, "ease-in");
     } finally {
-      stopGait();
       stopBells();
       farewellBubble?.remove();
       await dismissal.finish();
@@ -1326,10 +1286,11 @@ const Advent = (() => {
     const sc = sizeScale();
     const W = window.innerWidth;
     const width = Math.round(150 * sc);
-    const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(W * 0.6) * 0.5}px;z-index:31;` });
+    const ground = 4 + Snow.heightAt(W * .6) * .5;
+    const actor = el("div", { className: "actor", style: "z-index:31;" });
     const stopProtecting = demo ? protectSeasonalTextbox(actor) : null;
     addShadow(actor);
-    const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
+    const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "", actor);
     const dismissal = dismissibleSanta(actor, body, actSignal);
     const { signal } = dismissal;
     let greeting;
@@ -1337,14 +1298,10 @@ const Advent = (() => {
     const exitX = W + 10;
     const stopX = Math.max(8, Math.min(W - width * 0.55, treeBox().left - width * 0.6)); // beside the tree, so it shows
     const stopBells = Sound.walk(signal);
-    const ms = (d) => (Math.abs(d) / 110) * 1000;
+    const walk = createHumanWalker(actor, body, dismissal, { width, ground, speed: 110 });
     try {
-      await played(actor.animate(
-        [{ transform: `translateX(${from}px)` }, { transform: `translateX(${stopX}px)` }],
-        { duration: ms(stopX - from), easing: "ease-out", fill: "forwards" }
-      ), signal);
+      await walk.to(from, stopX, "ease-out");
       if (signal.aborted) return;
-      body.classList.remove("waddle");
       greeting = spawnSpeechBubble(body, "Merry Christmas!");
       const r = treeWrap?.getBoundingClientRect();
       if (r?.height) for (let i = 0; i < 12; i++) later(() => { if (!signal.aborted) glint(r.left + rand(0.2, 0.7) * r.width, r.top + rand(0.05, 0.85) * r.height, i % 2 === 0); }, i * 110);
@@ -1354,11 +1311,7 @@ const Advent = (() => {
       ), signal);
       await sleep(1200, signal);
       if (signal.aborted) return;
-      body.classList.add("waddle");
-      await played(actor.animate(
-        [{ transform: `translateX(${stopX}px)` }, { transform: `translateX(${exitX}px)` }],
-        { duration: ms(exitX - stopX), easing: "ease-in", fill: "forwards" }
-      ), signal);
+      await walk.to(stopX, exitX, "ease-in");
     } finally {
       stopBells();
       greeting?.remove();
@@ -1369,9 +1322,10 @@ const Advent = (() => {
   }
 
   // The Advanced previews use their own scenery and never write Advent progress.
-  async function previewChristmas(signal, wave) {
+  async function previewChristmas(signal, sceneType) {
+    const takeDown = sceneType === "take-down";
     let scene, stopProtecting;
-    if (!treeWrap?.isConnected) {
+    if (takeDown || !treeWrap?.isConnected) {
       const tree = treeBox();
       scene = el("div", {
         className: "advent-tree",
@@ -1381,7 +1335,8 @@ const Advent = (() => {
       stopProtecting = protectSeasonalTextbox(scene);
     }
     try {
-      if (wave) await christmasWave(signal, true);
+      if (takeDown) await santaSnap(signal, scene);
+      else if (sceneType === "wave") await christmasWave(signal, true);
       else await act(signal, { day: santaAdventDay(now()) || 1, deliver: true, preview: true });
     } finally {
       stopProtecting?.();
@@ -1663,13 +1618,15 @@ const Advent = (() => {
   // magic across to it, and the tree (star last, with one final glow)
   // fades away in rising sparkles. Unopened presents sparkle away with
   // it — they've had their season. Then a wave goodbye and out.
-  async function santaSnap(signal) {
+  async function santaSnap(signal, demoTree = null) {
+    const tree = demoTree ?? treeWrap;
     const sc = sizeScale();
     const W = window.innerWidth;
     const width = Math.round(150 * sc);
-    const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(W * 0.6) * 0.5}px;z-index:31;` });
+    const ground = 4 + Snow.heightAt(W * .6) * .5;
+    const actor = el("div", { className: "actor", style: "z-index:31;" });
     addShadow(actor);
-    const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
+    const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "", actor);
     // The dismissal cancels Santa's movement. The tree's teardown is tied
     // to the stage signal so clicking Santa cannot interrupt its commit.
     let greeting;
@@ -1682,13 +1639,10 @@ const Advent = (() => {
     // Stand clear of the tree, so the glitter has room to visibly travel.
     const stopX = Math.max(8, Math.min(W - width * 0.55, treeBox().left - width * 1.3));
     const stopBells = Sound.walk(walkSignal);
-    const ms = (d) => (Math.abs(d) / 110) * 1000;
+    const walk = createHumanWalker(actor, body, dismissal, { width, ground, speed: 110 });
     try {
-      await played(actor.animate(
-        [{ transform: `translateX(${from}px)` }, { transform: `translateX(${stopX}px)` }],
-        { duration: ms(stopX - from), easing: "ease-out", fill: "forwards" }), walkSignal);
+      await walk.to(from, stopX, "ease-out");
       if (signal.aborted) return;
-      body.classList.remove("waddle");
       if (!walkSignal.aborted) greeting = spawnSpeechBubble(body, "Happy New Year!");
       await sleep(700, signal);
       if (signal.aborted) return;
@@ -1705,7 +1659,7 @@ const Advent = (() => {
       // The tree sparkles away: the glitter streak blooms where it lands,
       // rising glints follow, a 1.5s fade, the star glowing last; unopened
       // presents twinkle out with it.
-      const r = treeWrap?.getBoundingClientRect();
+      const r = tree?.getBoundingClientRect();
       if (r?.height) {
         const tx = r.left + r.width * 0.5, ty = r.top + r.height * 0.06;
         if (!walkSignal.aborted) await glitterStreak(walkSignal, handX, handY, tx, ty);
@@ -1724,15 +1678,15 @@ const Advent = (() => {
         for (let i = 0; i < 22; i++) later(() => {
           if (!signal.aborted) glint(r.left + rand(0.15, 0.85) * r.width, r.top + rand(0.05, 0.95) * r.height, i % 3 !== 0);
         }, 160 + i * 55);
-        const star = treeSvg?.querySelector(".adv-star");
+        const star = demoTree ? null : treeSvg?.querySelector(".adv-star");
         if (star) {
           star.style.filter = "brightness(1.9) drop-shadow(0 0 14px #fbbf24)";
           star.animate([{ opacity: 1 }, { opacity: 1, offset: 0.55 }, { opacity: 0 }],
             { duration: 1900, easing: "ease-in", fill: "forwards" });
         }
       }
-      for (const p of pile.values()) fadeBox(p, signal);
-      if (treeWrap) await played(treeWrap.animate(
+      if (!demoTree) for (const p of pile.values()) fadeBox(p, signal);
+      if (tree) await played(tree.animate(
         [{ opacity: 1 }, { opacity: 0 }], { duration: 1500, easing: "ease-in", fill: "forwards" }), signal);
       if (signal.aborted) return;
       // A goodbye wave, then out.
@@ -1741,10 +1695,7 @@ const Advent = (() => {
         [{ transform: "none" }, { transform: "translateY(-12px)", offset: 0.3 }, { transform: "none", offset: 0.55 }, { transform: "translateY(-8px)", offset: 0.8 }, { transform: "none" }],
         { duration: 1100, easing: "ease-in-out" }), walkSignal);
       if (walkSignal.aborted) return;
-      body.classList.add("waddle");
-      await played(actor.animate(
-        [{ transform: `translateX(${stopX}px)` }, { transform: `translateX(${exitX}px)` }],
-        { duration: ms(exitX - stopX), easing: "ease-in", fill: "forwards" }), walkSignal);
+      await walk.to(stopX, exitX, "ease-in");
     } finally {
       stopBells();
       greeting?.remove();
@@ -2736,5 +2687,6 @@ const Advent = (() => {
 })();
 
 ACTS.advent = (signal) => Advent.act(signal);
-ACTS["advent-preview"] = (signal) => Advent.previewChristmas(signal, false);
-ACTS["christmas-wave"] = (signal) => Advent.previewChristmas(signal, true);
+ACTS["advent-preview"] = (signal) => Advent.previewChristmas(signal, "delivery");
+ACTS["christmas-wave"] = (signal) => Advent.previewChristmas(signal, "wave");
+ACTS["tree-takedown-preview"] = (signal) => Advent.previewChristmas(signal, "take-down");

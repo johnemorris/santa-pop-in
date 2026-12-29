@@ -58,21 +58,22 @@ async function actPeek(signal) {
   }
 }
 
-async function actWalk(signal) {
+async function actWalk(signal, ltr = Math.random() < 0.5) {
   const W = window.innerWidth;
   const width = Math.round(140 * sizeScale() * rand(0.95, 1.1));
-  const ltr = Math.random() < 0.5;
 
-  const actor = el("div", { className: "actor", style: `bottom:${4 + Snow.heightAt(W / 2) * 0.5}px;` });
+  const actor = el("div", { className: "actor" });
   addShadow(actor);
-  const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "waddle", actor);
-  const { trip, duration } = crossScreen(actor, ltr, width, { speed: 85 }); // ~85 px/s stroll
+  const body = createRiggedSprite(url("images/santa-walk.webp"), width, "rig-walk", "", actor);
   const dismissal = dismissibleSanta(actor, body, signal);
+  const ground = 4 + Snow.heightAt(W / 2) * .5;
+  const walk = createHumanWalker(actor, body, dismissal, { width, ground, strideScale: 1 });
+  const { duration, finished } = walk.across(ltr);
   // The sack is on Santa's back: left side when walking right.
   scheduleCanes(actor, () => (ltr ? 0.18 : 0.82), duration, dismissal.signal, Math.floor(rand(1, 4)));
   const stopBells = Sound.walk(dismissal.signal);
   try {
-    await played(trip, dismissal.signal);
+    await finished;
   } finally {
     stopBells();
     await dismissal.finish();
@@ -1210,12 +1211,13 @@ async function actBlower(signal, fromX) {
     // Start from the side nearest the click so that pile goes first.
     const ltr = fromX == null ? Math.random() < 0.5 : fromX < W / 2;
 
-    const actor = el("div", { className: "actor", style: "bottom:2px;" });
+    const actor = el("div", { className: "actor" });
     addShadow(actor);
     const shaker = el("div", { className: "rumble" }, actor);
-    const body = createRiggedSprite(url("images/santa-blower.webp"), width, "rig-blower", "waddle", shaker);
-    const { trip } = crossScreen(actor, ltr, width, { speed: 120, overrun: 30 });
+    const body = createRiggedSprite(url("images/santa-blower.webp"), width, "rig-blower", "", shaker);
     const dismissal = dismissibleSanta(actor, body, signal);
+    const walk = createHumanWalker(actor, body, dismissal, { width, ground: 2, speed: 120 });
+    const { trip, finished } = walk.across(ltr, { overrun: 30 });
     const stopHum = Sound.blower(dismissal.signal);
 
     // The nozzle points ahead of him (image's right edge, 84% down when facing right),
@@ -1226,7 +1228,7 @@ async function actBlower(signal, fromX) {
       return { x: ltr ? r.right : r.left, y: r.top + r.height * 0.84, dir: ltr ? 1 : -1 };
     });
     try {
-      await played(trip, dismissal.signal);
+      await finished;
     } finally {
       stopHum();
       await dismissal.finish();
@@ -1244,7 +1246,9 @@ async function actBlower(signal, fromX) {
 
 const ACTS = {
   peek: actPeek,
-  walk: actWalk,
+  walk: (signal) => actWalk(signal),
+  "walk-right": (signal) => actWalk(signal, true),
+  "walk-left": (signal) => actWalk(signal, false),
   sleigh: actSleigh,
   cloud: actCloud,
   sign: actSign,

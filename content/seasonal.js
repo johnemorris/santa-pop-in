@@ -221,9 +221,21 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } 
   const W = window.innerWidth;
   const width = Math.round(Math.min(145 * sizeScale(), W * (lines ? .62 : .85)));
   const calm = reducedMotion?.matches;
-  const actor = el("div", { className: "actor", style: `width:${width}px;bottom:${4 + Snow.heightAt(W / 2) * .5}px;` });
-  addShadow(actor, "seasonal-contact");
+  const wardrobe = SEASONAL_WARDROBES[outfit];
+  // Both painted plates have air below their soles. Place the painted feet
+  // at the scene's ground line while the rig and props retain their own pivots.
+  const soleInset = width * (wardrobe ? 11 : 15) / 260;
+  const ground = 4 + Snow.heightAt(W / 2) * .5;
+  const actor = el("div", { className: "actor", style: `width:${width}px;` });
+  const shadow = addShadow(actor, "seasonal-contact");
   const body = el("div", { className: "rig seasonal-santa", style: "aspect-ratio:260 / 305;" }, actor);
+  if (wardrobe) {
+    // Longer legs need less translation and rotation to keep the clipped
+    // thigh seated beneath the waistband over the entire reference cycle.
+    body.style.setProperty("--walk-reach", ".31");
+    body.style.setProperty("--walk-turn", ".97");
+    body.style.setProperty("--walk-rise", "-5px");
+  }
   body.innerHTML = seasonalSantaArt(outfit, prop, lines);
 
   const accessory = body.querySelector(".seasonal-held-accessory");
@@ -239,35 +251,35 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } 
   const { signal } = dismissal;
   const center = Math.max(4, W * .5 - width * (lines ? .94 : rolling ? .25 : .5));
   let stopTrail;
-  const speed = 85 * sizeScale();
+  const walk = createHumanWalker(actor, body, dismissal, {
+    width, ground, soleInset, shadow, speed: 85 * sizeScale(),
+    strideScale: width / 140 * (wardrobe ? .80 : 1),
+  });
   try {
     if (calm) {
       actor.style.left = `${center}px`;
       await sleep(lines ? 4100 : 5800, signal);
       return;
     }
-    body.classList.add("waddle");
     if (prop === "sign" && outfit === "traditional") {
       // The prop is wider than the rig, and faces right to keep the type readable.
-      await played(travelActor(actor, -width * 1.58 - 12, W + 16, true, speed).trip, signal);
+      await walk.to(-width * 1.58 - 12, W + 16);
       return;
     }
     if (!lines) {
       const ltr = prop === "book" || prop === "cooler" || Math.random() < .5;
       const tail = rolling || prop === "cocoa" ? width * .35 : 0;
-      const { trip } = crossScreen(actor, ltr, width, { speed, pad: 12, overrun: tail });
+      const { finished } = walk.across(ltr, { pad: 12, overrun: tail });
       if (prop === "cocoa") stopTrail = mountSeasonalTrail(actor, body.querySelector(".cocoa-steam-source"), "steam");
-      await played(trip, signal);
+      await finished;
       return;
     }
-    await played(travelActor(actor, -width * 1.58 - 12, center, true, speed).trip, signal);
+    await walk.to(-width * 1.58 - 12, center);
     if (signal.aborted) return;
-    body.classList.remove("waddle");
     if (outfit === "party" && settings.santaActs.newYearConfetti) seasonalConfetti(actor);
     await sleep(3800, signal);
     if (signal.aborted) return;
-    body.classList.add("waddle");
-    await played(travelActor(actor, center, W + 16, true, speed).trip, signal);
+    await walk.to(center, W + 16);
   } finally {
     stopTrail?.();
     rolling?.stop();
@@ -561,6 +573,9 @@ Object.assign(ACTS, {
     const props = ["groceries", "trash", ""];
     return playSeasonalSanta(signal, "casual", { prop: props[Math.floor(Math.random() * props.length)] });
   },
+  "casual-free": (signal) => playSeasonalSanta(signal, "casual"),
+  "casual-groceries": (signal) => playSeasonalSanta(signal, "casual", { prop: "groceries" }),
+  "casual-trash": (signal) => playSeasonalSanta(signal, "casual", { prop: "trash" }),
   humor: (signal) => playSeasonalSanta(signal, "traditional", { prop: "sign", lines: seasonalJoke() }),
   farewell: (signal) => playSeasonalSanta(signal, "traditional", {
     prop: "farewell", lines: ["See you next", "Christmas! I'm", "going golfing."],

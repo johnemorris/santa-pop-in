@@ -24,6 +24,14 @@ if (development) {
 const seasonalOverride = $("#seasonalOverride");
 
 const advancedGroups = [
+  ["advanced-walking", "Walking previews", [
+    [null, "Toy-bag Santa, walking right", "walk-right"],
+    [null, "Toy-bag Santa, walking left", "walk-left"],
+    [null, "Casual Santa, empty-handed", "casual-free"],
+    [null, "Casual Santa with groceries", "casual-groceries"],
+    [null, "Casual Santa taking out the trash", "casual-trash"],
+    [null, "Santa taking down the tree", "tree-takedown-preview"],
+  ]],
   ["advanced-christmas", "Christmas activities", [
     ["peek", "Side peek and finger countdown", "peek"], ["walk", "Christmas stroll", "walk"],
     ["sleigh", "Reindeer sleigh ride", "sleigh"], ["sign", "Christmas countdown sign", "sign"],

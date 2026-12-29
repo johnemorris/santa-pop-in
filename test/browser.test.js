@@ -709,10 +709,8 @@ async function verifyBrowser(t, { nativeWindows = false } = {}) {
               const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
               let last=0;
               for(let y=Math.floor(canvas.height*.7);y<canvas.height;y++)for(let x=0;x<canvas.width;x++)if(pixels[(y*canvas.width+x)*4+3]>128)last=y;
-              rig.classList.remove('waddle');
-              const r=rig.getBoundingClientRect(),gap=innerHeight-(r.top+(last+1)/canvas.height*r.height);
-              rig.classList.add('waddle');
-              return gap;
+              const actor=rig.closest('.actor');
+              return parseFloat(getComputedStyle(actor).bottom) + rig.offsetHeight * (1 - (last+1)/canvas.height);
             })()`);
             assert.ok(Math.abs(soleGap)<2,`size ${size}: painted boot soles meet the ground despite deep snow (${soleGap}px)`);
           }
@@ -743,14 +741,14 @@ async function verifyBrowser(t, { nativeWindows = false } = {}) {
             await page.screenshot({ path: path.join(AUDIT_DIR, 'carry-delivery.png') });
             const drift = await world(`(() => {
               const rig = root.querySelector('.rig-carry'), svg = rig.querySelector('.carried-present svg');
-              const a = rig.getAnimations().find(a => a.animationName === 'waddle');
-              return [0,180,360,540].map(t => {
-                a.currentTime = t;
+              const a = rig.getAnimations().find(a => a.animationName === 'humanWalkBody');
+              return [0, .25, .5, .75].map(phase => {
+                a.currentTime = phase * a.effect.getTiming().duration;
                 const p = new DOMPoint(0,0).matrixTransform(svg.querySelector(':scope > g').getScreenCTM());
                 return {x:p.x,y:p.y};
               });
             })()`);
-            assert.ok(Math.max(...drift.map(p=>p.y)) - Math.min(...drift.map(p=>p.y)) > 3, 'box moves with the hands during the waddle');
+            assert.ok(Math.max(...drift.map(p=>p.y)) - Math.min(...drift.map(p=>p.y)) > 3, 'box moves with the hands during the walk');
           }
         }
       }
@@ -855,7 +853,7 @@ async function verifyBrowser(t, { nativeWindows = false } = {}) {
       const after=await page.locator('.advent-present [aria-label="Open the Dec 8 present"]').boundingBox();
       for(const key of ['x','y','width','height'])assert.ok(Math.abs(before[key]-after[key])<1,`real delivery does not snap ${key}`);
       await page.waitForTimeout(1350);
-      assert.equal(await page.locator('.rig-carry.delivery-farewell.waddle').count(),1,'farewell stays active as he walks right');
+      assert.equal(await page.locator('.rig-carry.delivery-farewell.human-walking').count(),1,'farewell stays active as he walks right');
       const wave=await page.locator('.delivery-arm.far').evaluate(e=>e.getAnimations().find(a=>a.animationName==='deliveryWave')?.playState);
       assert.equal(wave,'running');
       const x=await page.locator('.actor').evaluate(e=>e.getBoundingClientRect().left);

@@ -74,7 +74,7 @@ const SEASONAL_ARM_POSES = {
 // The shirt clip excludes upper garments from the moving legs. At full
 // stride, painted fabric behind the thighs connects them to the waistband.
 const SEASONAL_WARDROBES = {
-  casual: { sleeve: "short-sleeve", shoulder: [84, 102], farShoulder: [172, 107],
+  casual: { sleeve: "short-sleeve", shoulder: [84, 102], farShoulder: [172, 107], relaxedHandScale: 1.18,
     shirt: "M0 0H260V158H190Q188 175 162 175Q111 177 66 158H0Z",
     pelvis: "M0 0H260V169H193Q186 190 168 194Q117 204 83 184L67 172H0Z",
     overlapDepth: 43,
@@ -120,7 +120,8 @@ function seasonalSantaArt(outfit, prop, lines) {
   const wardrobe = SEASONAL_WARDROBES[outfit];
   const hand = (name, adjustment = 0, far = false) => {
     if (name === "relaxed") {
-      return `<g transform="rotate(${adjustment})${far ? " scale(-1 1)" : ""}">
+      const scale = wardrobe?.relaxedHandScale ?? 1;
+      return `<g transform="rotate(${adjustment}) scale(${far ? -scale : scale} ${scale})">
         <image href="${url("images/santa-relaxed-hand.webp")}" x="-12.5" y="-11" width="25" height="38"/>
       </g>`;
     }
@@ -135,7 +136,8 @@ function seasonalSantaArt(outfit, prop, lines) {
     : seasonalHeldProp(id, prop);
   const arm = (side, shoulder, angle, motion, parts) =>
     `<g transform="rotate(${angle} ${shoulder.join(" ")})">
-      <g class="seasonal-arm ${side} ${motion}" style="transform-origin:${shoulder[0]}px ${shoulder[1]}px">${parts}</g>
+      <g class="seasonal-arm ${side} ${motion} ${motion === "waving" || motion === "sign-hold" ? "" : "walk-shoulder"}"
+        style="transform-origin:${shoulder[0]}px ${shoulder[1]}px">${parts}</g>
     </g>`;
   const nearShoulder = wardrobe?.shoulder ?? [78, 116];
   const farShoulder = wardrobe?.farShoulder ?? [173, 121];
@@ -147,12 +149,27 @@ function seasonalSantaArt(outfit, prop, lines) {
   const wrist = (shoulder, standard) => wardrobe ? [shoulder[0] + 12, shoulder[1] + 68] : standard;
   const nearWrist = wrist(nearShoulder, [129, 164]);
   const farWrist = wrist(farShoulder, [188, 155]);
-  const sleeveAndWrist = (side, shoulder, wristPosition, parts, attachment = "") => {
+  const elbow = ([x, y]) => [x - 4, y + 37];
+  const elbowClips = (side, shoulder) => {
+    const [, y] = elbow(shoulder);
+    return clip(side + "Upper", `M0 0H260V${y + 5}H0Z`)
+      + clip(side + "Lower", `M0 ${y - 5}H260V305H0Z`);
+  };
+  const sleeveAndWrist = (side, shoulder, wristPosition, parts, attachment = "", flex = false) => {
     const cuff = sleeve(side, shoulder);
     const palm = `<g class="seasonal-wrist ${side}" transform="translate(${wristPosition.join(" ")})${attachment}">${parts}</g>`;
     // The skin at a bare wrist overlaps the painted forearm edge. A coat
     // or tuxedo cuff instead sits in front of the wrist.
-    return wardrobe && outfit !== "party" ? cuff + palm : palm + cuff;
+    const palmOverCuff = wardrobe && outfit !== "party";
+    if (wardrobe && flex) {
+      const [x, y] = elbow(shoulder);
+      const lower = `<g clip-path="url(#${id}${side}Lower)">${cuff}</g>`;
+      return `<g clip-path="url(#${id}${side}Upper)">${cuff}</g>
+        <g class="walk-elbow" style="transform-origin:${x}px ${y}px">
+          ${palmOverCuff ? lower + palm : palm + lower}
+        </g>`;
+    }
+    return palmOverCuff ? cuff + palm : palm + cuff;
   };
   const near = pose.wave
     ? arm("near", nearShoulder, 4, "waving", `<g transform="translate(78 116) scale(.9) translate(-100 -109)">
@@ -160,7 +177,8 @@ function seasonalSantaArt(outfit, prop, lines) {
       </g>`)
     : arm("near", nearShoulder, lines ? (wardrobe ? 10 : 46) : wardrobe ? (prop === "cooler" ? 33 : pose.angle ?? 9) : pose.angle ?? 46,
       lines ? "" : pose.motion ?? "", sleeveAndWrist("near", nearShoulder, nearWrist,
-        (lines ? "" : accessory) + hand(lines ? "relaxed" : pose.hand ?? "relaxed", wardrobe && !pose.hand ? -8 : 0)));
+        (lines ? "" : accessory) + hand(lines ? "relaxed" : pose.hand ?? "relaxed", wardrobe && !pose.hand ? -8 : 0),
+        "", !pose.hand));
   const signAngle = wardrobe ? -48 : -64;
   // The sleigh art's harness covers the shoulder. Use the delivery coat's
   // far upper sleeve there, with the sleigh plate intact from cuff to fist.
@@ -176,7 +194,7 @@ function seasonalSantaArt(outfit, prop, lines) {
     ? arm("far", farShoulder, signAngle, "sign-hold", sleeveAndWrist("far", farShoulder, farWrist,
       accessory + hand("pole"), ` rotate(${-signAngle})`))
     : arm("far", farShoulder, wardrobe ? -19 : 23, "", sleeveAndWrist("far", farShoulder, farWrist,
-      hand("relaxed", wardrobe ? 4 : 12, true)));
+      hand("relaxed", wardrobe ? 4 : 12, true), "", true));
   // The tuxedo's far shoulder is hidden by the lapel. Bend at the painted
   // elbow fold and counter-rotate the sign and grip together at the cuff.
   const partyArm = (parts) => `<g transform="translate(${farShoulder.join(" ")}) rotate(-28)">${parts}</g>`;
@@ -210,6 +228,8 @@ function seasonalSantaArt(outfit, prop, lines) {
         ${clip("trousers", "M0 0H260V305H0Z" + wardrobe.shirt)}
         ${clip("backLeg", wardrobe.inseam + "H0V158Z")}
         ${clip("frontLeg", wardrobe.inseam + "H260V157Z")}
+        ${elbowClips("near", nearShoulder)}
+        ${elbowClips("far", farShoulder)}
       ` : `
         ${clip("torso", "M0 0H260V209H184Q174 218 160 217L151 213Q138 225 105 223Q72 223 46 211H0Z")}
         ${clip("backLeg", "M0 206H121L119 228L110 237L114 305H0Z")}

@@ -136,14 +136,12 @@ function makeDanceable(actor, body, getTrip, signal, frames = DANCE_FRAMES, dura
     dancing = true;
     const trip = getTrip();
     trip?.pause();
-    const hadWaddle = body.classList.contains("waddle");
     const hadGallop = body.classList.contains("gallop");
-    body.classList.remove("waddle", "gallop");
+    body.classList.remove("gallop");
     Sound.dance();
     spawnNotes(body);
     spawnSpeechBubble(body);
     await played(body.animate(frames, { duration, easing: "ease-in-out" }), signal);
-    if (hadWaddle) body.classList.add("waddle");
     if (hadGallop) body.classList.add("gallop");
     if (trip && trip.playState === "paused" && !signal?.aborted) trip.play();
     dancing = false;
