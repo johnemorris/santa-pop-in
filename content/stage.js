@@ -89,7 +89,6 @@ const CSS = `
   .waddle .seasonal-arm { animation: seasonalArmSwing var(--walk-cycle) ease-in-out infinite; }
   .waddle .seasonal-arm.far { animation-delay: calc(var(--walk-cycle) / -2); }
   .waddle .seasonal-arm.holding { animation-name: seasonalCarrySwing; }
-  .waddle .seasonal-arm.sign-hold { animation: none; }
   .waddle .seasonal-arm.towing { animation-name: seasonalTowSwing; }
   .seasonal-arm.waving { animation: seasonalWave 1.05s ease-in-out infinite; }
   @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(-12deg); } 50% { transform: rotate(12deg); } }
