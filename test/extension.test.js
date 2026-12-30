@@ -88,6 +88,13 @@ test("recurring Santa calendar boundaries, leap days and preferences", () => {
   }
   assert.equal(ctx.santaSeasonAvailable(merged, "snowmobile", date(2028, 3, 1), false), false);
   assert.equal(ctx.santaSeasonAvailable(merged, "snowmobile", date(2028, 3, 1), true), true);
+  // Confetti Santa: public window Dec 31-Jan 1; dev seasonal override previews year-round.
+  assert.equal(ctx.santaSeasonAvailable(merged, "new-year-celebration", date(2028, 12, 31), false), true);
+  assert.equal(ctx.santaSeasonAvailable(merged, "new-year-celebration", date(2029, 1, 1), false), true);
+  assert.equal(ctx.santaSeasonAvailable(merged, "new-year-celebration", date(2028, 12, 30), false), false);
+  assert.equal(ctx.santaSeasonAvailable(merged, "new-year-celebration", date(2029, 1, 2), false), false);
+  assert.equal(ctx.santaSeasonAvailable(merged, "new-year-celebration", date(2028, 3, 1), false), false);
+  assert.equal(ctx.santaSeasonAvailable(merged, "new-year-celebration", date(2028, 3, 1), true), true);
   assert.deepEqual(saved.santaActs, { snowmobile: false, newYear: false, partyDeer: false });
 });
 

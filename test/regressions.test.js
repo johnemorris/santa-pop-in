@@ -144,8 +144,8 @@ test("multi-tab candy clicks increment from stored state without losing updates"
 
 test("aborted blower cleanup cannot clear the replacement blower's ownership", async () => {
   let nozzle, fades = 0;
-  const classList = { add() {}, contains() { return false; } };
-  const actor = () => ({ classList, addEventListener() {}, remove() {} });
+  const classList = { add() {}, remove() {}, contains() { return false; } };
+  const actor = () => ({ classList, style: { setProperty() {} }, addEventListener() {}, remove() {} });
   const ctx = vm.createContext({
     AbortController,
     window: { innerWidth: 1000 }, sizeScale: () => 1, rand: (a) => a, url: (p) => p,
@@ -154,7 +154,12 @@ test("aborted blower cleanup cannot clear the replacement blower's ownership", a
     Sound: { blower: () => () => {} }, Snow: { setBlower(fn) { nozzle = fn; }, fadePile() { fades++; } },
     played: (_trip, signal) => new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true })),
   });
-  vm.runInContext(read("content/effects.js") + read("content/acts.js"), ctx);
+  vm.runInContext(read("content/stage.js") + read("content/effects.js") + read("content/acts.js"), ctx);
+  // stage.js/effects.js define the real DOM helpers; restore the stubs above
+  // (createHumanWalker from stage.js stays real — the blower walks with it).
+  Object.assign(ctx, { el: actor, addShadow() {}, createRiggedSprite: actor,
+    crossScreen: () => ({ trip: { cancel() {} }, duration: 1 }),
+    played: (_trip, signal) => new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true })) });
   const first = new AbortController(), second = new AbortController();
   const oldAct = ctx.actBlower(first.signal);
   first.abort();

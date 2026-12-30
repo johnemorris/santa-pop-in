@@ -286,7 +286,6 @@ function santaAutomaticActEligible(name, now = new Date()) {
 // Shared date gate for seasonal access. Manual previews can choose to skip
 // this gate. Automatic callers must also check ownership and page safety.
 function santaSeasonAvailable(settings, name, now, development) {
-  if (name === "new-year-celebration") return santaAutomaticActEligible(name, now);
   return (development === true && settings.santaSeasonalOverride) || santaAutomaticActEligible(name, now);
 }
 
