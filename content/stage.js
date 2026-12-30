@@ -30,9 +30,9 @@ const CSS = `
   .sign-rock { animation: signRock 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
   @keyframes waddle {
     0%, 100% { transform: translateY(0) rotate(-3deg) scale(1.01, .99); }
-    25%      { transform: translateY(-7px) rotate(0deg) scale(.99, 1.02); }
+    25%      { transform: translateY(var(--walk-rise, -7px)) rotate(0deg) scale(.99, 1.02); }
     50%      { transform: translateY(0) rotate(3deg) scale(1.01, .99); }
-    75%      { transform: translateY(-7px) rotate(0deg) scale(.99, 1.02); }
+    75%      { transform: translateY(var(--walk-rise, -7px)) rotate(0deg) scale(.99, 1.02); }
   }
   @keyframes gallop {
     0%, 100% { transform: translateY(0) rotate(0); }
@@ -72,20 +72,28 @@ const CSS = `
   .ground-accessory { position: absolute; inset: 0; }
   .ground-accessory .rolling-art { pointer-events: visiblePainted; cursor: pointer; }
   .ground-accessory svg { height: 100%; }
-  .seasonal-santa { z-index: 1; }
+  .seasonal-santa {
+    z-index: 1;
+    --walk-reach: .34;
+    --walk-turn: .78;
+    --walk-lift: .65;
+    --walk-rise: -5px;
+  }
+  .seasonal-santa:is(.seasonal-golf, .seasonal-vacation) { --walk-reach: .60; }
   .santa-dismiss-hit .seasonal-painted,
   .grazing-hit .seasonal-deer-hit { pointer-events: visiblePainted; cursor: pointer; }
-  .seasonal-santa .leg-back { transform-origin: 30% 70%; }
-  .seasonal-santa .leg-front { transform-origin: 54% 70%; }
-  .seasonal-santa .leg-back, .seasonal-santa .leg-front,
+  .seasonal-leg.near { transform-origin: 36% 70%; }
+  .seasonal-leg.far { transform-origin: 55% 70%; }
+  .seasonal-leg,
   .seasonal-arm { transform-box: view-box; }
   .waddle .seasonal-arm { animation: seasonalArmSwing var(--walk-cycle) ease-in-out infinite; }
   .waddle .seasonal-arm.far { animation-delay: calc(var(--walk-cycle) / -2); }
   .waddle .seasonal-arm.holding { animation-name: seasonalCarrySwing; }
-  .waddle .seasonal-arm.sign-hold { animation: none; }
   .waddle .seasonal-arm.towing { animation-name: seasonalTowSwing; }
   .seasonal-arm.waving { animation: seasonalWave 1.05s ease-in-out infinite; }
-  @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(7deg); } 50% { transform: rotate(-7deg); } }
+  .seasonal-party-popper, .seasonal-popping .seasonal-party-free-hand { visibility: hidden; }
+  .seasonal-popping .seasonal-party-popper { visibility: visible; }
+  @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(-12deg); } 50% { transform: rotate(12deg); } }
   @keyframes seasonalCarrySwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-3deg); } }
   @keyframes seasonalWave { 0%, 100% { transform: rotate(8deg); } 50% { transform: rotate(-10deg); } }
   @keyframes seasonalTowSwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-2deg); } }
@@ -156,9 +164,11 @@ const CSS = `
   }
   /* Both HTML and SVG walking rigs animate full-plate layers, so the
      production translations are relative to the whole sprite in either rig. */
-  :is(.rig-walk, .rig-carry, .seasonal-santa).waddle { animation-duration: var(--walk-cycle); }
-  :is(.rig-walk, .rig-carry, .seasonal-santa).waddle .leg-back { animation: walkBackToFront var(--walk-cycle) linear infinite; }
-  :is(.rig-walk, .rig-carry, .seasonal-santa).waddle .leg-front { animation: walkFrontToBack var(--walk-cycle) linear infinite; }
+  :is(.rig-walk, .rig-carry, .rig-blower, .seasonal-santa).waddle { animation-duration: var(--walk-cycle); }
+  :is(.rig-walk, .rig-carry, .rig-blower).waddle .leg-back,
+  .waddle .seasonal-leg.near { animation: walkBackToFront var(--walk-cycle) linear infinite; }
+  :is(.rig-walk, .rig-carry, .rig-blower).waddle .leg-front,
+  .waddle .seasonal-leg.far { animation: walkFrontToBack var(--walk-cycle) linear infinite; }
 
   /* Santa hanging on the candy cane: legs dangle and kick back and forth */
   .rig-hang .leg-back {
@@ -230,9 +240,9 @@ const CSS = `
   .rig-blower .torso {
     clip-path: polygon(0% 0%, 100% 0%, 100% 94%, 74% 83%, 58% 76%, 42% 73%, 0% 71%);
   }
-  .rig-blower.waddle { animation-duration: 0.58s; }
-  .rig-blower.waddle .leg-back  { animation: blowerBackToFront 0.58s linear infinite; }
-  .rig-blower.waddle .leg-front { animation: blowerFrontToBack 0.58s linear infinite; }
+  .rig-blower { --walk-turn: .86; }
+  .rig-blower .leg-back { z-index: 1; }
+  .rig-blower .torso { z-index: 2; }
 
   @media (prefers-reduced-motion: no-preference) {
     /* Match the continuous single-reindeer stride embedded in the artwork. */
@@ -305,32 +315,20 @@ const CSS = `
     }
   }
 
-  /* Santa walk cycle: back leg starts behind -> lifts & passes center -> lands in front -> pushes back */
+  /* Canonical 4-phase human walk cycle:
+     Back-to-front leg starts behind -> lifts & passes center -> lands in front -> pushes back */
   @keyframes walkBackToFront {
-    0%, 100% { transform: translate(0%, 0%) rotate(4deg); }
-    25%      { transform: translate(9%, -4%) rotate(-21deg); }
-    50%      { transform: translate(17%, -1%) rotate(-42deg); }
-    75%      { transform: translate(8%, 1%) rotate(-19deg); }
+    0%, 100% { transform: translate(0%, 0%) rotate(calc(4deg * var(--walk-turn, 1))); }
+    25%      { transform: translate(calc(9% * var(--walk-reach, 1)), calc(-4% * var(--walk-lift, 1))) rotate(calc(-21deg * var(--walk-turn, 1))); }
+    50%      { transform: translate(calc(17% * var(--walk-reach, 1)), -1%) rotate(calc(-42deg * var(--walk-turn, 1))); }
+    75%      { transform: translate(calc(8% * var(--walk-reach, 1)), 1%) rotate(calc(-19deg * var(--walk-turn, 1))); }
   }
   /* Front leg starts ahead -> pushes back along ground -> trails behind -> lifts & passes forward */
   @keyframes walkFrontToBack {
-    0%, 100% { transform: translate(0%, -1%) rotate(-4deg); }
-    25%      { transform: translate(-8%, 1%) rotate(19deg); }
-    50%      { transform: translate(-17%, 0%) rotate(42deg); }
-    75%      { transform: translate(-9%, -4%) rotate(21deg); }
-  }
-
-  @keyframes blowerBackToFront {
-    0%, 100% { transform: translate(0%, 0%) rotate(4deg); }
-    25%      { transform: translate(9%, -4%) rotate(-18deg); }
-    50%      { transform: translate(18%, -1%) rotate(-36deg); }
-    75%      { transform: translate(9%, 1%) rotate(-16deg); }
-  }
-  @keyframes blowerFrontToBack {
-    0%, 100% { transform: translate(0%, -1%) rotate(-4deg); }
-    25%      { transform: translate(-9%, 1%) rotate(16deg); }
-    50%      { transform: translate(-18%, 0%) rotate(36deg); }
-    75%      { transform: translate(-9%, -4%) rotate(18deg); }
+    0%, 100% { transform: translate(0%, -1%) rotate(calc(-4deg * var(--walk-turn, 1))); }
+    25%      { transform: translate(calc(-8% * var(--walk-reach, 1)), 1%) rotate(calc(19deg * var(--walk-turn, 1))); }
+    50%      { transform: translate(calc(-17% * var(--walk-reach, 1)), 0%) rotate(calc(42deg * var(--walk-turn, 1))); }
+    75%      { transform: translate(calc(-9% * var(--walk-reach, 1)), calc(-4% * var(--walk-lift, 1))) rotate(calc(21deg * var(--walk-turn, 1))); }
   }
 
   .speech { position: fixed; pointer-events: none; z-index: 45; max-width: 190px;
@@ -715,4 +713,35 @@ function travelActor(actor, from, to, ltr, speed) {
     { duration, easing: "linear", fill: "forwards" }
   );
   return { trip, duration };
+}
+
+// The original 140px toy-bag Santa crosses 61.2px in a .72s stride.
+const SANTA_REFERENCE_STRIDE = 85 * .72;
+
+function createHumanWalker(actor, body, dismissal, {
+  width, ground, soleInset = 0, shadow, speed = 85,
+  strideScale = width / 140,
+}) {
+  const { signal } = dismissal;
+  const cycle = 1000 * SANTA_REFERENCE_STRIDE * strideScale / speed;
+  actor.style.bottom = `${ground - soleInset}px`;
+  if (shadow && soleInset) shadow.style.bottom = `${soleInset}px`;
+  body.style.setProperty("--walk-cycle", `${cycle}ms`);
+
+  function follow({ trip, duration }) {
+    if (!signal.aborted && duration > 0) body.classList.add("waddle");
+    const finished = played(trip, signal).finally(() => {
+      if (actor.isConnected && trip.playState === "finished") {
+        actor.style.transform = trip.effect.getKeyframes().at(-1).transform;
+      }
+      trip.cancel();
+      body.classList.remove("waddle");
+    });
+    return { trip, duration, finished };
+  }
+
+  return {
+    across: (ltr, options) => follow(crossScreen(actor, ltr, width, { ...options, speed })),
+    to: (from, to) => follow(travelActor(actor, from, to, to >= from, speed)).finished,
+  };
 }

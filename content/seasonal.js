@@ -30,7 +30,7 @@ function seasonalWrap(message) {
 }
 
 // The pole sits behind the painted fingers, with the board offset from the face.
-function seasonalSignSVG(lines, party = false) {
+function seasonalSignSVG(lines, party, ltr) {
   const fill = party ? "#24212f" : "#fff4d9";
   const trim = party ? "#eac873" : "#783f27";
   const ink = party ? "#fff5cb" : "#2f1b18";
@@ -44,6 +44,7 @@ function seasonalSignSVG(lines, party = false) {
     <rect x="2" y="${top}" width="172" height="${height}" rx="8" fill="${trim}"/>
     <rect x="6" y="${top + 4}" width="164" height="${height - 8}" rx="5" fill="${fill}"/>
     <circle cx="12" cy="${top + height - 7}" r="2" fill="#8f714f"/>
+    <g${ltr ? "" : ' transform="translate(176 0) scale(-1 1)"'}>
     ${lines.map((text, i) => {
       const fontSize = party && i === 2 ? 26 : 22;
       measure.font = `800 ${fontSize}px system-ui, sans-serif`;
@@ -51,22 +52,108 @@ function seasonalSignSVG(lines, party = false) {
       return `<text x="88" y="${top + 25 + i * 24}" text-anchor="middle" ${fit}
         fill="${ink}" font-family="system-ui,sans-serif" font-size="${fontSize}" font-weight="800">${text}</text>`;
     }).join("")}
+    </g>
   </g>`;
 }
 
-function seasonalConfetti(actor) {
-  const colors = ["#efbd55", "#fae8ac", "#e8edf5", "#9d83ca"];
-  for (let i = 0; i < 20; i++) {
+const SEASONAL_PARTY_COLORS = ["#ffdc71", "#ff82a5", "#6ae4dc", "#bd9aff", "#ffeac1"];
+
+function seasonalConfetti(actor, origin, popper = false) {
+  const colors = origin ? SEASONAL_PARTY_COLORS : ["#efbd55", "#fae8ac", "#e8edf5", "#9d83ca"];
+  const count = popper ? 44 : origin ? 32 : 20;
+  for (let i = 0; i < count; i++) {
+    const position = origin ? `left:${origin.x}px;top:${origin.y}px;` : `left:${rand(45, 105)}%;top:8%;`;
+    const riseX = popper ? rand(-92, -22) : rand(-50, 50);
+    const riseY = popper ? rand(-88, -34) : -52;
+    const fallX = popper ? rand(-130, -30) : rand(-85, 85);
     const piece = el("div", {
-      className: "glitter shard",
-      style: `position:absolute;left:${rand(45, 105)}%;top:8%;width:5px;height:8px;background:${colors[i % colors.length]};`,
+      className: popper && i % 4 === 0 ? "glitter star" : "glitter shard",
+      style: `position:absolute;${position}width:5px;height:8px;background:${colors[i % colors.length]};`,
     }, actor);
     piece.animate([
       { transform: "translateY(8px) rotate(0deg)", opacity: 0 },
-      { transform: `translate(${rand(-50, 50)}px,-52px) rotate(220deg)`, opacity: 1, offset: .3 },
-      { transform: `translate(${rand(-85, 85)}px,82px) rotate(650deg)`, opacity: 0 },
-    ], { duration: rand(950, 1600), delay: rand(0, 340), fill: "both" }).onfinish = () => piece.remove();
+      { transform: `translate(${riseX}px,${riseY}px) rotate(220deg)`, opacity: 1, offset: .3 },
+      { transform: `translate(${fallX}px,82px) rotate(650deg)`, opacity: 0 },
+    ], { duration: rand(950, 1600), delay: rand(0, popper ? 115 : 340), fill: "both" }).onfinish = () => piece.remove();
   }
+}
+
+function seasonalStreamers(body, source, direction) {
+  const { x, y } = new DOMPoint().matrixTransform(source.getCTM());
+  for (const color of SEASONAL_PARTY_COLORS) {
+    const ribbon = el("div", {
+      className: "seasonal-party-streamer",
+      style: `position:absolute;left:${x}px;top:${y}px;width:28px;height:15px;`,
+    }, body);
+    ribbon.innerHTML = `<svg viewBox="0 0 28 15"><path d="M1 8C6-7 8 20 14 8S21 1 27 9"
+      fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/></svg>`;
+    const angle = rand(-55, 12) * direction;
+    ribbon.animate([
+      { transform: `rotate(${angle}deg) scale(.15)`, opacity: 0 },
+      { transform: `translate(${rand(22, 65) * direction}px,${rand(-58, -12)}px) rotate(${angle}deg)`, opacity: 1, offset: .32 },
+      { transform: `translate(${rand(38, 100) * direction}px,${rand(36, 100)}px) rotate(${angle + 115 * direction}deg)`, opacity: 0 },
+    ], { duration: rand(900, 1450), delay: rand(0, 125), fill: "both" }).onfinish = () => ribbon.remove();
+  }
+}
+
+async function seasonalConfettiThrow(body, signal) {
+  if (!settings.santaActs.newYearConfetti) return;
+  const popper = Math.random() < .44;
+  const arm = body.querySelector(".seasonal-confetti-toss");
+  const wrist = arm.querySelector(".seasonal-wrist");
+  arm.classList.toggle("seasonal-popping", popper);
+  const toss = arm.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(119deg)" }],
+    { duration: 310, easing: "ease-out", fill: "forwards" });
+  await played(toss, signal);
+  if (signal.aborted) return;
+  const source = popper ? wrist.querySelector(".seasonal-popper-source") : wrist;
+  const origin = new DOMPoint(0, popper ? 0 : 14).matrixTransform(source.getCTM());
+  seasonalConfetti(body, origin, popper);
+  if (popper) seasonalStreamers(body, source, -1);
+  arm.animate([{ transform: "rotate(119deg)" }, { transform: "rotate(0deg)" }],
+    { duration: 630, easing: "ease-in-out" }).onfinish = () => {
+    toss.cancel();
+    arm.classList.remove("seasonal-popping");
+  };
+}
+
+async function seasonalBlowPartyFavor(body, signal) {
+  const roll = body.querySelector(".seasonal-party-roll");
+  const coil = body.querySelector(".seasonal-party-coil");
+  const timing = { duration: 900 };
+  roll.animate([
+    { transform: "scaleX(0)", easing: "ease-out" }, { transform: "scaleX(1)", offset: .22 },
+    { transform: "scaleX(1)", offset: .68, easing: "ease-in" }, { transform: "scaleX(0)" },
+  ], timing);
+  coil.animate([{ opacity: 1 }, { opacity: 0, offset: .22 }, { opacity: 0, offset: .68 }, { opacity: 1 }], timing);
+  await sleep(210, signal);
+  if (!signal.aborted) seasonalStreamers(body, body.querySelector(".seasonal-streamer-source"), 1);
+}
+
+function mountSeasonalCelebration(body, { trip, duration }, entryTime, signal) {
+  // Start once Santa's center enters. Leave time for the last gesture before exit.
+  const lastCue = Math.max(duration * .6, duration - entryTime - 950);
+  const firstCue = () => entryTime + rand(0, Math.min(1650, lastCue - entryTime));
+  let nextThrow = firstCue();
+  let nextBlow = firstCue();
+  let frame;
+  const cue = () => {
+    const elapsed = trip.currentTime ?? 0;
+    if (signal.aborted || elapsed > lastCue) return;
+    if (trip.playState === "running") {
+      if (elapsed >= nextThrow) {
+        nextThrow = elapsed + rand(1550, 3750);
+        seasonalConfettiThrow(body, signal);
+      }
+      if (elapsed >= nextBlow) {
+        nextBlow = elapsed + rand(1400, 3900);
+        seasonalBlowPartyFavor(body, signal);
+      }
+    }
+    frame = requestAnimationFrame(cue);
+  };
+  frame = requestAnimationFrame(cue);
+  return () => cancelAnimationFrame(frame);
 }
 
 // Ground-level previews yield the pixels occupied by a focused textbox,
@@ -217,14 +304,19 @@ async function actSnowmobile(actSignal) {
   }
 }
 
-async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } = {}) {
+async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, ltr = null } = {}) {
   const W = window.innerWidth;
+  const celebration = prop === "celebration";
   const width = Math.round(Math.min(145 * sizeScale(), W * (lines ? .62 : .85)));
   const calm = reducedMotion?.matches;
-  const actor = el("div", { className: "actor", style: `width:${width}px;bottom:${4 + Snow.heightAt(W / 2) * .5}px;` });
-  addShadow(actor, "seasonal-contact");
-  const body = el("div", { className: "rig seasonal-santa", style: "aspect-ratio:260 / 305;" }, actor);
-  body.innerHTML = seasonalSantaArt(outfit, prop, lines);
+  const soleInset = SEASONAL_WARDROBES[outfit] ? width * 11 / 260 : 0;
+  const normallyFacesRight = lines || prop === "book" || prop === "cooler";
+  const dir = ltr ?? (normallyFacesRight ? true : Math.random() < .5);
+  const ground = 4 + Snow.heightAt(W / 2) * .5;
+  const actor = el("div", { className: "actor", style: `width:${width}px;` });
+  const shadow = addShadow(actor, "seasonal-contact");
+  const body = el("div", { className: `rig seasonal-santa seasonal-${outfit}`, style: "aspect-ratio:260 / 305;" }, actor);
+  body.innerHTML = seasonalSantaArt(outfit, prop, lines, dir);
 
   const accessory = body.querySelector(".seasonal-held-accessory");
   if (accessory) addShadow(actor, "seasonal-projection", prop);
@@ -237,39 +329,48 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } 
   const stopProtecting = protectSeasonalTextbox(actor, visibleParts);
   const dismissal = dismissibleSanta(actor, body, actSignal);
   const { signal } = dismissal;
-  const center = Math.max(4, W * .5 - width * (lines ? .94 : rolling ? .25 : .5));
-  let stopTrail;
-  const speed = 85 * sizeScale();
+  const rightFacingCenter = Math.max(4, W * .5 - width * (lines ? .94 : rolling ? .25 : .5));
+  const center = lines && !dir ? W - width - rightFacingCenter : rightFacingCenter;
+  const outside = width * 1.58 + 12;
+  const signEntry = dir ? -outside : W - width + outside;
+  const signExit = dir ? W + 16 : -width - 16;
+  let stopTrail, stopCelebration;
+  const speed = (celebration ? 68 : 85) * sizeScale();
+  const walk = createHumanWalker(actor, body, dismissal, {
+    width, ground, soleInset, shadow, speed,
+    strideScale: (width / 140) * .80,
+  });
   try {
     if (calm) {
       actor.style.left = `${center}px`;
+      if ((lines || celebration) && !dir) actor.style.transform = "scaleX(-1)";
       await sleep(lines ? 4100 : 5800, signal);
       return;
     }
-    body.classList.add("waddle");
     if (prop === "sign" && outfit === "traditional") {
-      // The prop is wider than the rig, and faces right to keep the type readable.
-      await played(travelActor(actor, -width * 1.58 - 12, W + 16, true, speed).trip, signal);
+      await walk.to(signEntry, signExit);
       return;
     }
     if (!lines) {
-      const ltr = prop === "book" || prop === "cooler" || Math.random() < .5;
       const tail = rolling || prop === "cocoa" ? width * .35 : 0;
-      const { trip } = crossScreen(actor, ltr, width, { speed, pad: 12, overrun: tail });
+      const pad = 12;
+      const passage = walk.across(dir, { pad, overrun: tail });
       if (prop === "cocoa") stopTrail = mountSeasonalTrail(actor, body.querySelector(".cocoa-steam-source"), "steam");
-      await played(trip, signal);
+      if (celebration) {
+        stopCelebration = mountSeasonalCelebration(body, passage, 1000 * (width / 2 + pad) / speed, signal);
+      }
+      await passage.finished;
       return;
     }
-    await played(travelActor(actor, -width * 1.58 - 12, center, true, speed).trip, signal);
+    await walk.to(signEntry, center);
     if (signal.aborted) return;
-    body.classList.remove("waddle");
     if (outfit === "party" && settings.santaActs.newYearConfetti) seasonalConfetti(actor);
     await sleep(3800, signal);
     if (signal.aborted) return;
-    body.classList.add("waddle");
-    await played(travelActor(actor, center, W + 16, true, speed).trip, signal);
+    await walk.to(center, signExit);
   } finally {
     stopTrail?.();
+    stopCelebration?.();
     rolling?.stop();
     await dismissal.finish();
     stopProtecting();
@@ -277,10 +378,10 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null } 
   }
 }
 
-function actNewYear(signal) {
+function actNewYear(signal, ltr) {
   const year = new Date().getFullYear() + 1;
   return playSeasonalSanta(signal, "party", {
-    prop: "sign",
+    prop: "sign", ltr,
     lines: ["Happy New Year!", "Here's to", String(year)],
   });
 }
@@ -552,23 +653,35 @@ async function actGrazing(signal, { count = 1, partyHat = false, rudolph = false
   }
 }
 
+const seasonalWalks = {
+  golf: (signal, ltr) => playSeasonalSanta(signal, "golf", { prop: "golf", ltr }),
+  vacation: (signal, ltr) => playSeasonalSanta(signal, "vacation", { prop: "cooler", ltr }),
+  farewell: (signal, ltr) => playSeasonalSanta(signal, "traditional", {
+    prop: "farewell", lines: ["See you next", "Christmas! I'm", "going golfing."], ltr,
+  }),
+  "new-year-before": actNewYear,
+  "new-year-celebration": (signal, ltr) => playSeasonalSanta(signal, "party", { prop: "celebration", ltr }),
+};
+
+for (const [id, act] of Object.entries(seasonalWalks)) {
+  ACTS[id] = (signal) => act(signal);
+  ACTS[`${id}-right`] = (signal) => act(signal, true);
+  ACTS[`${id}-left`] = (signal) => act(signal, false);
+}
+
 Object.assign(ACTS, {
   snowmobile: actSnowmobile,
   cocoa: (signal) => playSeasonalSanta(signal, "traditional", { prop: "cocoa" }),
-  golf: (signal) => playSeasonalSanta(signal, "golf", { prop: "golf" }),
-  vacation: (signal) => playSeasonalSanta(signal, "vacation", { prop: "cooler" }),
   casual: (signal) => {
     const props = ["groceries", "trash", ""];
     return playSeasonalSanta(signal, "casual", { prop: props[Math.floor(Math.random() * props.length)] });
   },
+  "casual-right": (signal) => playSeasonalSanta(signal, "casual", { prop: "", ltr: true }),
+  "casual-left": (signal) => playSeasonalSanta(signal, "casual", { prop: "", ltr: false }),
   humor: (signal) => playSeasonalSanta(signal, "traditional", { prop: "sign", lines: seasonalJoke() }),
-  farewell: (signal) => playSeasonalSanta(signal, "traditional", {
-    prop: "farewell", lines: ["See you next", "Christmas! I'm", "going golfing."],
-  }),
   grazing: (signal, automatic) => automatic && Math.random() < .5 ? actGrazingGroup(signal) : actGrazing(signal),
   "grazing-group": actGrazingGroup,
   "grazing-rudolph": (signal) => actGrazing(signal, { rudolph: true }),
-  "new-year-before": actNewYear,
   "new-year-after": (signal) => playSeasonalSanta(signal, "party", { prop: "book" }),
   "party-deer": (signal) => actGrazing(signal, { partyHat: true }),
 });
