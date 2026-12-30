@@ -96,29 +96,28 @@ function seasonalStreamers(body, source, direction) {
   }
 }
 
-async function seasonalCelebrate(body, delay, popper, signal) {
-  await sleep(delay, signal);
+async function seasonalConfettiThrow(body, signal) {
+  if (!settings.santaActs.newYearConfetti) return;
+  const popper = Math.random() < .44;
+  const arm = body.querySelector(".seasonal-confetti-toss");
+  const wrist = arm.querySelector(".seasonal-wrist");
+  arm.classList.toggle("seasonal-popping", popper);
+  const toss = arm.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(119deg)" }],
+    { duration: 310, easing: "ease-out", fill: "forwards" });
+  await played(toss, signal);
   if (signal.aborted) return;
+  const source = popper ? wrist.querySelector(".seasonal-popper-source") : wrist;
+  const origin = new DOMPoint(0, popper ? 0 : 14).matrixTransform(source.getCTM());
+  seasonalConfetti(body, origin, popper);
+  if (popper) seasonalStreamers(body, source, -1);
+  arm.animate([{ transform: "rotate(119deg)" }, { transform: "rotate(0deg)" }],
+    { duration: 630, easing: "ease-in-out" }).onfinish = () => {
+    toss.cancel();
+    arm.classList.remove("seasonal-popping");
+  };
+}
 
-  if (settings.santaActs.newYearConfetti) {
-    const arm = body.querySelector(".seasonal-confetti-toss");
-    const wrist = arm.querySelector(".seasonal-wrist");
-    arm.classList.toggle("seasonal-popping", popper);
-    const toss = arm.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(119deg)" }],
-      { duration: 310, easing: "ease-out", fill: "forwards" });
-    await played(toss, signal);
-    if (signal.aborted) return;
-    const source = popper ? wrist.querySelector(".seasonal-popper-source") : wrist;
-    const origin = new DOMPoint(0, popper ? 0 : 14).matrixTransform(source.getCTM());
-    seasonalConfetti(body, origin, popper);
-    if (popper) seasonalStreamers(body, source, -1);
-    arm.animate([{ transform: "rotate(119deg)" }, { transform: "rotate(0deg)" }],
-      { duration: 630, easing: "ease-in-out" }).onfinish = () => {
-      toss.cancel();
-      arm.classList.remove("seasonal-popping");
-    };
-  }
-
+async function seasonalBlowPartyFavor(body, signal) {
   const roll = body.querySelector(".seasonal-party-roll");
   const coil = body.querySelector(".seasonal-party-coil");
   const timing = { duration: 900 };
@@ -129,6 +128,32 @@ async function seasonalCelebrate(body, delay, popper, signal) {
   coil.animate([{ opacity: 1 }, { opacity: 0, offset: .22 }, { opacity: 0, offset: .68 }, { opacity: 1 }], timing);
   await sleep(210, signal);
   if (!signal.aborted) seasonalStreamers(body, body.querySelector(".seasonal-streamer-source"), 1);
+}
+
+function mountSeasonalCelebration(body, { trip, duration }, entryTime, signal) {
+  // Start once Santa's center enters. Leave time for the last gesture before exit.
+  const lastCue = Math.max(duration * .6, duration - entryTime - 950);
+  const firstCue = () => entryTime + rand(0, Math.min(1650, lastCue - entryTime));
+  let nextThrow = firstCue();
+  let nextBlow = firstCue();
+  let frame;
+  const cue = () => {
+    const elapsed = trip.currentTime ?? 0;
+    if (signal.aborted || elapsed > lastCue) return;
+    if (trip.playState === "running") {
+      if (elapsed >= nextThrow) {
+        nextThrow = elapsed + rand(1550, 3750);
+        seasonalConfettiThrow(body, signal);
+      }
+      if (elapsed >= nextBlow) {
+        nextBlow = elapsed + rand(1400, 3900);
+        seasonalBlowPartyFavor(body, signal);
+      }
+    }
+    frame = requestAnimationFrame(cue);
+  };
+  frame = requestAnimationFrame(cue);
+  return () => cancelAnimationFrame(frame);
 }
 
 // Ground-level previews yield the pixels occupied by a focused textbox,
@@ -309,7 +334,7 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, l
   const outside = width * 1.58 + 12;
   const signEntry = dir ? -outside : W - width + outside;
   const signExit = dir ? W + 16 : -width - 16;
-  let stopTrail;
+  let stopTrail, stopCelebration;
   const speed = (celebration ? 68 : 85) * sizeScale();
   const walk = createHumanWalker(actor, body, dismissal, {
     width, ground, soleInset, shadow, speed,
@@ -328,18 +353,13 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, l
     }
     if (!lines) {
       const tail = rolling || prop === "cocoa" ? width * .35 : 0;
-      const { finished, duration } = walk.across(dir, { pad: 12, overrun: tail });
+      const pad = 12;
+      const passage = walk.across(dir, { pad, overrun: tail });
       if (prop === "cocoa") stopTrail = mountSeasonalTrail(actor, body.querySelector(".cocoa-steam-source"), "steam");
       if (celebration) {
-        const count = Math.max(2, Math.round(duration / 4500) + 1);
-        const bursts = Array.from({ length: count }, (_, index) => {
-          const progress = .22 + .52 * index / (count - 1);
-          return seasonalCelebrate(body, duration * progress, index % 2 === 1, signal);
-        });
-        await Promise.all([finished, ...bursts]);
-      } else {
-        await finished;
+        stopCelebration = mountSeasonalCelebration(body, passage, 1000 * (width / 2 + pad) / speed, signal);
       }
+      await passage.finished;
       return;
     }
     await walk.to(signEntry, center);
@@ -350,6 +370,7 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, l
     await walk.to(center, signExit);
   } finally {
     stopTrail?.();
+    stopCelebration?.();
     rolling?.stop();
     await dismissal.finish();
     stopProtecting();
