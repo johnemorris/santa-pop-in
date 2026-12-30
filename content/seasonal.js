@@ -58,24 +58,27 @@ function seasonalSignSVG(lines, party, ltr) {
 
 const SEASONAL_PARTY_COLORS = ["#ffdc71", "#ff82a5", "#6ae4dc", "#bd9aff", "#ffeac1"];
 
-function seasonalConfetti(actor, origin) {
+function seasonalConfetti(actor, origin, popper = false) {
   const colors = origin ? SEASONAL_PARTY_COLORS : ["#efbd55", "#fae8ac", "#e8edf5", "#9d83ca"];
-  for (let i = 0; i < 20; i++) {
+  const count = popper ? 44 : origin ? 32 : 20;
+  for (let i = 0; i < count; i++) {
     const position = origin ? `left:${origin.x}px;top:${origin.y}px;` : `left:${rand(45, 105)}%;top:8%;`;
+    const riseX = popper ? rand(-92, -22) : rand(-50, 50);
+    const riseY = popper ? rand(-88, -34) : -52;
+    const fallX = popper ? rand(-130, -30) : rand(-85, 85);
     const piece = el("div", {
-      className: "glitter shard",
+      className: popper && i % 4 === 0 ? "glitter star" : "glitter shard",
       style: `position:absolute;${position}width:5px;height:8px;background:${colors[i % colors.length]};`,
     }, actor);
     piece.animate([
       { transform: "translateY(8px) rotate(0deg)", opacity: 0 },
-      { transform: `translate(${rand(-50, 50)}px,-52px) rotate(220deg)`, opacity: 1, offset: .3 },
-      { transform: `translate(${rand(-85, 85)}px,82px) rotate(650deg)`, opacity: 0 },
-    ], { duration: rand(950, 1600), delay: rand(0, 340), fill: "both" }).onfinish = () => piece.remove();
+      { transform: `translate(${riseX}px,${riseY}px) rotate(220deg)`, opacity: 1, offset: .3 },
+      { transform: `translate(${fallX}px,82px) rotate(650deg)`, opacity: 0 },
+    ], { duration: rand(950, 1600), delay: rand(0, popper ? 115 : 340), fill: "both" }).onfinish = () => piece.remove();
   }
 }
 
-function seasonalStreamers(body) {
-  const source = body.querySelector(".seasonal-streamer-source");
+function seasonalStreamers(body, source, direction) {
   const { x, y } = new DOMPoint().matrixTransform(source.getCTM());
   for (const color of SEASONAL_PARTY_COLORS) {
     const ribbon = el("div", {
@@ -84,29 +87,36 @@ function seasonalStreamers(body) {
     }, body);
     ribbon.innerHTML = `<svg viewBox="0 0 28 15"><path d="M1 8C6-7 8 20 14 8S21 1 27 9"
       fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/></svg>`;
-    const angle = rand(-55, 12);
+    const angle = rand(-55, 12) * direction;
     ribbon.animate([
       { transform: `rotate(${angle}deg) scale(.15)`, opacity: 0 },
-      { transform: `translate(${rand(22, 65)}px,${rand(-58, -12)}px) rotate(${angle}deg)`, opacity: 1, offset: .32 },
-      { transform: `translate(${rand(38, 100)}px,${rand(36, 100)}px) rotate(${angle + 115}deg)`, opacity: 0 },
+      { transform: `translate(${rand(22, 65) * direction}px,${rand(-58, -12)}px) rotate(${angle}deg)`, opacity: 1, offset: .32 },
+      { transform: `translate(${rand(38, 100) * direction}px,${rand(36, 100)}px) rotate(${angle + 115 * direction}deg)`, opacity: 0 },
     ], { duration: rand(900, 1450), delay: rand(0, 125), fill: "both" }).onfinish = () => ribbon.remove();
   }
 }
 
-async function seasonalCelebrate(body, delay, signal) {
+async function seasonalCelebrate(body, delay, popper, signal) {
   await sleep(delay, signal);
   if (signal.aborted) return;
 
   if (settings.santaActs.newYearConfetti) {
     const arm = body.querySelector(".seasonal-confetti-toss");
     const wrist = arm.querySelector(".seasonal-wrist");
+    arm.classList.toggle("seasonal-popping", popper);
     const toss = arm.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(119deg)" }],
       { duration: 310, easing: "ease-out", fill: "forwards" });
     await played(toss, signal);
     if (signal.aborted) return;
-    seasonalConfetti(body, new DOMPoint(0, 14).matrixTransform(wrist.getCTM()));
+    const source = popper ? wrist.querySelector(".seasonal-popper-source") : wrist;
+    const origin = new DOMPoint(0, popper ? 0 : 14).matrixTransform(source.getCTM());
+    seasonalConfetti(body, origin, popper);
+    if (popper) seasonalStreamers(body, source, -1);
     arm.animate([{ transform: "rotate(119deg)" }, { transform: "rotate(0deg)" }],
-      { duration: 630, easing: "ease-in-out" }).onfinish = () => toss.cancel();
+      { duration: 630, easing: "ease-in-out" }).onfinish = () => {
+      toss.cancel();
+      arm.classList.remove("seasonal-popping");
+    };
   }
 
   const roll = body.querySelector(".seasonal-party-roll");
@@ -118,7 +128,7 @@ async function seasonalCelebrate(body, delay, signal) {
   ], timing);
   coil.animate([{ opacity: 1 }, { opacity: 0, offset: .22 }, { opacity: 0, offset: .68 }, { opacity: 1 }], timing);
   await sleep(210, signal);
-  if (!signal.aborted) seasonalStreamers(body);
+  if (!signal.aborted) seasonalStreamers(body, body.querySelector(".seasonal-streamer-source"), 1);
 }
 
 // Ground-level previews yield the pixels occupied by a focused textbox,
@@ -300,7 +310,7 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, l
   const signEntry = dir ? -outside : W - width + outside;
   const signExit = dir ? W + 16 : -width - 16;
   let stopTrail;
-  const speed = 85 * sizeScale();
+  const speed = (celebration ? 68 : 85) * sizeScale();
   const walk = createHumanWalker(actor, body, dismissal, {
     width, ground, soleInset, shadow, speed,
     strideScale: (width / 140) * .80,
@@ -321,8 +331,12 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, l
       const { finished, duration } = walk.across(dir, { pad: 12, overrun: tail });
       if (prop === "cocoa") stopTrail = mountSeasonalTrail(actor, body.querySelector(".cocoa-steam-source"), "steam");
       if (celebration) {
-        const bursts = duration >= 5500 ? [.30, .64] : [.43];
-        await Promise.all([finished, ...bursts.map((progress) => seasonalCelebrate(body, duration * progress, signal))]);
+        const count = Math.max(2, Math.round(duration / 4500) + 1);
+        const bursts = Array.from({ length: count }, (_, index) => {
+          const progress = .22 + .52 * index / (count - 1);
+          return seasonalCelebrate(body, duration * progress, index % 2 === 1, signal);
+        });
+        await Promise.all([finished, ...bursts]);
       } else {
         await finished;
       }

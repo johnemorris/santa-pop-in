@@ -175,6 +175,17 @@ function seasonalPartyFavor() {
   </g>`;
 }
 
+function seasonalPartyPopper(id) {
+  return `<g class="seasonal-party-popper">
+    <path d="M6 6H14L21 35Q10 39-1 35Z" fill="#f5c454" stroke="#874b3e" stroke-width="1.5"/>
+    <path d="M4 17L16 12L18 20L2 27Z" fill="#d84376"/>
+    <path d="M0 30L19 24L21 31L-1 36Z" fill="#7860b9"/>
+    <ellipse cx="10" cy="35" rx="11" ry="3.5" fill="#753b89" stroke="#f9d378" stroke-width="1.6"/>
+    <g class="seasonal-popper-source" transform="translate(10 36)"/>
+    ${seasonalGrip(id, { x: -2, angle: 25 })}
+  </g>`;
+}
+
 function seasonalSantaArt(outfit, prop, lines, ltr) {
   const id = `seasonalSanta${++seasonalArtId}`;
   const clip = (name, d) => `<clipPath id="${id}${name}"><path d="${d}" clip-rule="evenodd"/></clipPath>`;
@@ -197,6 +208,9 @@ function seasonalSantaArt(outfit, prop, lines, ltr) {
   const accessory = lines
     ? `<g class="seasonal-held-accessory">${seasonalSignSVG(lines, outfit === "party", ltr)}</g>`
     : seasonalHeldProp(id, prop);
+  const nearHand = prop === "celebration"
+    ? `<g class="seasonal-party-free-hand">${hand("relaxed", -8)}</g>${seasonalPartyPopper(id)}`
+    : hand(lines ? "relaxed" : pose.hand ?? "relaxed", wardrobe && !pose.hand ? -8 : 0);
   const arm = (side, shoulder, angle, motion, parts) =>
     `<g transform="rotate(${angle} ${shoulder.join(" ")})">
       <g class="seasonal-arm ${side} ${motion}" style="transform-origin:${shoulder[0]}px ${shoulder[1]}px">${parts}</g>
@@ -226,7 +240,7 @@ function seasonalSantaArt(outfit, prop, lines, ltr) {
       </g>`)
     : arm("near", nearShoulder, nearAngle,
       lines ? "" : pose.motion ?? "", sleeveAndWrist("near", nearShoulder, nearWrist,
-        (lines ? "" : accessory) + hand(lines ? "relaxed" : pose.hand ?? "relaxed", wardrobe && !pose.hand ? -8 : 0)));
+        (lines ? "" : accessory) + nearHand));
   const farAngle = wardrobe ? (wardrobe.armAngles?.far ?? -19) : 23;
   const far = lines
     ? seasonalSignArm(id, outfit, accessory)

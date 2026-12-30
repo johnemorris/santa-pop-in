@@ -91,6 +91,8 @@ const CSS = `
   .waddle .seasonal-arm.holding { animation-name: seasonalCarrySwing; }
   .waddle .seasonal-arm.towing { animation-name: seasonalTowSwing; }
   .seasonal-arm.waving { animation: seasonalWave 1.05s ease-in-out infinite; }
+  .seasonal-party-popper, .seasonal-popping .seasonal-party-free-hand { visibility: hidden; }
+  .seasonal-popping .seasonal-party-popper { visibility: visible; }
   @keyframes seasonalArmSwing { 0%, 100% { transform: rotate(-12deg); } 50% { transform: rotate(12deg); } }
   @keyframes seasonalCarrySwing { 0%, 100% { transform: rotate(2deg); } 50% { transform: rotate(-3deg); } }
   @keyframes seasonalWave { 0%, 100% { transform: rotate(8deg); } 50% { transform: rotate(-10deg); } }
