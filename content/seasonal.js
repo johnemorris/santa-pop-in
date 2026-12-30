@@ -56,12 +56,15 @@ function seasonalSignSVG(lines, party, ltr) {
   </g>`;
 }
 
-function seasonalConfetti(actor) {
-  const colors = ["#efbd55", "#fae8ac", "#e8edf5", "#9d83ca"];
+const SEASONAL_PARTY_COLORS = ["#ffdc71", "#ff82a5", "#6ae4dc", "#bd9aff", "#ffeac1"];
+
+function seasonalConfetti(actor, origin) {
+  const colors = origin ? SEASONAL_PARTY_COLORS : ["#efbd55", "#fae8ac", "#e8edf5", "#9d83ca"];
   for (let i = 0; i < 20; i++) {
+    const position = origin ? `left:${origin.x}px;top:${origin.y}px;` : `left:${rand(45, 105)}%;top:8%;`;
     const piece = el("div", {
       className: "glitter shard",
-      style: `position:absolute;left:${rand(45, 105)}%;top:8%;width:5px;height:8px;background:${colors[i % colors.length]};`,
+      style: `position:absolute;${position}width:5px;height:8px;background:${colors[i % colors.length]};`,
     }, actor);
     piece.animate([
       { transform: "translateY(8px) rotate(0deg)", opacity: 0 },
@@ -69,6 +72,53 @@ function seasonalConfetti(actor) {
       { transform: `translate(${rand(-85, 85)}px,82px) rotate(650deg)`, opacity: 0 },
     ], { duration: rand(950, 1600), delay: rand(0, 340), fill: "both" }).onfinish = () => piece.remove();
   }
+}
+
+function seasonalStreamers(body) {
+  const source = body.querySelector(".seasonal-streamer-source");
+  const { x, y } = new DOMPoint().matrixTransform(source.getCTM());
+  for (const color of SEASONAL_PARTY_COLORS) {
+    const ribbon = el("div", {
+      className: "seasonal-party-streamer",
+      style: `position:absolute;left:${x}px;top:${y}px;width:28px;height:15px;`,
+    }, body);
+    ribbon.innerHTML = `<svg viewBox="0 0 28 15"><path d="M1 8C6-7 8 20 14 8S21 1 27 9"
+      fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/></svg>`;
+    const angle = rand(-55, 12);
+    ribbon.animate([
+      { transform: `rotate(${angle}deg) scale(.15)`, opacity: 0 },
+      { transform: `translate(${rand(22, 65)}px,${rand(-58, -12)}px) rotate(${angle}deg)`, opacity: 1, offset: .32 },
+      { transform: `translate(${rand(38, 100)}px,${rand(36, 100)}px) rotate(${angle + 115}deg)`, opacity: 0 },
+    ], { duration: rand(900, 1450), delay: rand(0, 125), fill: "both" }).onfinish = () => ribbon.remove();
+  }
+}
+
+async function seasonalCelebrate(body, delay, signal) {
+  await sleep(delay, signal);
+  if (signal.aborted) return;
+
+  if (settings.santaActs.newYearConfetti) {
+    const arm = body.querySelector(".seasonal-confetti-toss");
+    const wrist = arm.querySelector(".seasonal-wrist");
+    const toss = arm.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(119deg)" }],
+      { duration: 310, easing: "ease-out", fill: "forwards" });
+    await played(toss, signal);
+    if (signal.aborted) return;
+    seasonalConfetti(body, new DOMPoint(0, 14).matrixTransform(wrist.getCTM()));
+    arm.animate([{ transform: "rotate(119deg)" }, { transform: "rotate(0deg)" }],
+      { duration: 630, easing: "ease-in-out" }).onfinish = () => toss.cancel();
+  }
+
+  const roll = body.querySelector(".seasonal-party-roll");
+  const coil = body.querySelector(".seasonal-party-coil");
+  const timing = { duration: 900 };
+  roll.animate([
+    { transform: "scaleX(0)", easing: "ease-out" }, { transform: "scaleX(1)", offset: .22 },
+    { transform: "scaleX(1)", offset: .68, easing: "ease-in" }, { transform: "scaleX(0)" },
+  ], timing);
+  coil.animate([{ opacity: 1 }, { opacity: 0, offset: .22 }, { opacity: 0, offset: .68 }, { opacity: 1 }], timing);
+  await sleep(210, signal);
+  if (!signal.aborted) seasonalStreamers(body);
 }
 
 // Ground-level previews yield the pixels occupied by a focused textbox,
@@ -221,6 +271,7 @@ async function actSnowmobile(actSignal) {
 
 async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, ltr = null } = {}) {
   const W = window.innerWidth;
+  const celebration = prop === "celebration";
   const width = Math.round(Math.min(145 * sizeScale(), W * (lines ? .62 : .85)));
   const calm = reducedMotion?.matches;
   const soleInset = SEASONAL_WARDROBES[outfit] ? width * 11 / 260 : 0;
@@ -257,7 +308,7 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, l
   try {
     if (calm) {
       actor.style.left = `${center}px`;
-      if (lines && !dir) actor.style.transform = "scaleX(-1)";
+      if ((lines || celebration) && !dir) actor.style.transform = "scaleX(-1)";
       await sleep(lines ? 4100 : 5800, signal);
       return;
     }
@@ -267,9 +318,14 @@ async function playSeasonalSanta(actSignal, outfit, { prop = "", lines = null, l
     }
     if (!lines) {
       const tail = rolling || prop === "cocoa" ? width * .35 : 0;
-      const { finished } = walk.across(dir, { pad: 12, overrun: tail });
+      const { finished, duration } = walk.across(dir, { pad: 12, overrun: tail });
       if (prop === "cocoa") stopTrail = mountSeasonalTrail(actor, body.querySelector(".cocoa-steam-source"), "steam");
-      await finished;
+      if (celebration) {
+        const bursts = duration >= 5500 ? [.30, .64] : [.43];
+        await Promise.all([finished, ...bursts.map((progress) => seasonalCelebrate(body, duration * progress, signal))]);
+      } else {
+        await finished;
+      }
       return;
     }
     await walk.to(signEntry, center);
@@ -569,6 +625,7 @@ const seasonalWalks = {
     prop: "farewell", lines: ["See you next", "Christmas! I'm", "going golfing."], ltr,
   }),
   "new-year-before": actNewYear,
+  "new-year-celebration": (signal, ltr) => playSeasonalSanta(signal, "party", { prop: "celebration", ltr }),
 };
 
 for (const [id, act] of Object.entries(seasonalWalks)) {

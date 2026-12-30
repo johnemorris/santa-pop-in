@@ -261,12 +261,14 @@ const SANTA_AUTOMATIC_WINDOWS = {
   farewell: [[12, 26], [12, 30]],
   "new-year-before": [[12, 31], [12, 31]],
   "new-year-after": [[1, 1], [1, 3]],
+  "new-year-celebration": [[12, 31], [1, 1]],
   "party-deer": [[12, 31], [1, 3]],
   jingle: SANTA_ADVENT,
 };
 const SANTA_ACTIVITY_PREFERENCES = {
   "new-year-before": "newYear",
   "new-year-after": "newYear",
+  "new-year-celebration": "newYear",
   "party-deer": "partyDeer",
   fingers: "peek",
 };
@@ -284,6 +286,7 @@ function santaAutomaticActEligible(name, now = new Date()) {
 // Shared date gate for seasonal access. Manual previews can choose to skip
 // this gate. Automatic callers must also check ownership and page safety.
 function santaSeasonAvailable(settings, name, now, development) {
+  if (name === "new-year-celebration") return santaAutomaticActEligible(name, now);
   return (development === true && settings.santaSeasonalOverride) || santaAutomaticActEligible(name, now);
 }
 

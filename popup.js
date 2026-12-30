@@ -31,6 +31,7 @@ const advancedGroups = [
     ["vacation", "Vacation Santa"],
     ["farewell", "Farewell Santa"],
     ["new-year-before", "New Year Santa"],
+    ["new-year-celebration", "New Year Celebration Santa"],
   ].flatMap(([id, name]) => [
     [null, `${name} (left to right)`, `${id}-right`],
     [null, `${name} (right to left)`, `${id}-left`],
@@ -51,6 +52,7 @@ const advancedGroups = [
   ["advanced-new-year", "New Year's activities", [
     ["newYear", SANTA_SEASONAL_ACTS.newYear],
     [null, "Before New Year", "new-year-before"], [null, "After New Year", "new-year-after"],
+    [null, "Confetti and streamers walk", "new-year-celebration"],
     ["partyDeer", SANTA_SEASONAL_ACTS.partyDeer, "party-deer"],
   ]],
   ["advanced-effects", "Decorations and effects", [

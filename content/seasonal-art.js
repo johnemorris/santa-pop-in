@@ -157,6 +157,24 @@ function seasonalSignArm(id, outfit, sign) {
   </g>`;
 }
 
+function seasonalPartyFavor() {
+  return `<g transform="translate(146 80) rotate(-13)">
+    <path d="M0 0H15" stroke="#966b33" stroke-width="7" stroke-linecap="round"/>
+    <path d="M1-1H14" stroke="#ffe294" stroke-width="3" stroke-linecap="round"/>
+    <g transform="translate(13)">
+      <g class="seasonal-party-roll" style="transform:scaleX(0);transform-origin:0 0">
+        <path d="M0-4L62-5Q68-4 68 1Q68 6 62 6L0 4Z" fill="#d4b7ff" stroke="#523676" stroke-width="1.5"/>
+        <path d="M7-4L15 4M23-4L31 4M39-4L47 5M55-4L63 5" stroke="#7d55b8" stroke-width="4"/>
+      </g>
+      <g class="seasonal-party-coil">
+        <circle cx="6" cy="1" r="7" fill="#caaaff" stroke="#593581" stroke-width="1.5"/>
+        <path d="M6 1Q3 0 4-2Q7-5 10-2Q13 2 10 5" fill="none" stroke="#714a9d" stroke-width="1.5"/>
+      </g>
+      <g class="seasonal-streamer-source" transform="translate(68 0)"/>
+    </g>
+  </g>`;
+}
+
 function seasonalSantaArt(outfit, prop, lines, ltr) {
   const id = `seasonalSanta${++seasonalArtId}`;
   const clip = (name, d) => `<clipPath id="${id}${name}"><path d="${d}" clip-rule="evenodd"/></clipPath>`;
@@ -271,7 +289,10 @@ function seasonalSantaArt(outfit, prop, lines, ltr) {
         stroke="#2a3936" stroke-width="7.5" fill="none" stroke-linecap="round"/>
         <path d="M61 106Q72 81 87 87Q100 94 104 116Q109 143 74 174"
           stroke="#b8af86" stroke-width="1.25" fill="none"/>` : ""}
-      ${near}
+      ${prop === "celebration" ? `
+        ${seasonalPartyFavor()}
+        <g class="seasonal-confetti-toss" style="transform-origin:${nearShoulder[0]}px ${nearShoulder[1]}px">${near}</g>
+      ` : near}
     </g>
   </svg>`;
 }

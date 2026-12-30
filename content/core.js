@@ -12,7 +12,7 @@ const SIZE_SCALES = { 1: 0.78, 2: 1.0, 3: 1.28 };
 const ACT_WEIGHTS = {
   peek: 44, walk: 22, sleigh: 11, cloud: 12, sign: 6, drop: 5, farewell: 5,
   cocoa: 5, snowmobile: 5, golf: 5, vacation: 5, casual: 5, humor: 5,
-  grazing: 5, "new-year-before": 5, "new-year-after": 5, "party-deer": 5,
+  grazing: 5, "new-year-before": 5, "new-year-after": 5, "new-year-celebration": 5, "party-deer": 5,
 };
 
 let settings = mergeSantaSettings();
